@@ -1,0 +1,62 @@
+{
+  "name": "grok-account-pool",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node pool.mjs",
+    "start:phase2": "node scripts/phase2-server.mjs",
+    "check": "node --check pool.mjs && find src scripts -name '*.mjs' -type f -exec node --check {} \\;",
+    "test": "node --test --test-concurrency=1 test/*.test.mjs",
+    "test:m13": "node --test test/m13-*.test.mjs",
+    "test:m01": "node --test test/m01-*.test.mjs",
+    "test:m03": "node --test test/m03-*.test.mjs",
+    "test:m05": "node --test test/m05-*.test.mjs",
+    "test:m06": "node --test test/m06-*.test.mjs",
+    "test:m08": "node --test test/m08-*.test.mjs",
+    "test:m07": "node --test test/m07-*.test.mjs",
+    "test:m02:followup": "node --test test/m02-*.test.mjs",
+    "test:m09": "node --test test/m09-*.test.mjs",
+    "test:m10": "node --test --test-concurrency=1 test/m10-*.test.mjs",
+    "management:generate": "node scripts/generate-management-contract.mjs",
+    "management:contract": "node scripts/validate-management-contract.mjs",
+    "evidence:check": "node scripts/evidence-check.mjs",
+    "phase2:harness": "node --test test/m13-phase2-harness.test.mjs",
+    "phase3:harness": "node --test test/m13-phase3-harness.test.mjs",
+    "web:typecheck": "tsc --noEmit",
+    "web:build": "vite build",
+    "web:fixture": "node scripts/phase3-fixture-server.mjs",
+    "web:product": "node scripts/phase3-product-server.mjs",
+    "web:test": "playwright test",
+    "web:test:product": "playwright test --config=playwright.product.config.ts",
+    "web:test:scale": "playwright test --config=playwright.scale.config.ts",
+    "m02:e05:measure": "node scripts/m02-e05-measure.mjs",
+    "m02:e04:smoke": "node scripts/m02-e04-grok-smoke.mjs",
+    "m05:e02:smoke": "node scripts/m05-e02-context-smoke.mjs",
+    "m05:d04:real": "node scripts/m05-d04-real-smoke.mjs",
+    "m03:d08:revoke": "node scripts/m03-d08-real-revoke.mjs",
+    "m03:d08:recovery": "node scripts/m03-d08-real-recovery.mjs",
+    "m08:t02:measure": "node scripts/m08-t02-measure.mjs",
+    "m09:t03:measure": "node scripts/m09-t03-measure.mjs",
+    "m04:t01:measure": "node scripts/m04-t01-measure.mjs",
+    "phase1:audit": "node scripts/phase1-audit.mjs",
+    "p0:capture": "GROK_POOL_PROTOCOL_LOG=.local/protocol-events.jsonl node pool.mjs",
+    "p0:report": "node scripts/protocol-report.mjs .local/protocol-events.jsonl"
+  },
+  "dependencies": {
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.12.1",
+    "@playwright/test": "^1.61.1",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.3",
+    "typescript": "^7.0.2",
+    "vite": "^8.1.5"
+  }
+}

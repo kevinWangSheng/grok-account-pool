@@ -1,0 +1,27 @@
+{
+  "taskId": "M11-T01",
+  "date": "2026-07-17",
+  "status": "executed",
+  "fixtureKinds": {
+    "transportMetadata": "canonical-contract-derived executable M10-T01 handler with synthetic runtime status",
+    "domainStates": "simulated",
+    "liveEvents": "simulated",
+    "assembledBackend": false
+  },
+  "generatedClientOperations": 25,
+  "routes": 9,
+  "sharedStates": ["loading", "empty", "partial", "stale", "unknown", "error", "conflict", "disconnected", "retrying", "forbidden", "terminal"],
+  "cache": { "strategy": "ttl-lru", "maximumEntries": 4, "ttlMs": 30000 },
+  "live": { "maximumBacklog": 32, "cursorResume": true, "duplicateSuppression": true, "gapReconcile": true, "overflowReconcile": true },
+  "assets": { "rawBytes": 226446, "compressedBytes": 70619, "compressedLimitBytes": 512000 },
+  "browsers": [
+    { "engine": "chromium", "version": "149.0.7827.55", "cases": 12, "passed": 12 },
+    { "engine": "webkit", "version": "26.5", "cases": 12, "passed": 12 }
+  ],
+  "automatedAccessibilityViolations": 0,
+  "humanAccessibilityReview": "pending M11-V01",
+  "directBackendImports": 0,
+  "browserStorageEntries": 0,
+  "cleanup": { "port": 4173, "remainingListeners": 0 },
+  "accepted": false
+}

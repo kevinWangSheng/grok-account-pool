@@ -1,0 +1,646 @@
+{
+  "contractVersion": "1.0.0",
+  "namespace": "/api/management/v1",
+  "generatedFrom": "contracts/management-v1.openapi.json",
+  "endpoints": [
+    {
+      "method": "GET",
+      "route": "/accounts",
+      "operationId": "listAccounts",
+      "backendOwners": [
+        "M03",
+        "M04",
+        "M07"
+      ],
+      "m11Consumers": [
+        "M11-T02"
+      ],
+      "implementationTask": "M10-T02"
+    },
+    {
+      "method": "DELETE",
+      "route": "/accounts/{accountId}",
+      "operationId": "removeAccount",
+      "backendOwners": [
+        "M03",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T02"
+      ],
+      "implementationTask": "M10-T02"
+    },
+    {
+      "method": "GET",
+      "route": "/accounts/{accountId}",
+      "operationId": "getAccount",
+      "backendOwners": [
+        "M03",
+        "M04",
+        "M05",
+        "M07",
+        "M08"
+      ],
+      "m11Consumers": [
+        "M11-T02"
+      ],
+      "implementationTask": "M10-T02"
+    },
+    {
+      "method": "PATCH",
+      "route": "/accounts/{accountId}",
+      "operationId": "updateAccount",
+      "backendOwners": [
+        "M03",
+        "M04",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T02"
+      ],
+      "implementationTask": "M10-T02"
+    },
+    {
+      "method": "POST",
+      "route": "/accounts/{accountId}/reauthorize",
+      "operationId": "reauthorizeAccount",
+      "backendOwners": [
+        "M03",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T02"
+      ],
+      "implementationTask": "M10-T02"
+    },
+    {
+      "method": "POST",
+      "route": "/accounts/{accountId}/refresh",
+      "operationId": "refreshAccountAuthorization",
+      "backendOwners": [
+        "M03",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T02"
+      ],
+      "implementationTask": "M10-T02"
+    },
+    {
+      "method": "GET",
+      "route": "/audit",
+      "operationId": "listAuditEvents",
+      "backendOwners": [
+        "M08",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T04"
+      ],
+      "implementationTask": "M10-T04"
+    },
+    {
+      "method": "GET",
+      "route": "/audit/export",
+      "operationId": "exportAuditEvents",
+      "backendOwners": [
+        "M08",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T04"
+      ],
+      "implementationTask": "M10-T04"
+    },
+    {
+      "method": "GET",
+      "route": "/backups",
+      "operationId": "listBackups",
+      "backendOwners": [
+        "M01",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T04"
+      ],
+      "implementationTask": "M10-T04"
+    },
+    {
+      "method": "POST",
+      "route": "/backups",
+      "operationId": "createBackup",
+      "backendOwners": [
+        "M01",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T04"
+      ],
+      "implementationTask": "M10-T04"
+    },
+    {
+      "method": "GET",
+      "route": "/backups/{backupId}",
+      "operationId": "getBackupStatus",
+      "backendOwners": [
+        "M01",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T04"
+      ],
+      "implementationTask": "M10-T04"
+    },
+    {
+      "method": "GET",
+      "route": "/compatibility",
+      "operationId": "getCompatibility",
+      "backendOwners": [
+        "M01",
+        "M02"
+      ],
+      "m11Consumers": [
+        "M11-T01",
+        "M11-T04"
+      ],
+      "implementationTask": "M10-T01"
+    },
+    {
+      "method": "GET",
+      "route": "/dashboard",
+      "operationId": "getDashboard",
+      "backendOwners": [
+        "M01",
+        "M03",
+        "M04",
+        "M07",
+        "M08"
+      ],
+      "m11Consumers": [
+        "M11-T02"
+      ],
+      "implementationTask": "M10-T02"
+    },
+    {
+      "method": "GET",
+      "route": "/diagnostics",
+      "operationId": "getDiagnostics",
+      "backendOwners": [
+        "M01",
+        "M02",
+        "M08",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T04"
+      ],
+      "implementationTask": "M10-T04"
+    },
+    {
+      "method": "GET",
+      "route": "/diagnostics/download",
+      "operationId": "downloadDiagnostics",
+      "backendOwners": [
+        "M01",
+        "M02",
+        "M08",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T04"
+      ],
+      "implementationTask": "M10-T04"
+    },
+    {
+      "method": "GET",
+      "route": "/events",
+      "operationId": "subscribeEvents",
+      "backendOwners": [
+        "M08"
+      ],
+      "m11Consumers": [
+        "M11-T01",
+        "M11-T02",
+        "M11-T03",
+        "M11-T04"
+      ],
+      "implementationTask": "M10-T04"
+    },
+    {
+      "method": "GET",
+      "route": "/health",
+      "operationId": "getHealth",
+      "backendOwners": [
+        "M01",
+        "M08"
+      ],
+      "m11Consumers": [
+        "M11-T01",
+        "M11-T04"
+      ],
+      "implementationTask": "M10-T04"
+    },
+    {
+      "method": "GET",
+      "route": "/migrations",
+      "operationId": "listMigrations",
+      "backendOwners": [
+        "M04",
+        "M05",
+        "M06",
+        "M08",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T03"
+      ],
+      "implementationTask": "M10-T03"
+    },
+    {
+      "method": "GET",
+      "route": "/migrations/{migrationId}",
+      "operationId": "getMigration",
+      "backendOwners": [
+        "M04",
+        "M05",
+        "M06",
+        "M08",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T03"
+      ],
+      "implementationTask": "M10-T03"
+    },
+    {
+      "method": "POST",
+      "route": "/migrations/{migrationId}/recover",
+      "operationId": "recoverMigration",
+      "backendOwners": [
+        "M05",
+        "M06",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T03"
+      ],
+      "implementationTask": "M10-T03"
+    },
+    {
+      "method": "POST",
+      "route": "/oauth/authorizations",
+      "operationId": "startAuthorization",
+      "backendOwners": [
+        "M03",
+        "M08",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T02"
+      ],
+      "implementationTask": "M10-T02"
+    },
+    {
+      "method": "DELETE",
+      "route": "/oauth/authorizations/{authorizationId}",
+      "operationId": "cancelAuthorization",
+      "backendOwners": [
+        "M03",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T02"
+      ],
+      "implementationTask": "M10-T02"
+    },
+    {
+      "method": "GET",
+      "route": "/oauth/authorizations/{authorizationId}",
+      "operationId": "getAuthorizationStatus",
+      "backendOwners": [
+        "M03",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T02"
+      ],
+      "implementationTask": "M10-T02"
+    },
+    {
+      "method": "GET",
+      "route": "/oauth/authorizations/{authorizationId}/launch",
+      "operationId": "launchAuthorization",
+      "backendOwners": [
+        "M03"
+      ],
+      "m11Consumers": [
+        "M11-T02"
+      ],
+      "implementationTask": "M10-T02"
+    },
+    {
+      "method": "POST",
+      "route": "/oauth/callback",
+      "operationId": "completeAuthorization",
+      "backendOwners": [
+        "M03",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T02"
+      ],
+      "implementationTask": "M10-T02"
+    },
+    {
+      "method": "GET",
+      "route": "/openapi.json",
+      "operationId": "getOpenApi",
+      "backendOwners": [
+        "M10"
+      ],
+      "m11Consumers": [
+        "M11-T01"
+      ],
+      "implementationTask": "M10-T01"
+    },
+    {
+      "method": "GET",
+      "route": "/pool",
+      "operationId": "getPool",
+      "backendOwners": [
+        "M03",
+        "M04",
+        "M07"
+      ],
+      "m11Consumers": [
+        "M11-T02"
+      ],
+      "implementationTask": "M10-T02"
+    },
+    {
+      "method": "GET",
+      "route": "/protection",
+      "operationId": "getProtection",
+      "backendOwners": [
+        "M01",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T01"
+      ],
+      "implementationTask": "M10-T01"
+    },
+    {
+      "method": "GET",
+      "route": "/quota/history",
+      "operationId": "getQuotaHistory",
+      "backendOwners": [
+        "M03",
+        "M07",
+        "M08"
+      ],
+      "m11Consumers": [
+        "M11-T02",
+        "M11-T03"
+      ],
+      "implementationTask": "M10-T03"
+    },
+    {
+      "method": "GET",
+      "route": "/readiness",
+      "operationId": "getReadiness",
+      "backendOwners": [
+        "M01",
+        "M08"
+      ],
+      "m11Consumers": [
+        "M11-T01",
+        "M11-T04"
+      ],
+      "implementationTask": "M10-T04"
+    },
+    {
+      "method": "GET",
+      "route": "/registry",
+      "operationId": "getEndpointRegistry",
+      "backendOwners": [
+        "M10"
+      ],
+      "m11Consumers": [
+        "M11-T01",
+        "M11-T02",
+        "M11-T03",
+        "M11-T04"
+      ],
+      "implementationTask": "M10-T01"
+    },
+    {
+      "method": "GET",
+      "route": "/requests",
+      "operationId": "listRequests",
+      "backendOwners": [
+        "M01",
+        "M02",
+        "M04",
+        "M06",
+        "M07",
+        "M08"
+      ],
+      "m11Consumers": [
+        "M11-T03"
+      ],
+      "implementationTask": "M10-T03"
+    },
+    {
+      "method": "GET",
+      "route": "/requests/{requestId}",
+      "operationId": "getRequest",
+      "backendOwners": [
+        "M01",
+        "M02",
+        "M04",
+        "M06",
+        "M07",
+        "M08"
+      ],
+      "m11Consumers": [
+        "M11-T03"
+      ],
+      "implementationTask": "M10-T03"
+    },
+    {
+      "method": "GET",
+      "route": "/requests/{requestId}/timeline",
+      "operationId": "getRequestTimeline",
+      "backendOwners": [
+        "M01",
+        "M02",
+        "M04",
+        "M06",
+        "M07",
+        "M08"
+      ],
+      "m11Consumers": [
+        "M11-T03"
+      ],
+      "implementationTask": "M10-T03"
+    },
+    {
+      "method": "GET",
+      "route": "/requests/export",
+      "operationId": "exportRequests",
+      "backendOwners": [
+        "M01",
+        "M02",
+        "M07",
+        "M08"
+      ],
+      "m11Consumers": [
+        "M11-T03"
+      ],
+      "implementationTask": "M10-T03"
+    },
+    {
+      "method": "POST",
+      "route": "/restores",
+      "operationId": "confirmRestore",
+      "backendOwners": [
+        "M01",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T04"
+      ],
+      "implementationTask": "M10-T04"
+    },
+    {
+      "method": "GET",
+      "route": "/restores/{restoreId}",
+      "operationId": "getRestoreStatus",
+      "backendOwners": [
+        "M01",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T04"
+      ],
+      "implementationTask": "M10-T04"
+    },
+    {
+      "method": "POST",
+      "route": "/restores/preflight",
+      "operationId": "preflightRestore",
+      "backendOwners": [
+        "M01",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T04"
+      ],
+      "implementationTask": "M10-T04"
+    },
+    {
+      "method": "GET",
+      "route": "/sessions",
+      "operationId": "listSessions",
+      "backendOwners": [
+        "M02",
+        "M04",
+        "M05",
+        "M06",
+        "M07",
+        "M08"
+      ],
+      "m11Consumers": [
+        "M11-T03"
+      ],
+      "implementationTask": "M10-T03"
+    },
+    {
+      "method": "GET",
+      "route": "/sessions/{sessionId}",
+      "operationId": "getSession",
+      "backendOwners": [
+        "M02",
+        "M04",
+        "M05",
+        "M06",
+        "M07",
+        "M08"
+      ],
+      "m11Consumers": [
+        "M11-T03"
+      ],
+      "implementationTask": "M10-T03"
+    },
+    {
+      "method": "GET",
+      "route": "/settings",
+      "operationId": "getSettings",
+      "backendOwners": [
+        "M01",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T04"
+      ],
+      "implementationTask": "M10-T04"
+    },
+    {
+      "method": "PATCH",
+      "route": "/settings",
+      "operationId": "updateSettings",
+      "backendOwners": [
+        "M01",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T04"
+      ],
+      "implementationTask": "M10-T04"
+    },
+    {
+      "method": "GET",
+      "route": "/transport/health",
+      "operationId": "getTransportHealth",
+      "backendOwners": [
+        "M01",
+        "M10"
+      ],
+      "m11Consumers": [
+        "M11-T01"
+      ],
+      "implementationTask": "M10-T01"
+    },
+    {
+      "method": "GET",
+      "route": "/usage",
+      "operationId": "getUsage",
+      "backendOwners": [
+        "M03",
+        "M07",
+        "M08"
+      ],
+      "m11Consumers": [
+        "M11-T02",
+        "M11-T03"
+      ],
+      "implementationTask": "M10-T03"
+    },
+    {
+      "method": "GET",
+      "route": "/usage/analytics",
+      "operationId": "getUsageAnalytics",
+      "backendOwners": [
+        "M03",
+        "M07",
+        "M08"
+      ],
+      "m11Consumers": [
+        "M11-T02",
+        "M11-T03"
+      ],
+      "implementationTask": "M10-T03"
+    }
+  ]
+}

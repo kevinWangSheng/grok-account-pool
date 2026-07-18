@@ -1,0 +1,9 @@
+{
+  "date": "2026-07-17",
+  "tests": {"passed": 25, "failed": 0},
+  "coverage": {"acceptedRequirements": 48, "relevantTasks": 30, "errors": []},
+  "redaction": {"secretFindings": [], "rawCaptureLocation": "ignored-local-only"},
+  "accepted": ["M02-E03", "M07-E01"],
+  "blocked": ["M02-E01", "M02-E02", "M03-E01", "M05-E01", "M06-E01"],
+  "result": "pass-with-explicit-blockers"
+}

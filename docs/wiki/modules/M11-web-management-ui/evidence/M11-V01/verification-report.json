@@ -1,0 +1,13 @@
+{
+  "taskId": "M11-V01",
+  "result": "human-pending",
+  "contractOperationsConsumed": 45,
+  "fixtureBrowser": { "cases": 42, "passed": 42, "engines": ["chromium", "webkit"] },
+  "assembledBrowser": { "cases": 18, "passed": 18, "casesPerEngine": 9, "engines": ["chromium", "webkit"], "failed": 0 },
+  "automatedAccessibilityViolations": 0,
+  "viewports": ["desktop", "390x844", "200-percent-zoom"],
+  "inputs": ["keyboard", "pointer", "reduced-motion"],
+  "privacyFindings": [],
+  "humanVisualReview": "pending",
+  "humanScreenReaderReview": "pending"
+}

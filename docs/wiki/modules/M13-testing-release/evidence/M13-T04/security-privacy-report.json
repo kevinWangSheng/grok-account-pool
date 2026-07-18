@@ -1,0 +1,17 @@
+{
+  "taskId": "M13-T04",
+  "result": "pass",
+  "fixtureKind": "simulated",
+  "channelsRequired": 12,
+  "cleanManifestChannelsScanned": 12,
+  "cleanManifestFindings": 0,
+  "intentionalFindingsDetected": [
+    { "channel": "dom", "class": "prompt-content" },
+    { "channel": "log", "class": "bearer-token" },
+    { "channel": "url-history", "class": "oauth-state" }
+  ],
+  "missingChannelDetection": true,
+  "downloadFilenameAndContentControl": true,
+  "scope": "scanner and intentional-negative controls; no assembled API/browser channel was scanned",
+  "assembledBackend": false
+}

@@ -1,0 +1,52 @@
+{
+  "taskId": "M05-E02",
+  "client": "grok 0.2.93",
+  "fixture": "simulated-upstream",
+  "isolatedRuns": 2,
+  "processesPerRun": 4,
+  "processesSucceeded": true,
+  "flows": {
+    "new": {
+      "operation": "new",
+      "conversationRole": "source",
+      "parentRole": null,
+      "inputLength": 5,
+      "currentUser": true,
+      "priorUser": false,
+      "priorAssistant": false
+    },
+    "resume": {
+      "operation": "resume",
+      "conversationRole": "source",
+      "parentRole": null,
+      "inputLength": 7,
+      "currentUser": true,
+      "priorUser": true,
+      "priorAssistant": true
+    },
+    "fork": {
+      "operation": "fork",
+      "conversationRole": "fork",
+      "parentRole": "source",
+      "inputLength": 9,
+      "currentUser": true,
+      "sourceUserTurns": true,
+      "sourceAssistantTurns": true
+    },
+    "sourceAfterFork": {
+      "operation": "resume",
+      "conversationRole": "source",
+      "parentRole": null,
+      "inputLength": 9,
+      "currentUser": true,
+      "sourceHistory": true,
+      "forkOnlyUser": false,
+      "forkOnlyAssistant": false
+    }
+  },
+  "result": {
+    "D02": "supported-wrapper",
+    "D03": "conditional-complete-cumulative-text-no-compaction",
+    "D04": "unresolved"
+  }
+}

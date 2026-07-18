@@ -1,0 +1,10 @@
+{
+  "taskId": "M13-T03",
+  "result": "pass-with-environment-note",
+  "harnessOwnedResourceLeaks": 0,
+  "harnessOwnedRootsRemoved": true,
+  "cleanRunRoots": 2,
+  "environmentArtifactsObserved": ["node-compile-cache"],
+  "outerRootsExplicitlyRemoved": true,
+  "outerRootsConfirmedAbsent": true
+}

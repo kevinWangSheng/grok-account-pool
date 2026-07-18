@@ -1,0 +1,11 @@
+{
+  "coverage": {
+    "errors": [],
+    "requirements": 48,
+    "tasks": 16
+  },
+  "evidence": {
+    "secretFindings": []
+  },
+  "ok": true
+}

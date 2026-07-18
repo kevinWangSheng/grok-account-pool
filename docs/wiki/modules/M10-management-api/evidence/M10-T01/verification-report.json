@@ -1,0 +1,19 @@
+{
+  "taskId": "M10-T01",
+  "date": "2026-07-17",
+  "fixtureKind": "real-management-http-synthetic-local-state",
+  "contract": { "openapi": "3.1.1", "schemaVersion": "1.0.0", "operations": 25 },
+  "results": {
+    "managementContract": "pass",
+    "focusedTests": { "passed": 8, "failed": 0, "skipped": 0 },
+    "webTypecheck": "pass",
+    "syntaxCheck": "pass",
+    "fullNodeRegression": "pending-final-rerun-after-management-port-fixture-update",
+    "phase3Harness": { "passed": 16, "failed": 0 },
+    "evidenceCheck": "pass",
+    "phase1Audit": "pass"
+  },
+  "privacyFindings": 0,
+  "cleanup": "pass",
+  "independentVerification": false
+}

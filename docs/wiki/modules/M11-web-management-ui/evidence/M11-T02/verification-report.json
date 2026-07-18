@@ -1,0 +1,14 @@
+{
+  "taskId": "M11-T02",
+  "recordedAt": "2026-07-17T00:00:00.000Z",
+  "fixtureKind": "simulated-domain-through-canonical-client",
+  "commands": {
+    "webTypecheck": { "status": "passed" },
+    "webBuild": { "status": "passed", "rawAssetsBytes": 254300, "gzipAssetsBytes": 78660 },
+    "fullBrowserSuite": { "status": "passed", "tests": 42, "browsers": ["Chromium", "WebKit"] },
+    "productCases": { "status": "passed", "tests": 6 }
+  },
+  "automatedAcceptance": "passed",
+  "assembledM10Acceptance": "pending",
+  "humanAcceptance": "pending"
+}

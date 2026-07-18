@@ -1,0 +1,201 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+import { AccountingLedger } from '../src/accounting/ledger.mjs';
+import { EventIngestor, AccountPseudonymizer } from '../src/observability/events.mjs';
+import { RuntimeLifecycle } from '../src/runtime/lifecycle.mjs';
+import { startPhase2Application } from '../src/runtime/application.mjs';
+import { AssembledRequestGateway } from '../src/runtime/gateway.mjs';
+import { SchedulerPolicy } from '../src/scheduling/policy.mjs';
+import { SchedulerService } from '../src/scheduling/service.mjs';
+import { CredentialVault } from '../src/security/credential-vault.mjs';
+import { InMemoryMasterKeyProvider } from '../src/security/key-provider.mjs';
+import { SessionService } from '../src/sessions/service.mjs';
+import { Phase2Store } from '../src/storage/store.mjs';
+
+const config = dataDir => ({
+  dataDir, host: '127.0.0.1', modelPort: 0, managementPort: 0,
+  schemaMinVersion: 4, schemaMaxVersion: 4,
+  requestTimeoutMs: 1000, idleStreamTimeoutMs: 500, shutdownGraceMs: 1000,
+  modelConcurrency: 8, managementConcurrency: 2,
+  modelBodyBytes: 1024, managementBodyBytes: 1024, headerBytes: 8192,
+});
+
+async function listen(server) {
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+async function close(server) {
+  server.closeAllConnections?.();
+  await new Promise(resolve => server.close(resolve));
+}
+
+async function freePort() {
+  const server = http.createServer(); await listen(server); const port = server.address().port; await close(server); return port;
+}
+
+function wrapperHeaders({ clientId, conversationId, turnId = crypto.randomUUID(), operation = 'new', parentConversationId = null }) {
+  return {
+    'content-type': 'application/json',
+    'x-grok-pool-client-id': clientId,
+    'x-grok-pool-conversation-id': conversationId,
+    'x-grok-pool-turn-id': turnId,
+    'x-grok-pool-conversation-operation': operation,
+    'x-grok-pool-client-version': '0.2.93',
+    ...(parentConversationId ? { 'x-grok-pool-parent-conversation-id': parentConversationId } : {}),
+  };
+}
+
+async function fixture(t, { upstreamHandler, accountCount = 1, overrides = {}, schedulerConfig = {} } = {}) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grok-pool-gateway-'));
+  const dataDir = path.join(root, 'data');
+  const bootstrap = await Phase2Store.open({ dataDir });
+  await bootstrap.close();
+  const runtime = new RuntimeLifecycle({ ...config(dataDir), ...overrides });
+  await runtime.start();
+  const store = await Phase2Store.open({ dataDir, lease: runtime.lease, acquireLease: false });
+  const keyProvider = new InMemoryMasterKeyProvider();
+  const vault = await CredentialVault.open({ store, keyProvider });
+  const accounts = [];
+  for (let index = 0; index < accountCount; index += 1) {
+    const account = store.createAccount({
+      upstreamIdentityHash: crypto.createHash('sha256').update(`gateway-account-${index}`).digest('hex'),
+      authorizationState: 'authorized', healthState: 'healthy', priority: 0, weight: index + 1,
+    });
+    await vault.put({ accountId: account.id, expectedGeneration: 0, credentials: { accessToken: `synthetic-access-${index}`, expiresAt: '2099-01-01T00:00:00.000Z' } });
+    accounts.push(account);
+  }
+  const sessions = new SessionService({ store });
+  const scheduler = new SchedulerService({ store, policy: new SchedulerPolicy({ seed: 'assembled-gateway' }), perAccountLimit: 2, globalLimit: 4, maxQueued: 8, queueTimeoutMs: 500, pollIntervalMs: 1, ...schedulerConfig });
+  const upstream = http.createServer(upstreamHandler ?? ((_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/event-stream', 'x-upstream-safe': 'yes' });
+    response.end('data: {"type":"response.output_text.delta","delta":"wire-only"}\n\ndata: {"type":"response.completed"}\n\n');
+  }));
+  const upstreamUrl = await listen(upstream);
+  const gateway = new AssembledRequestGateway({
+    runtime, store, sessionService: sessions, schedulerService: scheduler, credentialVault: vault,
+    upstreamBaseUrl: upstreamUrl, config: { ...config(dataDir), ...overrides },
+    schedulerInputs: () => accounts.map(account => ({ account: store.getAccount(account.id), capabilities: ['chat', 'tools'], capacity: { capacityClass: 'available', quality: 'authoritative', freshness: 'fresh' }, active: store.schedulerActiveCount(account.id), limit: schedulerConfig.perAccountLimit ?? 2, recoveryEligible: true })),
+    eventIngestor: new EventIngestor(store), accountPseudonymizer: new AccountPseudonymizer('gateway-pseudonym-key-32-bytes'), accountingLedger: new AccountingLedger({ store }),
+  });
+  const proxy = http.createServer(gateway.handle);
+  const proxyUrl = await listen(proxy);
+  t.after(async () => {
+    await close(proxy); await close(upstream); vault.close(); await store.close(); await runtime.shutdown(); await fs.rm(root, { recursive: true, force: true });
+  });
+  return { root, store, runtime, accounts, proxyUrl, upstreamUrl };
+}
+
+test('assembled gateway preserves wire bytes and correlates session scheduler credential attempt and events', async t => {
+  let credentialObserved = false;
+  const payload = 'data: {"type":"response.output_text.delta","delta":"wire-only"}\n\ndata: {"type":"response.completed","response":{"usage":{"input_tokens":7,"output_tokens":3,"total_tokens":10}}}\n\n';
+  const fx = await fixture(t, { upstreamHandler: (request, response) => {
+    credentialObserved = request.headers.authorization === 'Bearer synthetic-access-0' && request.headers['x-xai-token-auth'] === 'xai-grok-cli';
+    response.writeHead(200, { 'content-type': 'text/event-stream', 'x-upstream-safe': 'yes' }); response.end(payload);
+  } });
+  const identity = { clientId: crypto.randomUUID(), conversationId: crypto.randomUUID(), turnId: crypto.randomUUID(), operation: 'new' };
+  const response = await fetch(`${fx.proxyUrl}/v1/responses?mode=stream`, { method: 'POST', headers: wrapperHeaders(identity), body: '{"stream":true}' });
+  assert.equal(response.status, 200); assert.equal(response.headers.get('x-upstream-safe'), 'yes'); assert.equal(await response.text(), payload); assert.equal(credentialObserved, true);
+  const history = fx.store.sessionHistory(identity.conversationId);
+  assert.equal(history.turns[0].state, 'completed'); assert.equal(history.binding.account_id, fx.accounts[0].id);
+  const request = fx.store.rawForVerification('SELECT * FROM requests WHERE turn_id=?', identity.turnId)[0];
+  const attempt = fx.store.rawForVerification('SELECT * FROM attempts WHERE request_id=?', request.id)[0];
+  assert.equal(request.state, 'completed'); assert.equal(attempt.state, 'completed'); assert.equal(attempt.output_boundary, 'partial-output');
+  const usage = fx.store.listUsageObservations({ conversationId: identity.conversationId }); assert.deepEqual(usage.map(row => [row.category, row.token_count]).sort(([a], [b]) => a.localeCompare(b)), [['input', 7], ['output', 3], ['total', 10]]); assert.equal(history.usageLinks.length, 3);
+  assert.equal(fx.store.rawForVerification("SELECT count(*) AS count FROM scheduler_admissions WHERE state='released'")[0].count, 1);
+  const events = fx.store.rawForVerification('SELECT event_type,payload_json FROM events WHERE request_id=? ORDER BY sequence', request.id);
+  assert.deepEqual(events.map(row => row.event_type), ['runtime.request.admitted', 'conversation.lifecycle.changed', 'scheduler.candidates.built', 'scheduler.selection.made', 'scheduler.binding.changed', 'protocol.conversation.signal', 'protocol.compatibility.changed', 'protocol.request.observed', 'protocol.attempt.started', 'protocol.response.headers', 'protocol.stream.completed', 'accounting.usage.observed', 'accounting.usage.observed', 'accounting.usage.observed', 'runtime.request.completed']);
+  assert.equal(JSON.stringify(events).includes('wire-only'), false); assert.equal(JSON.stringify(events).includes('synthetic-access'), false);
+});
+
+test('new continue resume fork and tool flows preserve affinity and explicit lifecycle', async t => {
+  let count = 0;
+  const fx = await fixture(t, { accountCount: 2, upstreamHandler: (_request, response) => {
+    count += 1; response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.end(count === 4 ? 'data: {"type":"function_call"}\n\ndata: {"type":"response.completed"}\n\n' : 'data: {"type":"response.completed"}\n\n');
+  } });
+  const clientId = crypto.randomUUID(); const conversationId = crypto.randomUUID();
+  for (const operation of ['new', 'continue', 'resume']) {
+    const response = await fetch(`${fx.proxyUrl}/responses`, { method: 'POST', headers: wrapperHeaders({ clientId, conversationId, operation }), body: '{}' });
+    assert.equal(response.status, 200); await response.arrayBuffer();
+  }
+  const forkId = crypto.randomUUID();
+  const forkResponse = await fetch(`${fx.proxyUrl}/responses`, { method: 'POST', headers: wrapperHeaders({ clientId, conversationId: forkId, operation: 'fork', parentConversationId: conversationId }), body: '{}' });
+  assert.equal(forkResponse.status, 200); await forkResponse.arrayBuffer();
+  const parent = fx.store.sessionHistory(conversationId); const fork = fx.store.sessionHistory(forkId);
+  assert.deepEqual(parent.turns.map(turn => turn.operation), ['new', 'continue', 'resume']); assert.equal(parent.turns.every(turn => turn.state === 'completed'), true);
+  assert.equal(new Set(parent.turns.map(() => parent.binding.account_id)).size, 1); assert.equal(fork.conversation.parent_conversation_id, conversationId);
+  const forkAttempt = fx.store.rawForVerification('SELECT a.* FROM attempts a JOIN requests r ON r.id=a.request_id JOIN turns t ON t.id=r.turn_id WHERE t.conversation_id=?', forkId)[0];
+  assert.equal(forkAttempt.output_boundary, 'side-effect'); assert.equal(forkAttempt.state, 'completed');
+});
+
+test('limits and invalid identity fail before upstream without leaking durable active work', async t => {
+  let upstreamCalls = 0;
+  const fx = await fixture(t, { overrides: { modelBodyBytes: 8, headerBytes: 8192 }, upstreamHandler: (_request, response) => { upstreamCalls += 1; response.end(); } });
+  const tooLarge = await fetch(`${fx.proxyUrl}/responses`, { method: 'POST', headers: wrapperHeaders({ clientId: crypto.randomUUID(), conversationId: crypto.randomUUID() }), body: '123456789' });
+  assert.equal(tooLarge.status, 413); assert.equal((await tooLarge.json()).error.code, 'body-limit-exceeded');
+  const invalid = await fetch(`${fx.proxyUrl}/responses`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(invalid.status, 400); assert.equal((await invalid.json()).error.code, 'invalid-conversation-identity');
+  assert.equal(upstreamCalls, 0); assert.equal(fx.runtime.status().activeRequests, 0);
+  assert.equal(fx.store.rawForVerification("SELECT count(*) AS count FROM turns WHERE state IN ('admitted','running')")[0].count, 0);
+  assert.equal(fx.store.rawForVerification("SELECT count(*) AS count FROM scheduler_admissions WHERE state IN ('active','queued')")[0].count, 0);
+});
+
+test('partial upstream disconnect is not replayed and leaves truthful terminal state', async t => {
+  let upstreamCalls = 0;
+  const fx = await fixture(t, { upstreamHandler: (_request, response) => {
+    upstreamCalls += 1; response.writeHead(200, { 'content-type': 'text/event-stream' }); response.write('data: {"type":"response.output_text.delta","delta":"partial"}\n\n'); setImmediate(() => response.destroy());
+  } });
+  const identity = { clientId: crypto.randomUUID(), conversationId: crypto.randomUUID(), operation: 'new' };
+  const response = await fetch(`${fx.proxyUrl}/responses`, { method: 'POST', headers: wrapperHeaders(identity), body: '{}' });
+  await assert.rejects(response.text(), /terminated|fetch failed/i);
+  const history = fx.store.sessionHistory(identity.conversationId); const attempt = fx.store.rawForVerification('SELECT * FROM attempts')[0];
+  assert.equal(upstreamCalls, 1); assert.equal(history.turns[0].state, 'failed'); assert.equal(attempt.state, 'failed'); assert.equal(attempt.output_boundary, 'partial-output');
+  assert.equal(fx.store.rawForVerification("SELECT count(*) AS count FROM scheduler_admissions WHERE state='released'")[0].count, 1);
+  const events = fx.store.listEvents({ requestId: attempt.request_id }); assert.equal(events.some(event => event.event_type === 'recovery.decision.made'), true); assert.equal(events.some(event => event.event_type === 'runtime.request.completed'), true);
+});
+
+test('no eligible account and unsupported client fail closed with typed redacted outcomes', async t => {
+  const empty = await fixture(t, { accountCount: 0 });
+  const identity = { clientId: crypto.randomUUID(), conversationId: crypto.randomUUID(), operation: 'new' };
+  const unavailable = await fetch(`${empty.proxyUrl}/responses`, { method: 'POST', headers: wrapperHeaders(identity), body: '{}' });
+  assert.equal(unavailable.status, 503); assert.equal((await unavailable.json()).error.code, 'no-eligible-account');
+  assert.equal(empty.store.sessionHistory(identity.conversationId).turns[0].state, 'failed');
+  const headers = wrapperHeaders({ clientId: crypto.randomUUID(), conversationId: crypto.randomUUID() }); headers['x-grok-pool-client-version'] = '99.0.0';
+  const incompatible = await fetch(`${empty.proxyUrl}/responses`, { method: 'POST', headers, body: '{}' });
+  assert.equal(incompatible.status, 400); assert.equal((await incompatible.json()).error.code, 'protocol-incompatible');
+});
+
+test('assembled admission queues FIFO and rejects bounded overload without leaking work', async t => {
+  let releaseFirst; const firstGate = new Promise(resolve => { releaseFirst = resolve; }); let upstreamCalls = 0;
+  const fx = await fixture(t, { schedulerConfig: { perAccountLimit: 1, globalLimit: 1, maxQueued: 1, queueTimeoutMs: 500 }, upstreamHandler: async (_request, response) => {
+    upstreamCalls += 1; if (upstreamCalls === 1) await firstGate; response.writeHead(200, { 'content-type': 'text/event-stream' }); response.end('data: {"type":"response.completed"}\n\n');
+  } });
+  const invoke = () => fetch(`${fx.proxyUrl}/responses`, { method: 'POST', headers: wrapperHeaders({ clientId: crypto.randomUUID(), conversationId: crypto.randomUUID() }), body: '{}' });
+  const first = invoke();
+  while (fx.store.rawForVerification("SELECT count(*) AS count FROM scheduler_admissions WHERE state='active'")[0].count !== 1) await new Promise(resolve => setTimeout(resolve, 2));
+  const second = invoke();
+  while (fx.store.rawForVerification("SELECT count(*) AS count FROM scheduler_admissions WHERE state='queued'")[0].count !== 1) await new Promise(resolve => setTimeout(resolve, 2));
+  const overloaded = await invoke(); assert.equal(overloaded.status, 503); assert.equal((await overloaded.json()).error.code, 'scheduler-overloaded');
+  releaseFirst(); const firstResponse = await first; const secondResponse = await second; assert.equal(firstResponse.status, 200); assert.equal(secondResponse.status, 200); await firstResponse.arrayBuffer(); await secondResponse.arrayBuffer();
+  assert.equal(upstreamCalls, 2); assert.equal(fx.store.rawForVerification("SELECT count(*) AS count FROM scheduler_admissions WHERE state IN ('active','queued')")[0].count, 0);
+});
+
+test('production application boots a clean v4 store, serves the assembled gateway, reports health, and shuts down', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grok-pool-application-')); const dataDir = path.join(root, 'state');
+  const upstream = http.createServer((_request, response) => { response.writeHead(200, { 'content-type': 'text/event-stream' }); response.end('data: {"type":"response.completed"}\n\n'); });
+  const upstreamUrl = await listen(upstream); const modelPort = await freePort(); const managementPort = await freePort(); const keyProvider = new InMemoryMasterKeyProvider();
+  const application = await startPhase2Application({ config: { ...config(dataDir), modelPort, managementPort }, upstreamBaseUrl: upstreamUrl, keyProvider, pseudonymKey: 'application-pseudonym-key-32-bytes' });
+  t.after(async () => { if (application.runtime.state !== 'stopped') await application.shutdown(); await close(upstream); await fs.rm(root, { recursive: true, force: true }); });
+  const account = application.store.createAccount({ upstreamIdentityHash: crypto.createHash('sha256').update('application-account').digest('hex'), authorizationState: 'authorized', healthState: 'healthy' });
+  await application.vault.put({ accountId: account.id, expectedGeneration: 0, credentials: { accessToken: 'application-access', expiresAt: '2099-01-01T00:00:00.000Z' } });
+  const response = await fetch(`http://127.0.0.1:${modelPort}/responses`, { method: 'POST', headers: wrapperHeaders({ clientId: crypto.randomUUID(), conversationId: crypto.randomUUID() }), body: '{}' });
+  assert.equal(response.status, 200); await response.arrayBuffer(); const health = await application.runtime.checkHealth(); assert.equal(health.ready, true); assert.equal(health.schemaVersion, 4);
+  const stopped = await application.shutdown(); assert.equal(stopped.state, 'stopped'); await assert.rejects(fetch(`http://127.0.0.1:${modelPort}/responses`));
+});

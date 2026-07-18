@@ -1,0 +1,14 @@
+{
+  "taskId": "M02-T02",
+  "environment": {"node":"v24.18.0","platform":"darwin","arch":"arm64","fixture":"simulated","warmupMiB":1},
+  "thresholds": {"rssAboveControlBytes":33554432,"rssSlopeBytesPerPayloadByte":0.25,"cancellationP99Ms":500,"transientHandlesAboveBaseline":2},
+  "streams": [
+    {"sizeMiB":8,"bytes":8388608,"rssAboveControlBytes":6389760,"wireMatch":true},
+    {"sizeMiB":32,"bytes":33554432,"rssAboveControlBytes":17022976,"wireMatch":true},
+    {"sizeMiB":64,"bytes":67108864,"rssAboveControlBytes":7012352,"wireMatch":true}
+  ],
+  "rssVersusPayloadSlope": -0.00609691722972973,
+  "cancellation": {"runs":100,"observed":100,"p99Ms":12.136959,"maxMs":16.303125},
+  "cleanup": {"fdBaseline":20,"fdAfter":16,"delta":-4},
+  "pass": {"wire":true,"memory":true,"cancellation":true,"cleanup":true}
+}

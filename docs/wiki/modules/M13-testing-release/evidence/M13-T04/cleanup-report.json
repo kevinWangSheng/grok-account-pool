@@ -1,0 +1,11 @@
+{
+  "taskId": "M13-T04",
+  "result": "pass",
+  "fixtureKind": "simulated",
+  "inventoryClasses": 12,
+  "zeroInventoryAccepted": true,
+  "intentionalLeaksDetected": ["sockets", "browserProfiles"],
+  "missingInventoryClassDetected": "keys",
+  "scope": "cleanup inventory assertion self-test; not a fresh operating-system process/socket audit",
+  "assembledBackend": false
+}

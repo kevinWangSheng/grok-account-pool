@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Direction C — Instrument · Grok Pool</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+    --bg: #f2f3f5;
+    --surface: #ffffff;
+    --surface-2: #e9eaee;
+    --header: #ffffff;
+    --border: #d9dbe0;
+    --border-strong: #c3c6cd;
+    --text: #16181d;
+    --text-2: #4d525c;
+    --text-3: #5f6570;
+    --accent: #0b57d0;
+    --accent-soft: #e5eefc;
+    --on-accent: #ffffff;
+    --ok: #146c2e;
+    --ok-soft: #e2f2e7;
+    --warn: #7d5300;
+    --warn-soft: #f8ecd0;
+    --bad: #c1121f;
+    --bad-soft: #fbe4e6;
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    --bg: #0d0f12;
+    --surface: #14171c;
+    --surface-2: #1b1f26;
+    --header: #14171c;
+    --border: #262b33;
+    --border-strong: #363c47;
+    --text: #e8eaed;
+    --text-2: #a3a9b4;
+    --text-3: #9199a6;
+    --accent: #6aa1f7;
+    --accent-soft: #16233c;
+    --on-accent: #0d0f12;
+    --ok: #3fb950;
+    --ok-soft: #132a1a;
+    --warn: #d4a72c;
+    --warn-soft: #2a2310;
+    --bad: #f85149;
+    --bad-soft: #341417;
+    color-scheme: dark;
+  }
+
+  * { margin: 0; box-sizing: border-box; }
+  body { font: 13px/1.45 var(--font-ui); background: var(--bg); color: var(--text); }
+
+  /* ---------- header ---------- */
+  .bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: stretch;
+    background: var(--header); border-bottom: 1px solid var(--border); padding: 0 20px;
+    position: sticky; top: 0; z-index: 5; }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; }
+  .brand-mark { width: 20px; height: 20px; border-radius: 4px; background: var(--accent);
+    color: var(--on-accent); display: grid; place-items: center; font-size: 11px; }
+  .tabs { display: flex; justify-content: center; }
+  .tabs a { display: flex; align-items: center; padding: 0 14px; height: 44px; text-decoration: none;
+    color: var(--text-2); font-weight: 550; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tabs a:hover { color: var(--text); }
+  .tabs a.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .tabs a .n { margin-left: 6px; font-size: 10.5px; background: var(--warn-soft); color: var(--warn);
+    padding: 1px 6px; border-radius: 8px; font-weight: 650; font-family: var(--font-mono); }
+  .bar-right { justify-self: end; display: flex; align-items: center; gap: 10px; }
+  .statusline { display: flex; align-items: center; gap: 6px; font-family: var(--font-mono);
+    font-size: 11.5px; color: var(--text-2); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+  button { font: inherit; cursor: pointer; }
+  .btn { padding: 5px 11px; border-radius: 6px; border: 1px solid var(--border-strong);
+    background: var(--surface); color: var(--text); font-weight: 550; font-size: 12.5px; }
+  .btn:hover { background: var(--surface-2); }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
+  /* ---------- layout ---------- */
+  main { max-width: 1280px; margin: 0 auto; padding: 18px 20px 48px; }
+  .crumb { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
+  .crumb h1 { font-size: 16px; font-weight: 650; }
+  .pill { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 4px;
+    background: var(--ok-soft); color: var(--ok); text-transform: uppercase; letter-spacing: .04em; }
+  .crumb .meta { margin-left: auto; font-family: var(--font-mono); font-size: 11.5px; color: var(--text-3); }
+
+  /* strip of stats */
+  .strip { display: grid; grid-template-columns: repeat(6, 1fr); border: 1px solid var(--border);
+    border-radius: 8px; background: var(--surface); margin-bottom: 16px; overflow: hidden; }
+  .stat { padding: 12px 16px; border-right: 1px solid var(--border); }
+  .stat:last-child { border-right: none; }
+  .stat .k { font-size: 11px; color: var(--text-3); font-weight: 600; text-transform: uppercase;
+    letter-spacing: .05em; display: flex; justify-content: space-between; }
+  .stat .k em { font-style: normal; font-family: var(--font-mono); text-transform: none; letter-spacing: 0; }
+  .stat .v { font-family: var(--font-mono); font-size: 22px; font-weight: 600; margin-top: 3px;
+    font-variant-numeric: tabular-nums; }
+  .stat .v.warn { color: var(--warn); }
+  .stat .v.ok { color: var(--ok); }
+  .stat .sub { font-size: 11.5px; color: var(--text-3); font-family: var(--font-mono); }
+
+  /* panels */
+  .panel { border: 1px solid var(--border); border-radius: 8px; background: var(--surface);
+    margin-bottom: 16px; overflow: hidden; }
+  .panel-head { display: flex; align-items: center; gap: 10px; padding: 9px 14px;
+    border-bottom: 1px solid var(--border); background: var(--surface-2); }
+  .panel-head h2 { font-size: 12.5px; font-weight: 650; }
+  .panel-head .prov { font-family: var(--font-mono); font-size: 11px; color: var(--text-3); }
+  .panel-head .spacer { margin-left: auto; }
+  .panel-head a { font-size: 12px; color: var(--accent); text-decoration: none; font-weight: 550; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  thead th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em;
+    color: var(--text-3); font-weight: 650; padding: 7px 14px; border-bottom: 1px solid var(--border);
+    background: var(--surface); }
+  tbody td { padding: 7px 14px; border-bottom: 1px solid var(--border); }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: var(--surface-2); }
+  td.mono, .mono { font-family: var(--font-mono); font-size: 11.5px; }
+  .lbl { font-weight: 650; }
+  .id { color: var(--text-3); font-family: var(--font-mono); font-size: 11px; }
+  .st { display: inline-block; font-size: 11px; font-weight: 650; padding: 1.5px 7px;
+    border-radius: 4px; font-family: var(--font-mono); }
+  .st.ok { background: var(--ok-soft); color: var(--ok); }
+  .st.warn { background: var(--warn-soft); color: var(--warn); }
+  .st.bad { background: var(--bad-soft); color: var(--bad); }
+  .st.mute { background: var(--surface-2); color: var(--text-2); }
+  .bar-cell { display: flex; align-items: center; gap: 8px; }
+  .meter { width: 72px; height: 5px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+  .meter i { display: block; height: 100%; background: var(--accent); }
+  .num { font-variant-numeric: tabular-nums; text-align: right; font-family: var(--font-mono); font-size: 11.5px; }
+  .reason { color: var(--text-2); font-size: 12px; }
+  .rowlink { color: var(--accent); text-decoration: none; font-weight: 550; }
+
+  .cols { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; align-items: start; }
+  .log { font-family: var(--font-mono); font-size: 11.5px; }
+  .log-item { display: grid; grid-template-columns: 42px 200px 1fr; gap: 10px; padding: 6px 14px;
+    border-bottom: 1px solid var(--border); }
+  .log-item .ty { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .log-item:last-child { border-bottom: none; }
+  .log-item .t { color: var(--text-3); }
+  .log-item .ty { color: var(--accent); }
+  .log-item .msg { color: var(--text-2); font-family: var(--font-ui); font-size: 12.5px; }
+  .log-item .msg b { color: var(--text); font-weight: 600; }
+
+  @media (max-width: 960px) {
+    .bar { grid-template-columns: 1fr; padding-bottom: 8px; }
+    .tabs { overflow-x: auto; justify-content: flex-start; }
+    .bar-right { justify-self: start; padding-top: 4px; }
+    .strip { grid-template-columns: repeat(3, 1fr); }
+    .stat:nth-child(3) { border-right: none; }
+    .stat:nth-child(-n+3) { border-bottom: 1px solid var(--border); }
+    .cols { grid-template-columns: 1fr; }
+    .tabs { overflow-x: auto; }
+  }
+</style>
+</head>
+<body>
+<div class="bar">
+  <div class="brand"><span class="brand-mark">G</span>grok-pool</div>
+  <nav class="tabs">
+    <a class="active" href="#">Overview</a>
+    <a href="#">Accounts<span class="n">2</span></a>
+    <a href="#">Requests</a>
+    <a href="#">Sessions</a>
+    <a href="#">Usage</a>
+    <a href="#">Audit</a>
+    <a href="#">System</a>
+  </nav>
+  <div class="bar-right">
+    <span class="statusline"><span class="dot"></span>live · evt 4182 · 09:41:22</span>
+    <button class="btn" id="themeToggle">◐</button>
+    <button class="btn btn-primary">+ Add account</button>
+  </div>
+</div>
+
+<main>
+  <div class="crumb">
+    <h1>Pool overview</h1>
+    <span class="pill">ready</span>
+    <span class="meta">snapshot dashboard-1752831682 · getDashboard</span>
+  </div>
+
+  <div class="strip">
+    <div class="stat"><div class="k">Accounts</div><div class="v">6</div><div class="sub">4 enabled · 1 drain · 1 off</div></div>
+    <div class="stat"><div class="k">Eligible</div><div class="v ok">4</div><div class="sub">2 excluded</div></div>
+    <div class="stat"><div class="k">Attention</div><div class="v warn">2</div><div class="sub">reauth 1 · cooldown 1</div></div>
+    <div class="stat"><div class="k">Req / hr <em>fresh</em></div><div class="v">412</div><div class="sub">err 1.2%</div></div>
+    <div class="stat"><div class="k">Tokens / 24h <em>total</em></div><div class="v">1.84M</div><div class="sub">in 1.2M · out 0.6M</div></div>
+    <div class="stat"><div class="k">Sessions <em>fresh</em></div><div class="v">3</div><div class="sub">operational · 09:41</div></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <h2>Accounts</h2><span class="prov">listAccounts · sort=state</span>
+      <span class="spacer"></span><a href="#">All accounts →</a>
+    </div>
+    <table>
+      <thead><tr>
+        <th>Account</th><th>State</th><th>Auth</th><th>Health</th><th>Capacity</th>
+        <th>Active</th><th class="num" style="text-align:right">Prio</th><th class="num" style="text-align:right">Wt</th>
+        <th>Exclusion reason</th>
+      </tr></thead>
+      <tbody>
+        <tr>
+          <td><span class="lbl">personal-main</span><br><span class="id">acct-3f9a2c81d4e5b706</span></td>
+          <td><span class="st ok">enabled</span></td><td><span class="st ok">authorized</span></td>
+          <td><span class="st ok">healthy</span></td><td class="mono">available</td>
+          <td class="num">2 / 4</td>
+          <td class="num">0</td><td class="num">1.0</td><td class="reason">—</td>
+        </tr>
+        <tr>
+          <td><span class="lbl">backup-pro</span><br><span class="id">acct-8b16f0a9c2d3e415</span></td>
+          <td><span class="st ok">enabled</span></td><td><span class="st ok">authorized</span></td>
+          <td><span class="st ok">healthy</span></td><td class="mono">available</td>
+          <td class="num">1 / 4</td>
+          <td class="num">0</td><td class="num">1.0</td><td class="reason">—</td>
+        </tr>
+        <tr>
+          <td><span class="lbl">work-alt</span><br><span class="id">acct-c47d19e6f8a2b530</span></td>
+          <td><span class="st ok">enabled</span></td><td><span class="st ok">authorized</span></td>
+          <td><span class="st warn">cooldown</span></td><td class="mono">quota-exhausted</td>
+          <td class="num">0 / 4</td>
+          <td class="num">0</td><td class="num">0.5</td>
+          <td class="reason">cooldown until <b class="mono">10:12</b> — free usage exhausted</td>
+        </tr>
+        <tr>
+          <td><span class="lbl">spare-01</span><br><span class="id">acct-91e5d3b7a0c4f682</span></td>
+          <td><span class="st ok">enabled</span></td><td><span class="st bad">reauth-required</span></td>
+          <td><span class="st mute">unknown</span></td><td class="mono">authorization-invalid</td>
+          <td class="num">0 / 4</td>
+          <td class="num">0</td><td class="num">1.0</td>
+          <td class="reason">refresh rejected — <a class="rowlink" href="#">reauthorize →</a></td>
+        </tr>
+        <tr>
+          <td><span class="lbl">spare-02</span><br><span class="id">acct-6a0b8f24d9e1c753</span></td>
+          <td><span class="st mute">draining</span></td><td><span class="st ok">authorized</span></td>
+          <td><span class="st ok">healthy</span></td><td class="mono">available</td>
+          <td class="num">0 / 4</td>
+          <td class="num">0</td><td class="num">1.0</td><td class="reason">draining · 1 bound session left</td>
+        </tr>
+        <tr>
+          <td><span class="lbl">retired-old</span><br><span class="id">acct-d2c7e491b5f0a368</span></td>
+          <td><span class="st mute">disabled</span></td><td><span class="st mute">unknown</span></td>
+          <td><span class="st mute">unknown</span></td><td class="mono">unknown</td>
+          <td class="num">—</td>
+          <td class="num">—</td><td class="num">—</td><td class="reason">disabled by operator Jul 12</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="cols">
+    <div class="panel">
+      <div class="panel-head"><h2>Event stream</h2><span class="prov">subscribeEvents · cursor evt-4182</span>
+        <span class="spacer"></span><a href="#">Audit log →</a></div>
+      <div class="log">
+        <div class="log-item"><span class="t">09:41</span><span class="ty">recovery.migration.changed</span>
+          <span class="msg">migration <b>committed</b>: spare-01 → personal-main</span></div>
+        <div class="log-item"><span class="t">09:38</span><span class="ty">accounting.quota.observed</span>
+          <span class="msg"><b>work-alt</b> capacity: quota-exhausted · resets 10:12</span></div>
+        <div class="log-item"><span class="t">09:22</span><span class="ty">audit.mutation</span>
+          <span class="msg">createBackup <b>succeeded</b> · 2.1 MB</span></div>
+        <div class="log-item"><span class="t">08:57</span><span class="ty">audit.mutation</span>
+          <span class="msg">updateSettings: management.rateLimit 600 → <b>900</b> · actor operator</span></div>
+        <div class="log-item"><span class="t">08:31</span><span class="ty">account.authorization.changed</span>
+          <span class="msg"><b>backup-pro</b> refreshing → <b>authorized</b></span></div>
+      </div>
+    </div>
+    <div>
+    <div class="panel">
+      <div class="panel-head"><h2>Usage · last 24 h</h2><span class="prov">getUsageAnalytics · groupBy=model</span></div>
+      <table>
+        <thead><tr><th>Model</th><th class="num" style="text-align:right">Observations</th><th class="num" style="text-align:right">Tokens in</th><th class="num" style="text-align:right">Tokens out</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">grok-4</td><td class="num">1 204</td><td class="num">986k</td><td class="num">471k</td></tr>
+          <tr><td class="mono">grok-4-mini</td><td class="num">2 891</td><td class="num">238k</td><td class="num">147k</td></tr>
+          <tr><td class="mono">unattributed</td><td class="num">37</td><td class="num">— <span style="color:var(--text-3)">unk</span></td><td class="num">—</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>Health</h2><span class="prov">getHealth · getReadiness</span></div>
+      <table>
+        <tbody>
+          <tr><td>Status</td><td><span class="st ok">healthy</span></td><td class="num">ready</td></tr>
+          <tr><td>Active requests</td><td></td><td class="num">2</td></tr>
+          <tr><td colspan="2">Degraded dependencies</td><td class="num">none</td></tr>
+        </tbody>
+      </table>
+    </div>
+    </div>
+  </div>
+</main>
+
+<script>
+  const root = document.documentElement;
+  const saved = localStorage.getItem('proto-theme');
+  if (saved) root.dataset.theme = saved;
+  else if (matchMedia('(prefers-color-scheme: dark)').matches) root.dataset.theme = 'dark';
+  document.getElementById('themeToggle').onclick = () => {
+    const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    root.dataset.theme = next; localStorage.setItem('proto-theme', next);
+  };
+</script>
+</body>
+</html>

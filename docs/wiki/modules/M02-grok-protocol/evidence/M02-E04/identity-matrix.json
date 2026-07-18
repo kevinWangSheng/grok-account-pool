@@ -1,0 +1,24 @@
+{
+  "taskId": "M02-E04",
+  "client": "grok 0.2.93",
+  "fixture": "simulated-upstream",
+  "proposedResult": "supported-wrapper",
+  "runs": [
+    {"flow":"direct-control","exit":0,"outputEquivalent":true,"identity":"absent-control"},
+    {"flow":"new-a","exit":0,"outputEquivalent":true,"identity":"conversation-a"},
+    {"flow":"new-b-concurrent","exit":0,"outputEquivalent":true,"identity":"conversation-b"},
+    {"flow":"resume-a","exit":0,"outputEquivalent":true,"identity":"conversation-a"},
+    {"flow":"fork-a","exit":0,"outputEquivalent":true,"identity":"fork","parent":"conversation-a"},
+    {"flow":"source-after-fork","exit":0,"outputEquivalent":true,"identity":"conversation-a"},
+    {"flow":"continue-recent","exit":0,"outputEquivalent":true,"identity":"conversation-a"}
+  ],
+  "actualModelRequests": 10,
+  "wrapperModelRequests": 8,
+  "distinctWrapperConversations": 3,
+  "allWrapperRequestsIdentifiedBeforeForwarding": true,
+  "nativeSessionHeaderPresent": true,
+  "nativeSessionHeaderStableWithinConversation": false,
+  "nativeSessionHeaderEmptyBeforeLaterValue": true,
+  "temporaryStateRemoved": true,
+  "realUpstreamUsed": false
+}

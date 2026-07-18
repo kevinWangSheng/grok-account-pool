@@ -1,0 +1,16 @@
+{
+  "taskId": "M11-V02",
+  "date": "2026-07-17",
+  "result": "verified",
+  "acceptance": "human-pending",
+  "fixtureKind": "simulated",
+  "browsers": [
+    { "engine": "chromium", "version": "149.0.7827.55", "cases": 6, "passed": 6 },
+    { "engine": "webkit", "version": "26.5", "cases": 6, "passed": 6 }
+  ],
+  "accessibilityViolations": 0,
+  "compressedAssetBytes": 64906,
+  "compressedAssetLimitBytes": 512000,
+  "directBackendImports": 0,
+  "cleanup": { "port": 4173, "remainingListeners": 0 }
+}

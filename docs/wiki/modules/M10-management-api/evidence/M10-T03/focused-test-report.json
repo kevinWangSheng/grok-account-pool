@@ -1,0 +1,19 @@
+{
+  "taskId": "M10-T03",
+  "date": "2026-07-17",
+  "fixtureKind": "synthetic-local",
+  "status": "in-progress",
+  "focusedCases": 4,
+  "focusedPassed": 4,
+  "owningRegression": {
+    "M05": { "passed": 9, "failed": 0 },
+    "M06": { "passed": 9, "failed": 0 },
+    "M09": { "passed": 40, "failed": 0 }
+  },
+  "privacy": {
+    "rawAccountIdentifiers": 0,
+    "contentOrCredentialFindings": 0
+  },
+  "assembledHttp": false,
+  "m10V01": false
+}

@@ -1,0 +1,9 @@
+accounts.json
+accounts.json.tmp
+node_modules/
+.local/
+dist/
+playwright-report/
+test-results/
+playwright-product-report/
+playwright-scale-report/

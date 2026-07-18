@@ -1,0 +1,223 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "grok-account-pool management API",
+    "version": "1.0.0",
+    "description": "Canonical v1 management contract. The M10-T01 transport foundation is executable; domain operations retain their owning M10 implementation task boundary."
+  },
+  "servers": [{ "url": "/api/management/v1" }],
+  "tags": [
+    { "name": "system" }, { "name": "accounts" }, { "name": "operations" },
+    { "name": "analytics" }, { "name": "settings" }, { "name": "recovery" }
+  ],
+  "paths": {
+    "/compatibility": {
+      "get": { "operationId": "getCompatibility", "tags": ["system"], "x-implementation-task": "M10-T01", "x-backend-owner": ["M01", "M02"], "x-m11-consumer": ["M11-T01", "M11-T04"], "responses": { "200": { "$ref": "#/components/responses/Compatibility" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/protection": {
+      "get": { "operationId": "getProtection", "tags": ["system"], "x-implementation-task": "M10-T01", "x-backend-owner": ["M01", "M09"], "x-m11-consumer": ["M11-T01"], "responses": { "200": { "$ref": "#/components/responses/ProtectionToken" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/openapi.json": {
+      "get": { "operationId": "getOpenApi", "tags": ["system"], "x-implementation-task": "M10-T01", "x-backend-owner": ["M10"], "x-m11-consumer": ["M11-T01"], "responses": { "200": { "description": "Canonical OpenAPI document", "content": { "application/json": { "schema": { "type": "object" } } } }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/registry": {
+      "get": { "operationId": "getEndpointRegistry", "tags": ["system"], "x-implementation-task": "M10-T01", "x-backend-owner": ["M10"], "x-m11-consumer": ["M11-T01", "M11-T02", "M11-T03", "M11-T04"], "responses": { "200": { "$ref": "#/components/responses/EndpointRegistry" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/transport/health": {
+      "get": { "operationId": "getTransportHealth", "tags": ["system"], "x-implementation-task": "M10-T01", "x-backend-owner": ["M01", "M10"], "x-m11-consumer": ["M11-T01"], "responses": { "200": { "$ref": "#/components/responses/TransportHealth" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/health": {
+      "get": { "operationId": "getHealth", "tags": ["system"], "x-implementation-task": "M10-T04", "x-backend-owner": ["M01", "M08"], "x-m11-consumer": ["M11-T01", "M11-T04"], "responses": { "200": { "$ref": "#/components/responses/Health" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/dashboard": {
+      "get": { "operationId": "getDashboard", "tags": ["system"], "x-implementation-task": "M10-T02", "x-backend-owner": ["M01", "M03", "M04", "M07", "M08"], "x-m11-consumer": ["M11-T02"], "responses": { "200": { "$ref": "#/components/responses/Dashboard" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/pool": {
+      "get": { "operationId": "getPool", "tags": ["accounts"], "x-implementation-task": "M10-T02", "x-backend-owner": ["M03", "M04", "M07"], "x-m11-consumer": ["M11-T02"], "responses": { "200": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/accounts": {
+      "get": { "operationId": "listAccounts", "tags": ["accounts"], "x-implementation-task": "M10-T02", "x-backend-owner": ["M03", "M04", "M07"], "x-m11-consumer": ["M11-T02"], "parameters": [{ "$ref": "#/components/parameters/Cursor" }, { "$ref": "#/components/parameters/Limit" }, { "$ref": "#/components/parameters/State" }, { "$ref": "#/components/parameters/Search" }, { "$ref": "#/components/parameters/Sort" }], "responses": { "200": { "$ref": "#/components/responses/AccountPage" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/accounts/{accountId}": {
+      "parameters": [{ "$ref": "#/components/parameters/AccountId" }],
+      "get": { "operationId": "getAccount", "tags": ["accounts"], "x-implementation-task": "M10-T02", "x-backend-owner": ["M03", "M04", "M05", "M07", "M08"], "x-m11-consumer": ["M11-T02"], "responses": { "200": { "$ref": "#/components/responses/Account" }, "default": { "$ref": "#/components/responses/Error" } } },
+      "patch": { "operationId": "updateAccount", "tags": ["accounts"], "x-implementation-task": "M10-T02", "x-backend-owner": ["M03", "M04", "M09"], "x-m11-consumer": ["M11-T02"], "parameters": [{ "$ref": "#/components/parameters/RequestToken" }, { "$ref": "#/components/parameters/IfMatch" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/Actor" }], "requestBody": { "$ref": "#/components/requestBodies/AccountMutation" }, "responses": { "200": { "$ref": "#/components/responses/Account" }, "default": { "$ref": "#/components/responses/Error" } } },
+      "delete": { "operationId": "removeAccount", "tags": ["accounts"], "x-implementation-task": "M10-T02", "x-backend-owner": ["M03", "M09"], "x-m11-consumer": ["M11-T02"], "parameters": [{ "$ref": "#/components/parameters/RequestToken" }, { "$ref": "#/components/parameters/IfMatch" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/Actor" }], "responses": { "202": { "$ref": "#/components/responses/Operation" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/oauth/authorizations": {
+      "post": { "operationId": "startAuthorization", "tags": ["accounts"], "x-implementation-task": "M10-T02", "x-backend-owner": ["M03", "M08", "M09"], "x-m11-consumer": ["M11-T02"], "parameters": [{ "$ref": "#/components/parameters/RequestToken" }, { "$ref": "#/components/parameters/IfMatch" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/Actor" }], "requestBody": { "$ref": "#/components/requestBodies/OAuthStart" }, "responses": { "201": { "$ref": "#/components/responses/Operation" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/oauth/authorizations/{authorizationId}": {
+      "parameters": [{ "$ref": "#/components/parameters/AuthorizationId" }],
+      "get": { "operationId": "getAuthorizationStatus", "tags": ["accounts"], "x-implementation-task": "M10-T02", "x-backend-owner": ["M03", "M09"], "x-m11-consumer": ["M11-T02"], "responses": { "200": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } },
+      "delete": { "operationId": "cancelAuthorization", "tags": ["accounts"], "x-implementation-task": "M10-T02", "x-backend-owner": ["M03", "M09"], "x-m11-consumer": ["M11-T02"], "parameters": [{ "$ref": "#/components/parameters/RequestToken" }, { "$ref": "#/components/parameters/IfMatch" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/Actor" }], "responses": { "200": { "$ref": "#/components/responses/Operation" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/oauth/authorizations/{authorizationId}/launch": {
+      "parameters": [{ "$ref": "#/components/parameters/AuthorizationId" }],
+      "get": { "operationId": "launchAuthorization", "tags": ["accounts"], "x-implementation-task": "M10-T02", "x-backend-owner": ["M03"], "x-m11-consumer": ["M11-T02"], "responses": { "303": { "description": "Transient external authorization redirect" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/oauth/callback": {
+      "post": { "operationId": "completeAuthorization", "tags": ["accounts"], "x-implementation-task": "M10-T02", "x-backend-owner": ["M03", "M09"], "x-m11-consumer": ["M11-T02"], "parameters": [{ "$ref": "#/components/parameters/RequestToken" }, { "$ref": "#/components/parameters/IfMatch" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/Actor" }], "requestBody": { "$ref": "#/components/requestBodies/GenericMutation" }, "responses": { "200": { "$ref": "#/components/responses/Operation" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/accounts/{accountId}/reauthorize": {
+      "parameters": [{ "$ref": "#/components/parameters/AccountId" }],
+      "post": { "operationId": "reauthorizeAccount", "tags": ["accounts"], "x-implementation-task": "M10-T02", "x-backend-owner": ["M03", "M09"], "x-m11-consumer": ["M11-T02"], "parameters": [{ "$ref": "#/components/parameters/RequestToken" }, { "$ref": "#/components/parameters/IfMatch" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/Actor" }], "requestBody": { "$ref": "#/components/requestBodies/GenericMutation" }, "responses": { "201": { "$ref": "#/components/responses/Operation" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/accounts/{accountId}/refresh": {
+      "parameters": [{ "$ref": "#/components/parameters/AccountId" }],
+      "post": { "operationId": "refreshAccountAuthorization", "tags": ["accounts"], "x-implementation-task": "M10-T02", "x-backend-owner": ["M03", "M09"], "x-m11-consumer": ["M11-T02"], "parameters": [{ "$ref": "#/components/parameters/RequestToken" }, { "$ref": "#/components/parameters/IfMatch" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/Actor" }], "requestBody": { "$ref": "#/components/requestBodies/GenericMutation" }, "responses": { "200": { "$ref": "#/components/responses/Operation" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/requests": {
+      "get": { "operationId": "listRequests", "tags": ["operations"], "x-implementation-task": "M10-T03", "x-backend-owner": ["M01", "M02", "M04", "M06", "M07", "M08"], "x-m11-consumer": ["M11-T03"], "parameters": [{ "$ref": "#/components/parameters/Cursor" }, { "$ref": "#/components/parameters/Limit" }, { "$ref": "#/components/parameters/State" }, { "$ref": "#/components/parameters/Search" }, { "$ref": "#/components/parameters/Sort" }, { "$ref": "#/components/parameters/ObservedFrom" }, { "$ref": "#/components/parameters/ObservedTo" }, { "$ref": "#/components/parameters/RouteClass" }], "responses": { "200": { "$ref": "#/components/responses/GenericPage" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/requests/export": {
+      "get": { "operationId": "exportRequests", "tags": ["operations"], "x-implementation-task": "M10-T03", "x-backend-owner": ["M01", "M02", "M07", "M08"], "x-m11-consumer": ["M11-T03"], "parameters": [{ "$ref": "#/components/parameters/State" }, { "$ref": "#/components/parameters/Search" }, { "$ref": "#/components/parameters/ObservedFrom" }, { "$ref": "#/components/parameters/ObservedTo" }, { "$ref": "#/components/parameters/RouteClass" }], "responses": { "200": { "$ref": "#/components/responses/Download" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/requests/{requestId}": {
+      "parameters": [{ "$ref": "#/components/parameters/RequestId" }],
+      "get": { "operationId": "getRequest", "tags": ["operations"], "x-implementation-task": "M10-T03", "x-backend-owner": ["M01", "M02", "M04", "M06", "M07", "M08"], "x-m11-consumer": ["M11-T03"], "responses": { "200": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/requests/{requestId}/timeline": {
+      "parameters": [{ "$ref": "#/components/parameters/RequestId" }],
+      "get": { "operationId": "getRequestTimeline", "tags": ["operations"], "x-implementation-task": "M10-T03", "x-backend-owner": ["M01", "M02", "M04", "M06", "M07", "M08"], "x-m11-consumer": ["M11-T03"], "responses": { "200": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/sessions": {
+      "get": { "operationId": "listSessions", "tags": ["operations"], "x-implementation-task": "M10-T03", "x-backend-owner": ["M02", "M04", "M05", "M06", "M07", "M08"], "x-m11-consumer": ["M11-T03"], "parameters": [{ "$ref": "#/components/parameters/Cursor" }, { "$ref": "#/components/parameters/Limit" }, { "$ref": "#/components/parameters/LifecycleState" }], "responses": { "200": { "$ref": "#/components/responses/GenericPage" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/sessions/{sessionId}": {
+      "parameters": [{ "$ref": "#/components/parameters/SessionId" }],
+      "get": { "operationId": "getSession", "tags": ["operations"], "x-implementation-task": "M10-T03", "x-backend-owner": ["M02", "M04", "M05", "M06", "M07", "M08"], "x-m11-consumer": ["M11-T03"], "responses": { "200": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/migrations": {
+      "get": { "operationId": "listMigrations", "tags": ["operations"], "x-implementation-task": "M10-T03", "x-backend-owner": ["M04", "M05", "M06", "M08", "M09"], "x-m11-consumer": ["M11-T03"], "parameters": [{ "$ref": "#/components/parameters/Cursor" }, { "$ref": "#/components/parameters/Limit" }, { "$ref": "#/components/parameters/State" }], "responses": { "200": { "$ref": "#/components/responses/GenericPage" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/migrations/{migrationId}": {
+      "parameters": [{ "$ref": "#/components/parameters/MigrationId" }],
+      "get": { "operationId": "getMigration", "tags": ["operations"], "x-implementation-task": "M10-T03", "x-backend-owner": ["M04", "M05", "M06", "M08", "M09"], "x-m11-consumer": ["M11-T03"], "responses": { "200": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/migrations/{migrationId}/recover": {
+      "parameters": [{ "$ref": "#/components/parameters/MigrationId" }],
+      "post": { "operationId": "recoverMigration", "tags": ["operations"], "x-implementation-task": "M10-T03", "x-backend-owner": ["M05", "M06", "M09"], "x-m11-consumer": ["M11-T03"], "parameters": [{ "$ref": "#/components/parameters/RequestToken" }, { "$ref": "#/components/parameters/IfMatch" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/Actor" }], "requestBody": { "$ref": "#/components/requestBodies/GenericMutation" }, "responses": { "202": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/usage": {
+      "get": { "operationId": "getUsage", "tags": ["analytics"], "x-implementation-task": "M10-T03", "x-backend-owner": ["M03", "M07", "M08"], "x-m11-consumer": ["M11-T02", "M11-T03"], "parameters": [{ "$ref": "#/components/parameters/Cursor" }, { "$ref": "#/components/parameters/Limit" }, { "$ref": "#/components/parameters/AccountFilter" }, { "$ref": "#/components/parameters/Model" }, { "$ref": "#/components/parameters/SessionFilter" }, { "$ref": "#/components/parameters/ObservedFrom" }, { "$ref": "#/components/parameters/ObservedTo" }], "responses": { "200": { "$ref": "#/components/responses/GenericPage" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/usage/analytics": {
+      "get": { "operationId": "getUsageAnalytics", "tags": ["analytics"], "x-implementation-task": "M10-T03", "x-backend-owner": ["M03", "M07", "M08"], "x-m11-consumer": ["M11-T02", "M11-T03"], "parameters": [{ "$ref": "#/components/parameters/AccountFilter" }, { "$ref": "#/components/parameters/Model" }, { "$ref": "#/components/parameters/SessionFilter" }, { "$ref": "#/components/parameters/ObservedFrom" }, { "$ref": "#/components/parameters/ObservedTo" }, { "$ref": "#/components/parameters/GroupBy" }], "responses": { "200": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/quota/history": {
+      "get": { "operationId": "getQuotaHistory", "tags": ["analytics"], "x-implementation-task": "M10-T03", "x-backend-owner": ["M03", "M07", "M08"], "x-m11-consumer": ["M11-T02", "M11-T03"], "parameters": [{ "$ref": "#/components/parameters/AccountFilter" }, { "$ref": "#/components/parameters/ObservedFrom" }, { "$ref": "#/components/parameters/ObservedTo" }], "responses": { "200": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/audit": {
+      "get": { "operationId": "listAuditEvents", "tags": ["operations"], "x-implementation-task": "M10-T04", "x-backend-owner": ["M08", "M09"], "x-m11-consumer": ["M11-T04"], "parameters": [{ "$ref": "#/components/parameters/Cursor" }, { "$ref": "#/components/parameters/Limit" }, { "$ref": "#/components/parameters/Action" }, { "$ref": "#/components/parameters/TargetType" }], "responses": { "200": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/audit/export": {
+      "get": { "operationId": "exportAuditEvents", "tags": ["operations"], "x-implementation-task": "M10-T04", "x-backend-owner": ["M08", "M09"], "x-m11-consumer": ["M11-T04"], "parameters": [{ "$ref": "#/components/parameters/Action" }, { "$ref": "#/components/parameters/TargetType" }], "responses": { "200": { "$ref": "#/components/responses/Download" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/settings": {
+      "get": { "operationId": "getSettings", "tags": ["settings"], "x-implementation-task": "M10-T04", "x-backend-owner": ["M01", "M09"], "x-m11-consumer": ["M11-T04"], "responses": { "200": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } },
+      "patch": { "operationId": "updateSettings", "tags": ["settings"], "x-implementation-task": "M10-T04", "x-backend-owner": ["M01", "M09"], "x-m11-consumer": ["M11-T04"], "parameters": [{ "$ref": "#/components/parameters/RequestToken" }, { "$ref": "#/components/parameters/IfMatch" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/Actor" }], "requestBody": { "$ref": "#/components/requestBodies/GenericMutation" }, "responses": { "200": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/backups": {
+      "get": { "operationId": "listBackups", "tags": ["recovery"], "x-implementation-task": "M10-T04", "x-backend-owner": ["M01", "M09"], "x-m11-consumer": ["M11-T04"], "responses": { "200": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } },
+      "post": { "operationId": "createBackup", "tags": ["recovery"], "x-implementation-task": "M10-T04", "x-backend-owner": ["M01", "M09"], "x-m11-consumer": ["M11-T04"], "parameters": [{ "$ref": "#/components/parameters/RequestToken" }, { "$ref": "#/components/parameters/IfMatch" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/Actor" }], "requestBody": { "$ref": "#/components/requestBodies/GenericMutation" }, "responses": { "202": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/backups/{backupId}": {
+      "parameters": [{ "$ref": "#/components/parameters/BackupId" }],
+      "get": { "operationId": "getBackupStatus", "tags": ["recovery"], "x-implementation-task": "M10-T04", "x-backend-owner": ["M01", "M09"], "x-m11-consumer": ["M11-T04"], "responses": { "200": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/restores/preflight": {
+      "post": { "operationId": "preflightRestore", "tags": ["recovery"], "x-implementation-task": "M10-T04", "x-backend-owner": ["M01", "M09"], "x-m11-consumer": ["M11-T04"], "parameters": [{ "$ref": "#/components/parameters/RequestToken" }, { "$ref": "#/components/parameters/IfMatch" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/Actor" }], "requestBody": { "$ref": "#/components/requestBodies/GenericMutation" }, "responses": { "200": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/restores": {
+      "post": { "operationId": "confirmRestore", "tags": ["recovery"], "x-implementation-task": "M10-T04", "x-backend-owner": ["M01", "M09"], "x-m11-consumer": ["M11-T04"], "parameters": [{ "$ref": "#/components/parameters/RequestToken" }, { "$ref": "#/components/parameters/IfMatch" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/Actor" }], "requestBody": { "$ref": "#/components/requestBodies/GenericMutation" }, "responses": { "202": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/restores/{restoreId}": {
+      "parameters": [{ "$ref": "#/components/parameters/RestoreId" }],
+      "get": { "operationId": "getRestoreStatus", "tags": ["recovery"], "x-implementation-task": "M10-T04", "x-backend-owner": ["M01", "M09"], "x-m11-consumer": ["M11-T04"], "responses": { "200": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/diagnostics": {
+      "get": { "operationId": "getDiagnostics", "tags": ["system"], "x-implementation-task": "M10-T04", "x-backend-owner": ["M01", "M02", "M08", "M09"], "x-m11-consumer": ["M11-T04"], "responses": { "200": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/diagnostics/download": {
+      "get": { "operationId": "downloadDiagnostics", "tags": ["system"], "x-implementation-task": "M10-T04", "x-backend-owner": ["M01", "M02", "M08", "M09"], "x-m11-consumer": ["M11-T04"], "responses": { "200": { "$ref": "#/components/responses/Download" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/readiness": {
+      "get": { "operationId": "getReadiness", "tags": ["system"], "x-implementation-task": "M10-T04", "x-backend-owner": ["M01", "M08"], "x-m11-consumer": ["M11-T01", "M11-T04"], "responses": { "200": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/events": {
+      "get": { "operationId": "subscribeEvents", "tags": ["system"], "x-implementation-task": "M10-T04", "x-backend-owner": ["M08"], "x-m11-consumer": ["M11-T01", "M11-T02", "M11-T03", "M11-T04"], "parameters": [{ "$ref": "#/components/parameters/Cursor" }], "responses": { "200": { "description": "Versioned management event stream", "content": { "text/event-stream": { "schema": { "$ref": "#/components/schemas/ManagementEvent" } } } }, "default": { "$ref": "#/components/responses/Error" } } }
+    }
+  },
+  "components": {
+    "parameters": {
+      "Cursor": { "name": "cursor", "in": "query", "schema": { "type": "string", "maxLength": 1024 } },
+      "Limit": { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 } },
+      "AccountId": { "name": "accountId", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^acct-[0-9a-f]{16}$" } },
+      "AuthorizationId": { "name": "authorizationId", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^oauth-[0-9a-f]{24}$" } },
+      "RequestId": { "name": "requestId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128 } },
+      "SessionId": { "name": "sessionId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128 } },
+      "MigrationId": { "name": "migrationId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128 } },
+      "BackupId": { "name": "backupId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128 } },
+      "RestoreId": { "name": "restoreId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 128 } },
+      "State": { "name": "state", "in": "query", "schema": { "type": "string", "maxLength": 64 } },
+      "LifecycleState": { "name": "lifecycleState", "in": "query", "schema": { "type": "string", "maxLength": 64 } },
+      "Search": { "name": "search", "in": "query", "schema": { "type": "string", "maxLength": 256 } },
+      "Sort": { "name": "sort", "in": "query", "schema": { "type": "string", "maxLength": 64 } },
+      "RouteClass": { "name": "routeClass", "in": "query", "schema": { "type": "string", "maxLength": 64 } },
+      "ObservedFrom": { "name": "observedFrom", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+      "ObservedTo": { "name": "observedTo", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+      "AccountFilter": { "name": "account", "in": "query", "schema": { "type": "string", "pattern": "^acct-[0-9a-f]{16}$" } },
+      "SessionFilter": { "name": "session", "in": "query", "schema": { "type": "string", "maxLength": 128 } },
+      "Model": { "name": "model", "in": "query", "schema": { "type": "string", "maxLength": 128 } },
+      "GroupBy": { "name": "groupBy", "in": "query", "schema": { "type": "string", "maxLength": 64 } },
+      "Action": { "name": "action", "in": "query", "schema": { "type": "string", "maxLength": 128 } },
+      "TargetType": { "name": "targetType", "in": "query", "schema": { "type": "string", "maxLength": 128 } },
+      "IfMatch": { "name": "If-Match", "in": "header", "required": true, "schema": { "type": "string" } },
+      "IdempotencyKey": { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 16, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]+$" } },
+      "RequestToken": { "name": "X-Management-Request-Token", "in": "header", "required": true, "schema": { "type": "string", "minLength": 64, "maxLength": 2048 } },
+      "Actor": { "name": "X-Management-Actor", "in": "header", "required": false, "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$" } }
+    },
+    "requestBodies": {
+      "AccountMutation": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "properties": { "operation": { "enum": ["enable", "disable", "drain", "set-label", "set-priority", "set-weight"] }, "state": { "enum": ["enabled", "disabled", "draining"] }, "label": { "type": ["string", "null"], "maxLength": 128 }, "priority": { "type": "integer", "minimum": 0 }, "weight": { "type": "integer", "minimum": 1 } } } } } },
+      "OAuthStart": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "properties": { "returnPath": { "type": "string", "pattern": "^/" } } } } } },
+      "GenericMutation": { "required": true, "content": { "application/json": { "schema": { "type": "object" } } } }
+    },
+    "responses": {
+      "Compatibility": { "description": "API and product compatibility", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Compatibility" } } } },
+      "ProtectionToken": { "description": "Short-lived same-origin mutation protection token", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProtectionToken" } } } },
+      "EndpointRegistry": { "description": "Generated endpoint/backend-owner/M11-consumer registry", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EndpointRegistry" } } } },
+      "TransportHealth": { "description": "Management transport lifecycle status", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TransportHealth" } } } },
+      "Health": { "description": "Health and readiness", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Health" } } } },
+      "Dashboard": { "description": "Consistent dashboard snapshot", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Dashboard" } } } },
+      "Account": { "description": "Redacted account", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Account" } } } },
+      "AccountPage": { "description": "Stable account page", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AccountPage" } } } },
+      "GenericPage": { "description": "Stable resource page", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GenericPage" } } } },
+      "GenericObject": { "description": "Versioned management object", "content": { "application/json": { "schema": { "type": "object" } } } },
+      "Download": { "description": "Privacy-safe bounded export", "content": { "application/x-ndjson": { "schema": { "type": "string" } }, "application/jsonl": { "schema": { "type": "string" } }, "application/json": { "schema": { "type": "string" } } } },
+      "Operation": { "description": "Audited asynchronous operation", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Operation" } } } },
+      "Error": { "description": "Typed redacted error", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } }
+    },
+    "schemas": {
+      "SourceQuality": { "type": "object", "required": ["source", "quality", "observedAt"], "properties": { "source": { "type": "string" }, "quality": { "enum": ["authoritative", "derived", "estimated", "unknown"] }, "freshness": { "enum": ["fresh", "stale", "missing", "delayed", "contradictory"] }, "observedAt": { "type": ["string", "null"], "format": "date-time" } } },
+      "Compatibility": { "type": "object", "additionalProperties": false, "required": ["apiVersion", "schemaVersion", "productVersion", "status", "namespace", "capabilities"], "properties": { "apiVersion": { "const": "v1" }, "schemaVersion": { "const": "1.0.0" }, "productVersion": { "type": "string", "minLength": 1 }, "status": { "enum": ["supported", "conditional", "blocked", "incompatible"] }, "namespace": { "const": "/api/management/v1" }, "capabilities": { "type": "object", "additionalProperties": false, "required": ["transport", "domainApis"], "properties": { "transport": { "const": "executable" }, "domainApis": { "enum": ["pending", "executable"] } } } } },
+      "ProtectionToken": { "type": "object", "additionalProperties": false, "required": ["token", "expiresAt", "origin"], "properties": { "token": { "type": "string", "minLength": 64, "maxLength": 2048 }, "expiresAt": { "type": "string", "format": "date-time" }, "origin": { "type": "string", "format": "uri" } } },
+      "EndpointRegistry": { "type": "object", "additionalProperties": false, "required": ["contractVersion", "namespace", "generatedFrom", "endpoints"], "properties": { "contractVersion": { "const": "1.0.0" }, "namespace": { "const": "/api/management/v1" }, "generatedFrom": { "const": "contracts/management-v1.openapi.json" }, "endpoints": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["method", "route", "operationId", "backendOwners", "m11Consumers", "implementationTask"], "properties": { "method": { "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"] }, "route": { "type": "string" }, "operationId": { "type": "string" }, "backendOwners": { "type": "array", "items": { "type": "string" } }, "m11Consumers": { "type": "array", "items": { "type": "string" } }, "implementationTask": { "type": ["string", "null"] } } } } } },
+      "TransportHealth": { "type": "object", "additionalProperties": false, "required": ["status", "ready", "transport", "activeRequests"], "properties": { "status": { "enum": ["healthy", "degraded"] }, "ready": { "type": "boolean" }, "transport": { "const": "ready" }, "activeRequests": { "type": "integer", "minimum": 0 } } },
+      "PageMetadata": { "type": "object", "additionalProperties": false, "required": ["snapshotId", "nextCursor", "limit", "sort"], "properties": { "snapshotId": { "type": "string", "minLength": 1 }, "nextCursor": { "type": ["string", "null"], "maxLength": 2048 }, "limit": { "type": "integer", "minimum": 1, "maximum": 200 }, "sort": { "type": "string", "minLength": 1 }, "total": { "type": ["integer", "null"], "minimum": 0 } } },
+      "Health": { "type": "object", "required": ["status", "ready", "dependencies"], "properties": { "status": { "enum": ["healthy", "degraded", "blocked", "unavailable", "incompatible"] }, "ready": { "type": "boolean" }, "dependencies": { "type": "array", "items": { "type": "object" } } } },
+      "Dashboard": { "type": "object", "required": ["snapshotId", "accounts", "requests", "sessions", "capacity"], "properties": { "snapshotId": { "type": "string" }, "accounts": { "type": "object" }, "requests": { "type": "object" }, "sessions": { "type": "object" }, "capacity": { "$ref": "#/components/schemas/SourceQuality" } } },
+      "Account": { "type": "object", "required": ["id", "label", "state", "health", "quota", "revision"], "properties": { "id": { "type": "string" }, "label": { "type": ["string", "null"] }, "state": { "type": "string" }, "health": { "type": "string" }, "quota": { "$ref": "#/components/schemas/SourceQuality" }, "revision": { "type": "string" } } },
+      "AccountPage": { "type": "object", "required": ["items", "snapshotId"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/Account" } }, "nextCursor": { "type": ["string", "null"] }, "snapshotId": { "type": "string" } } },
+      "GenericPage": { "type": "object", "required": ["items", "snapshotId"], "properties": { "items": { "type": "array", "items": {} }, "nextCursor": { "type": ["string", "null"] }, "snapshotId": { "type": "string" } } },
+      "Operation": { "type": "object", "required": ["operationId", "status", "auditId"], "properties": { "operationId": { "type": "string" }, "status": { "enum": ["pending", "running", "succeeded", "failed", "recoverable"] }, "auditId": { "type": "string" } } },
+      "Problem": { "type": "object", "additionalProperties": false, "required": ["type", "title", "status", "code", "correlationId", "retryable"], "properties": { "type": { "type": "string", "format": "uri" }, "title": { "type": "string" }, "status": { "type": "integer" }, "code": { "type": "string" }, "correlationId": { "type": "string" }, "retryable": { "type": "boolean" }, "fields": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["path", "code"], "properties": { "path": { "type": "string" }, "code": { "type": "string" }, "expected": { "type": "string" } } } }, "details": { "type": "object", "additionalProperties": false, "properties": { "limit": { "type": "integer", "minimum": 0 }, "implementationTask": { "type": "string" }, "allowed": { "type": "array", "items": { "type": "string" } } } } } },
+      "ManagementEvent": { "type": "object", "required": ["version", "cursor", "sequence", "type", "occurredAt", "resource"], "properties": { "version": { "const": "v1" }, "cursor": { "type": "string" }, "sequence": { "type": "integer", "minimum": 0 }, "type": { "type": "string" }, "occurredAt": { "type": "string", "format": "date-time" }, "resource": { "type": "object" } } }
+    }
+  },
+  "x-security-contract": {
+    "productionOrigin": "same-origin-loopback",
+    "mutations": ["origin-check", "request-token", "precondition", "idempotency", "audit"],
+    "prohibited": ["credentials", "oauth-code-state", "cookies", "prompt-response-content", "tool-content", "secret-settings", "encryption-keys", "filesystem-paths"]
+  }
+}

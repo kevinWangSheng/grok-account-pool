@@ -1,0 +1,194 @@
+import crypto from 'node:crypto';
+
+export const accountManagementContractVersion = 'grok-pool-account-management/v1';
+
+export class AccountManagementError extends Error {
+  constructor(code, message, details = {}) { super(message); this.name = 'AccountManagementError'; this.code = code; this.details = Object.freeze({ ...details }); }
+}
+
+function uuidFrom(value) {
+  const bytes = Buffer.from(value.slice(0, 32), 'hex');
+  bytes[6] = (bytes[6] & 0x0f) | 0x40; bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function freeze(value) {
+  if (Array.isArray(value)) return Object.freeze(value.map(freeze));
+  if (value && typeof value === 'object') return Object.freeze(Object.fromEntries(Object.entries(value).map(([key, item]) => [key, freeze(item)])));
+  return value;
+}
+
+export class AccountManagementService {
+  constructor({ accountService, oauthService = null, schedulerQuery, accountingQuery, handleKey, managementBase = '/api/management/v1', now = () => new Date(), snapshotTtlMs = 300_000, maxSnapshots = 32 } = {}) {
+    if (!accountService || !schedulerQuery || !accountingQuery) throw new AccountManagementError('account-management-dependency-missing', 'account management dependencies are required');
+    if ((typeof handleKey !== 'string' && !Buffer.isBuffer(handleKey)) || handleKey.length < 16) throw new AccountManagementError('management-handle-key-invalid', 'management handle key must contain at least 16 bytes');
+    this.accountService = accountService; this.oauthService = oauthService; this.schedulerQuery = schedulerQuery; this.accountingQuery = accountingQuery;
+    this.handleKey = handleKey; this.managementBase = managementBase; this.now = now; this.snapshotTtlMs = snapshotTtlMs; this.maxSnapshots = maxSnapshots;
+    this.snapshots = new Map(); this.launches = new Map(); this.idempotentLaunches = new Map(); this.cancelledWorkflows = new Set();
+  }
+
+  accountHandle(accountId) { return this.accountService.pseudonym(accountId); }
+  workflowHandle(transactionId) { return `oauth-${crypto.createHmac('sha256', this.handleKey).update(`oauth\0${transactionId}`).digest('hex').slice(0, 24)}`; }
+
+  #allAccounts() {
+    const rows = []; let afterId = '';
+    do { const page = this.accountService.list({ afterId, limit: 1000 }); rows.push(...page); afterId = page.at(-1)?.id ?? ''; if (page.length < 1000) break; } while (true);
+    return rows;
+  }
+
+  #resolveAccount(handle) {
+    if (typeof handle !== 'string' || !/^acct-[0-9a-f]{16}$/.test(handle)) throw new AccountManagementError('account-handle-invalid', 'account handle is invalid');
+    const account = this.#allAccounts().find(row => this.accountHandle(row.id) === handle);
+    if (!account) throw new AccountManagementError('account-not-found', 'account does not exist');
+    return account;
+  }
+
+  #resolveWorkflow(handle) {
+    if (!this.oauthService || typeof handle !== 'string' || !/^oauth-[0-9a-f]{24}$/.test(handle)) throw new AccountManagementError('oauth-workflow-invalid', 'OAuth workflow handle is invalid');
+    const transaction = this.oauthService.listAuthorizationTransactions().find(row => this.workflowHandle(row.id) === handle);
+    if (!transaction) throw new AccountManagementError('oauth-workflow-not-found', 'OAuth workflow does not exist');
+    return transaction;
+  }
+
+  #accountView(account) {
+    const authorization = this.oauthService?.authorizationStatus(account.id) ?? Object.freeze({ authorizationState: account.authorization_state, profile: null, credentialPresent: false });
+    const accounting = this.accountingQuery.accountSnapshot(account.id);
+    const scheduling = this.schedulerQuery.describeAccount(account, { capabilities: authorization.profile?.capabilities ?? [], capacity: accounting.capacity });
+    return freeze({
+      id: this.accountHandle(account.id), label: account.label, state: account.administrative_state,
+      authorization: authorization.authorizationState, health: account.health_state,
+      priority: account.priority, weight: account.weight, revision: account.version,
+      profile: authorization.profile, credentialPresent: authorization.credentialPresent,
+      quota: accounting.quota, usage: accounting.usage, capacity: accounting.capacity,
+      scheduling, updatedAt: account.updated_at,
+    });
+  }
+
+  #cleanupSnapshots() {
+    const now = this.now().getTime();
+    for (const [id, snapshot] of this.snapshots) if (snapshot.expiresAt <= now) this.snapshots.delete(id);
+    while (this.snapshots.size >= this.maxSnapshots) this.snapshots.delete(this.snapshots.keys().next().value);
+  }
+
+  #cursor(payload) {
+    const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const signature = crypto.createHmac('sha256', this.handleKey).update(body).digest('base64url');
+    return `${body}.${signature}`;
+  }
+
+  #parseCursor(cursor) {
+    try {
+      const [body, signature, extra] = cursor.split('.'); if (!body || !signature || extra) throw new Error();
+      const expected = crypto.createHmac('sha256', this.handleKey).update(body).digest(); const supplied = Buffer.from(signature, 'base64url');
+      if (supplied.length !== expected.length || !crypto.timingSafeEqual(supplied, expected)) throw new Error();
+      const payload = JSON.parse(Buffer.from(body, 'base64url')); if (payload.v !== 1 || payload.exp <= this.now().getTime()) throw new Error(); return payload;
+    } catch { throw new AccountManagementError('account-cursor-invalid', 'account cursor is invalid or expired'); }
+  }
+
+  list({ limit = 100, cursor = null, state = null, search = null, sort = 'label' } = {}) {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) throw new AccountManagementError('account-limit-invalid', 'account page limit is invalid');
+    if (!['label', 'state', 'priority', 'updatedAt'].includes(sort)) throw new AccountManagementError('account-sort-invalid', 'account sort is invalid');
+    this.#cleanupSnapshots(); let snapshot; let offset = 0;
+    if (cursor) {
+      const parsed = this.#parseCursor(cursor); snapshot = this.snapshots.get(parsed.sid); offset = parsed.offset;
+      if (!snapshot || snapshot.filter !== JSON.stringify({ state, search, sort })) throw new AccountManagementError('account-cursor-context-mismatch', 'account cursor does not match the query');
+    } else {
+      const normalizedSearch = search?.trim().toLocaleLowerCase() || null;
+      let items = this.#allAccounts().map(account => this.#accountView(account));
+      if (state) items = items.filter(item => item.state === state || item.authorization === state || item.health === state);
+      if (normalizedSearch) items = items.filter(item => item.label?.toLocaleLowerCase().includes(normalizedSearch) || item.id.includes(normalizedSearch));
+      const compare = sort === 'label' ? (a, b) => (a.label ?? '').localeCompare(b.label ?? '') || a.id.localeCompare(b.id)
+        : sort === 'state' ? (a, b) => a.state.localeCompare(b.state) || a.id.localeCompare(b.id)
+          : sort === 'priority' ? (a, b) => b.priority - a.priority || a.id.localeCompare(b.id)
+            : (a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id);
+      items.sort(compare); const id = crypto.randomUUID(); const expiresAt = this.now().getTime() + this.snapshotTtlMs;
+      snapshot = { id, expiresAt, filter: JSON.stringify({ state, search, sort }), items: Object.freeze(items) }; this.snapshots.set(id, snapshot);
+    }
+    const items = snapshot.items.slice(offset, offset + limit); const nextOffset = offset + items.length;
+    const nextCursor = nextOffset < snapshot.items.length ? this.#cursor({ v: 1, sid: snapshot.id, offset: nextOffset, exp: snapshot.expiresAt }) : null;
+    return freeze({ contractVersion: accountManagementContractVersion, snapshotId: snapshot.id, items, nextCursor, total: snapshot.items.length });
+  }
+
+  get(handle) { return this.#accountView(this.#resolveAccount(handle)); }
+
+  control(handle, { operation, value, expectedVersion, idempotencyKey, actor = 'operator', reasonCode = `management.account.${operation}` } = {}) {
+    const account = this.#resolveAccount(handle);
+    const result = this.accountService.control({ accountId: account.id, operation, value, expectedVersion, idempotencyKey, actorType: actor, reasonCode });
+    return freeze({ replayed: result.replayed, auditId: result.auditId ?? null, account: this.get(handle), result: result.result });
+  }
+
+  remove(handle, { expectedVersion, idempotencyKey, actor = 'operator', reasonCode = 'management.account.remove' } = {}) {
+    if (!this.oauthService) throw new AccountManagementError('oauth-service-unavailable', 'OAuth service is unavailable');
+    const account = this.#resolveAccount(handle);
+    const result = this.accountService.removeWithCleanup({ accountId: account.id, expectedVersion, idempotencyKey, actorType: actor, reasonCode, cleanup: () => this.oauthService.removeCredentials(account.id) });
+    return freeze({ replayed: result.replayed, auditId: result.auditId ?? null, account: this.get(handle), result: result.result });
+  }
+
+  #oauthAudit({ action, target = 'oauth-workflow', payload, actor = 'operator', idempotencyKey = null }) {
+    const at = this.now().toISOString(); const auditId = idempotencyKey
+      ? uuidFrom(crypto.createHmac('sha256', this.handleKey).update(`${action}\0${target}\0${idempotencyKey}`).digest('hex'))
+      : crypto.randomUUID();
+    this.accountService.store.transaction(store => {
+      store.appendAudit({ auditId, actorType: actor, action, targetType: 'oauth', targetPseudonym: target, observedAt: at, payload });
+      if (idempotencyKey) store.recordIdempotency({ operationKey: idempotencyKey, operationType: action, resultReference: auditId, at });
+    });
+    return auditId;
+  }
+
+  async startAuthorization({ idempotencyKey, actor = 'operator', reauthorizeAccount = null } = {}) {
+    if (!this.oauthService) throw new AccountManagementError('oauth-service-unavailable', 'OAuth service is unavailable');
+    if (this.idempotentLaunches.has(idempotencyKey)) return freeze({ ...this.idempotentLaunches.get(idempotencyKey), replayed: true });
+    const existing = this.accountService.store.getIdempotency(idempotencyKey);
+    if (existing) throw new AccountManagementError('oauth-idempotency-replay-unavailable', 'OAuth launch was already committed and must be restarted explicitly');
+    const target = reauthorizeAccount ? this.#resolveAccount(reauthorizeAccount) : null;
+    const pending = await this.oauthService.beginAuthorization(); const workflowId = this.workflowHandle(pending.transactionId);
+    this.launches.set(pending.transactionId, { authorizationUrl: pending.authorizationUrl, state: pending.state, targetAccountId: target?.id ?? null });
+    const auditId = this.#oauthAudit({ action: target ? 'oauth.reauthorize-start' : 'oauth.authorization-start', target: workflowId, actor, idempotencyKey, payload: { workflowId, expiresAt: pending.expiresAt, targetResource: target ? this.accountHandle(target.id) : null } });
+    const result = freeze({ workflowId, status: 'pending', expiresAt: pending.expiresAt, launchUrl: `${this.managementBase}/oauth/authorizations/${workflowId}/launch`, auditId, replayed: false });
+    this.idempotentLaunches.set(idempotencyKey, result); return result;
+  }
+
+  consumeLaunch(workflowId) {
+    const transaction = this.#resolveWorkflow(workflowId); const launch = this.launches.get(transaction.id);
+    if (!launch || transaction.status !== 'pending') throw new AccountManagementError('oauth-launch-unavailable', 'OAuth launch is unavailable or no longer pending');
+    return Object.freeze({ location: launch.authorizationUrl, expiresAt: transaction.expiresAt });
+  }
+
+  authorizationStatus(workflowId) {
+    const transaction = this.#resolveWorkflow(workflowId);
+    const cancelled = this.cancelledWorkflows.has(transaction.id) || (transaction.status === 'denied' && this.accountService.store.hasAuditActionForTarget({ action: 'oauth.authorization-cancel', targetType: 'oauth', targetPseudonym: workflowId }));
+    const status = cancelled ? 'cancelled' : transaction.status;
+    return freeze({ workflowId, status, revision: transaction.version, createdAt: transaction.createdAt, expiresAt: transaction.expiresAt, completedAt: transaction.consumedAt });
+  }
+
+  async callback({ state, code = null, error = null, actor = 'oauth-provider' } = {}) {
+    const result = await this.oauthService.handleCallback({ state, code, error }); const handle = this.accountHandle(result.account.id);
+    const auditId = this.#oauthAudit({ action: 'oauth.authorization-callback', target: handle, actor, payload: { resource: handle, lifecycleState: result.account.authorization_state, deduplicated: result.deduplicated } });
+    return freeze({ account: this.get(handle), deduplicated: result.deduplicated, auditId });
+  }
+
+  cancelAuthorization(workflowId, { actor = 'operator' } = {}) {
+    const transaction = this.#resolveWorkflow(workflowId); const cancelled = this.oauthService.cancelAuthorization(transaction.id); this.launches.delete(transaction.id); this.cancelledWorkflows.add(transaction.id);
+    const auditId = this.#oauthAudit({ action: 'oauth.authorization-cancel', target: workflowId, actor, payload: { workflowId, status: cancelled.status } });
+    return freeze({ workflowId, status: cancelled.status, revision: cancelled.version, auditId });
+  }
+
+  async refreshAccount(handle, { actor = 'operator' } = {}) {
+    const account = this.#resolveAccount(handle); const refreshed = await this.oauthService.refresh(account.id);
+    const auditId = this.#oauthAudit({ action: 'oauth.account-refresh', target: handle, actor, payload: { resource: handle, lifecycleState: refreshed.authorization_state } });
+    return freeze({ account: this.get(handle), auditId });
+  }
+
+  async reauthorizeAccount(handle, context = {}) { return this.startAuthorization({ ...context, reauthorizeAccount: handle }); }
+
+  dashboard({ runtimeHealth = null, operational = null } = {}) {
+    const accounts = this.#allAccounts(); const accounting = this.accountingQuery.poolSnapshot(accounts.map(account => account.id));
+    const contexts = Object.fromEntries(accounts.map(account => {
+      const authorization = this.oauthService?.authorizationStatus(account.id); return [account.id, { capabilities: authorization?.profile?.capabilities ?? [], capacity: accounting.accounts[account.id].capacity }];
+    }));
+    const pool = this.schedulerQuery.poolSnapshot(accounts, contexts);
+    const states = Object.fromEntries(['enabled', 'disabled', 'draining', 'removed'].map(state => [state, accounts.filter(account => account.administrative_state === state).length]));
+    return freeze({ contractVersion: accountManagementContractVersion, observedAt: this.now().toISOString(), runtime: runtimeHealth, pool: { ...pool, accounts: undefined }, accounts: { total: accounts.length, states }, usage: accounting.usageTotals, operational });
+  }
+}

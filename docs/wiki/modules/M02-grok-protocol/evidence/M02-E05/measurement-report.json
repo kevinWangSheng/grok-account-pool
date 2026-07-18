@@ -1,0 +1,14 @@
+{
+  "taskId": "M02-E05",
+  "environment": {"node":"v24.18.0","platform":"darwin","arch":"arm64","fixture":"simulated","streamSizesMiB":[8,32,64],"cancellationRuns":100},
+  "thresholds": {"rssAboveControlBytes":33554432,"rssSlopeBytesPerPayloadByte":0.25,"cancellationP99Ms":500,"transientHandlesAboveBaseline":2},
+  "streams": [
+    {"sizeMiB":8,"bytes":8388608,"exactWireMatch":true,"attributableRssGrowthBytes":59555840},
+    {"sizeMiB":32,"bytes":33554432,"exactWireMatch":true,"attributableRssGrowthBytes":25231360},
+    {"sizeMiB":64,"bytes":67108864,"exactWireMatch":true,"attributableRssGrowthBytes":47677440,"rssSlopeBytesPerPayloadByte":0.7105}
+  ],
+  "cancellation": {"observed":100,"minMs":743.42,"medianMs":746.77,"p95Ms":759.15,"p99Ms":759.24,"maxMs":759.24},
+  "cleanup": {"fdBaseline":16,"fdAfter":16,"delta":0},
+  "pass": {"wire":true,"memory":false,"cancellation":false,"cleanup":true},
+  "proposedResult": "unsupported"
+}

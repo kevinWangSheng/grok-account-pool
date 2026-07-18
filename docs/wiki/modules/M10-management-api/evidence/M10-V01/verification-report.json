@@ -1,0 +1,11 @@
+{
+  "taskId": "M10-V01",
+  "result": "accepted",
+  "contractOperations": 45,
+  "handlerCoverage": 45,
+  "m10Tests": { "passed": 35, "failed": 0, "skipped": 0 },
+  "wholeNodeRegression": { "passed": 269, "failed": 0, "skipped": 0 },
+  "assembledCases": ["all-handler-binding", "owner-reads", "protected-mutations", "sse-replay", "restore-handoff", "oauth-lifecycle"],
+  "privacyFindings": [],
+  "cleanup": "pass"
+}
