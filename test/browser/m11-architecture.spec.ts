@@ -8,10 +8,11 @@ test('normal management shell validates schema, semantics, CSP, and production a
   expect(response?.status()).toBe(200);
   expect(response?.headers()['content-security-policy']).toContain("default-src 'self'");
   expect(response?.headers()['content-security-policy']).toContain('sha256-');
-  await expect(page.getByRole('heading', { name: 'Pool overview' })).toBeVisible();
-  await expect(page.locator('[data-surface="overview"]')).toHaveAttribute('data-data-source', 'fixture');
-  await expect(page.locator('[data-surface="overview-accounts"] table')).toBeVisible();
-  await expect(page.locator('[data-metric="accounts"] .v')).toHaveText('6');
+  await expect(page.getByRole('heading', { name: 'Pool', exact: true })).toBeVisible();
+  await expect(page.locator('[data-surface="pool"]')).toHaveAttribute('data-data-source', 'fixture');
+  await expect(page.locator('[data-surface="accounts-list"] table')).toBeVisible();
+  // 4-cell metric strip: the resolved "Serving x/y" replaces the three account-count cells.
+  await expect(page.locator('[data-metric="serving"] .v')).toHaveText('2/6');
   await expect(page.locator('[data-metric="requests"] .v')).toHaveAttribute('data-quality', 'authoritative');
   const scripts = await page.locator('script[src]').evaluateAll(nodes => nodes.map(node => (node as HTMLScriptElement).src));
   expect(scripts.length).toBeGreaterThan(0);
@@ -22,7 +23,7 @@ test('normal management shell validates schema, semantics, CSP, and production a
 
 test('automated accessibility scan passes in both light and dark themes', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Pool overview' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Pool', exact: true })).toBeVisible();
   const light = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
   expect(light.violations).toEqual([]);
   await page.getByLabel('Toggle color theme').click();
@@ -33,7 +34,7 @@ test('automated accessibility scan passes in both light and dark themes', async 
 
 test('keyboard focus contract: skip link, main focus, and top-bar reachability', async ({ page }, testInfo) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Pool overview' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Pool', exact: true })).toBeVisible();
   const nextFocus = testInfo.project.name.includes('webkit') ? 'Alt+Tab' : 'Tab';
   await page.keyboard.press(nextFocus);
   await expect(page.getByRole('link', { name: 'Skip to main content' })).toBeFocused();
@@ -43,11 +44,13 @@ test('keyboard focus contract: skip link, main focus, and top-bar reachability',
 
 test('empty, stale, error, and incompatible states remain explicit', async ({ page }) => {
   await page.goto('/?fixture=empty');
-  await expect(page.locator('[data-surface="overview-accounts"]')).toHaveAttribute('data-surface-state', 'empty');
+  await expect(page.locator('[data-surface="accounts-list"]')).toHaveAttribute('data-surface-state', 'empty');
   await expect(page.getByRole('heading', { name: 'No accounts yet' })).toBeVisible();
+  // G3: the empty state carries first-run CLI-connect guidance.
+  await expect(page.locator('[data-surface="cli-connect"]')).toContainText('Connect the grok CLI');
 
   await page.goto('/?fixture=stale');
-  await expect(page.locator('[data-surface="overview"]')).toHaveAttribute('data-surface-state', 'stale');
+  await expect(page.locator('[data-surface="pool"]')).toHaveAttribute('data-surface-state', 'stale');
   await expect(page.getByText(/Snapshot is/)).toBeVisible();
 
   await page.goto('/?fixture=error');
@@ -66,25 +69,27 @@ test('network interruption becomes a recoverable error and live disconnect is ex
   await expect(page.getByText(/accounts are unaffected/)).toBeVisible();
   await page.unroute('**/api/management/v1/dashboard');
   await page.getByRole('button', { name: 'Retry now' }).first().click();
-  await expect(page.locator('[data-metric="accounts"] .v')).toHaveText('6');
+  await expect(page.locator('[data-metric="serving"] .v')).toHaveText('2/6');
   await expect(page.locator('[data-live-state]')).toHaveAttribute('data-live-state', /connected|reconnecting/, { timeout: 5_000 });
 });
 
-test('narrow viewport keeps live state, theme toggle, and add-account controls visible', async ({ page }) => {
+test('narrow viewport keeps controls visible and reflows the accounts table to cards (G1)', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await expect(page.getByRole('button', { name: '+ Add account' })).toBeVisible();
   await expect(page.getByLabel('Toggle color theme')).toBeVisible();
   await expect(page.locator('[data-live-state]')).toBeVisible();
+  // G1: below 960px the accounts table becomes one card per account so WHAT-TO-DO
+  // is never scrolled off-screen — no horizontal page scroll, no clipped column.
+  await expect(page.locator('[data-surface="accounts-list"] .acct-card').first()).toBeVisible();
   const layout = await page.evaluate(() => {
     window.scrollTo(100, 0);
-    const scroller = document.querySelector('.table-scroll') as HTMLElement | null;
-    return { pageScrollX: window.scrollX, tableHasBoundedScroll: scroller ? scroller.scrollWidth >= scroller.clientWidth : false };
+    return { pageScrollX: window.scrollX, docBounded: document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 };
   });
   expect(layout.pageScrollX).toBe(0);
-  expect(layout.tableHasBoundedScroll).toBe(true);
+  expect(layout.docBounded).toBe(true);
   await page.evaluate(() => { document.documentElement.style.zoom = '2'; });
-  await expect(page.getByRole('heading', { name: 'Pool overview' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Pool', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '+ Add account' })).toBeVisible();
 });
 
@@ -105,9 +110,9 @@ test('theme toggle persists across reloads and defaults to the system preference
 test('sanitized visual evidence can be captured deterministically in both themes', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/');
-  await expect(page.locator('[data-surface="overview-accounts"] table')).toBeVisible();
-  await testInfo.attach('overview-dark.png', { body: await page.screenshot({ fullPage: true, animations: 'disabled' }), contentType: 'image/png' });
+  await expect(page.locator('[data-surface="accounts-list"] table')).toBeVisible();
+  await testInfo.attach('pool-dark.png', { body: await page.screenshot({ fullPage: true, animations: 'disabled' }), contentType: 'image/png' });
   await page.getByLabel('Toggle color theme').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await testInfo.attach('overview-light.png', { body: await page.screenshot({ fullPage: true, animations: 'disabled' }), contentType: 'image/png' });
+  await testInfo.attach('pool-light.png', { body: await page.screenshot({ fullPage: true, animations: 'disabled' }), contentType: 'image/png' });
 });

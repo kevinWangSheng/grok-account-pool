@@ -1,14 +1,14 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
-test('request, session, migration, and usage workspaces expose privacy-safe causal state', async ({ page }, testInfo) => {
-  await page.goto('/requests?fixture=normal');
-  await expect(page.getByRole('heading', { name: 'Requests' })).toBeVisible();
+test('activity requests/sessions/migrations expose privacy-safe causal state with full-width attempts', async ({ page }, testInfo) => {
+  await page.goto('/activity/requests?fixture=normal');
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await expect(page.locator('[data-surface="requests-list"] tbody tr')).toHaveCount(4);
   await expect(page.locator('[data-surface="requests"]')).toHaveAttribute('data-data-source', 'fixture');
   if (testInfo.project.name === 'chromium-desktop') await page.screenshot({ path: 'docs/wiki/modules/M11-web-management-ui/evidence/M11-REDESIGN/fixture-requests.png', fullPage: true, animations: 'disabled' });
 
-  // detail: attempts answer "did this failure have side effects"
+  // detail: attempts render full-width (G2) and answer "did this failure have side effects"
   await page.locator('[data-surface="requests-list"] tbody tr', { hasText: 'req-3ac0d7b2e' }).click();
   const detail = page.locator('[data-surface="request-detail"]');
   await expect(detail).toContainText('side effect');
@@ -29,12 +29,12 @@ test('request, session, migration, and usage workspaces expose privacy-safe caus
   await page.getByRole('button', { name: 'Export JSONL' }).click();
   expect((await download).suggestedFilename()).toBe('grok-pool-requests.jsonl');
 
-  await page.goto('/sessions?fixture=normal');
+  await page.goto('/activity/sessions?fixture=normal');
   await expect(page.locator('[data-surface="sessions-list"] tbody tr')).toHaveCount(3);
   await expect(page.locator('[data-surface="session-detail"]')).toContainText('Binding');
   await expect(page.locator('[data-surface="session-detail"]')).toContainText('acct-3f9a2c81d4e5b706');
 
-  await page.goto('/sessions/migrations?fixture=normal');
+  await page.goto('/activity/sessions/migrations?fixture=normal');
   await expect(page.locator('[data-surface="migrations-list"] tbody tr')).toHaveCount(2);
   await page.locator('[data-surface="migrations-list"] tbody tr', { hasText: 'mig-12de34ab' }).click();
   const migration = page.locator('[data-surface="migration-detail"]');
@@ -44,8 +44,8 @@ test('request, session, migration, and usage workspaces expose privacy-safe caus
   await expect(page.getByRole('status').filter({ hasText: 'recoverMigration' })).toBeVisible();
 });
 
-test('usage visualization keeps an equivalent table, honest unknowns, and explicit quality', async ({ page }) => {
-  await page.goto('/usage?fixture=normal');
+test('activity usage keeps an equivalent table, honest unknowns, and explicit quality', async ({ page }) => {
+  await page.goto('/activity/usage?fixture=normal');
   await expect(page.getByRole('heading', { name: 'Usage', exact: true })).toBeVisible();
   const analytics = page.locator('[data-surface="usage-analytics"]');
   await expect(analytics).toBeVisible();
@@ -58,12 +58,12 @@ test('usage visualization keeps an equivalent table, honest unknowns, and explic
   expect(results.violations).toEqual([]);
 });
 
-test('T03 bounded empty/partial/large states and responsive privacy boundary remain explicit', async ({ page }) => {
-  await page.goto('/requests?fixture=empty');
+test('T03 bounded empty/large states and responsive privacy boundary remain explicit', async ({ page }) => {
+  await page.goto('/activity/requests?fixture=empty');
   await expect(page.locator('[data-surface="requests-list"]')).toHaveAttribute('data-surface-state', 'empty');
   await expect(page.getByText('No requests yet')).toBeVisible();
 
-  await page.goto('/requests?fixture=large');
+  await page.goto('/activity/requests?fixture=large');
   await expect(page.locator('[data-surface="requests-list"] tbody tr')).toHaveCount(50);
   await page.getByRole('button', { name: 'Load more' }).click();
   await expect(page.locator('[data-surface="requests-list"] tbody tr')).toHaveCount(100);

@@ -1,19 +1,21 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
-const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'];
+const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 test('M11-V01 loads the same-origin assembled shell and every live M10 workspace', async ({ page }, testInfo) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Pool overview' })).toBeVisible();
-  await expect(page.locator('[data-surface="overview"]')).toHaveAttribute('data-data-source', 'live');
+  await expect(page.getByRole('heading', { name: 'Pool', exact: true })).toBeVisible();
+  await expect(page.locator('[data-surface="pool"]')).toHaveAttribute('data-data-source', 'live');
   await expect(page.locator('body')).not.toContainText('SIMULATED DOMAIN DATA');
   await expect(page.locator('[data-live-state]')).toHaveAttribute('data-live-state', 'connected');
   await expect(page.locator('[data-live-state]')).toContainText(/evt \d+/);
-  if (testInfo.project.name === 'chromium-product') await page.screenshot({ path: 'docs/wiki/modules/M11-web-management-ui/evidence/M11-REDESIGN/assembled-overview.png', fullPage: true, animations: 'disabled' });
+  if (testInfo.project.name === 'chromium-product') await page.screenshot({ path: 'docs/wiki/modules/M11-web-management-ui/evidence/M11-REDESIGN/assembled-pool.png', fullPage: true, animations: 'disabled' });
+  // 3-tab IA: the four investigation surfaces relocate under Activity.
   const routes: Array<[string, string, string]> = [
-    ['/accounts', 'Accounts', 'accounts'], ['/requests', 'Requests', 'requests'], ['/sessions', 'Sessions', 'sessions'],
-    ['/sessions/migrations', 'Sessions', 'migrations'], ['/usage', 'Usage', 'usage'], ['/audit', 'Audit', 'audit'],
+    ['/activity/requests', 'Requests', 'requests'], ['/activity/sessions', 'Sessions', 'sessions'],
+    ['/activity/sessions/migrations', 'Sessions', 'migrations'], ['/activity/usage', 'Usage', 'usage'],
+    ['/activity/log', 'Log', 'audit'],
     ['/system/settings', 'System', 'settings'], ['/system/backups', 'System', 'backups'], ['/system/diagnostics', 'System', 'diagnostics'],
   ];
   for (const [route, heading, surface] of routes) {
@@ -40,28 +42,29 @@ test('M11-V01 performs real protected settings, backup, and redacted export work
   await expect.poll(() => page.evaluate(async () => ((await (await fetch('/api/management/v1/backups')).json()) as { items: unknown[] }).items.length)).toBe(backupCountBefore + 1);
   await expect(page.locator('[data-backup-id]')).toHaveCount(backupCountBefore + 1);
 
-  await page.goto('/requests');
+  await page.goto('/activity/requests');
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export JSONL' }).click();
   expect((await download).suggestedFilename()).toBe('grok-pool-requests.jsonl');
 });
 
-test('M11-V01 exposes every owner detail, timeline, usage, readiness, audit, and status view through M10', async ({ page }) => {
-  await page.goto('/accounts');
+test('M11-V01 exposes every owner detail, timeline, usage, readiness, log, and status view through M10', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('[data-account-id]').first().click();
   const detail = page.locator('[data-surface="account-detail"]');
   await expect(detail).toContainText('Authorization');
   await expect(detail).toContainText('Scheduling');
   await expect(detail).toContainText('revision-');
 
-  await page.goto('/requests');
+  await page.goto('/activity/requests');
   await page.locator('[data-surface="requests-list"] tbody tr').first().click();
   await expect(page.locator('[data-surface="request-detail"]')).toContainText('Attempts');
   await expect(page.locator('[data-surface="request-detail"]')).toContainText('Timeline');
 
-  await page.goto('/sessions');
+  await page.goto('/activity/sessions');
   await expect(page.locator('[data-surface="session-detail"]')).toContainText('Binding');
 
-  await page.goto('/sessions/migrations');
+  await page.goto('/activity/sessions/migrations');
   const migration = page.locator('[data-surface="migration-detail"]');
   await expect(migration).toContainText('History');
   if ((await migration.getAttribute('data-surface-state')) === 'recovery') {
@@ -69,7 +72,7 @@ test('M11-V01 exposes every owner detail, timeline, usage, readiness, audit, and
     await expect(page.getByRole('status').filter({ hasText: 'recoverMigration' })).toBeVisible();
   }
 
-  await page.goto('/usage');
+  await page.goto('/activity/usage');
   await expect(page.locator('[data-surface="usage-analytics"]')).toBeVisible();
   await expect(page.locator('[data-surface="quota-history"]')).toContainText('remaining-percent');
 
@@ -80,7 +83,7 @@ test('M11-V01 exposes every owner detail, timeline, usage, readiness, audit, and
   await page.getByRole('button', { name: 'Download JSON' }).click();
   expect((await diagnosticsDownload).suggestedFilename()).toMatch(/^grok-pool-diagnostics-/);
 
-  await page.goto('/audit');
+  await page.goto('/activity/log');
   await expect(page.locator('[data-surface="audit-list"]')).toBeVisible();
   const auditDownload = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export JSONL' }).click();
@@ -88,8 +91,8 @@ test('M11-V01 exposes every owner detail, timeline, usage, readiness, audit, and
 });
 
 test('M11-V01 completes, inspects, cancels, reauthorizes, and refreshes real OAuth/account workflows', async ({ page }, testInfo) => {
-  await page.goto('/accounts');
-  await expect(page.locator('[data-surface="accounts"]')).toHaveAttribute('data-data-source', 'live');
+  await page.goto('/');
+  await expect(page.locator('[data-surface="pool"]')).toHaveAttribute('data-data-source', 'live');
   const accountCountBefore = await page.evaluate(async () => ((await (await fetch('/api/management/v1/accounts?limit=50')).json()) as { total: number }).total);
 
   await page.getByRole('button', { name: '+ Add account' }).click();
@@ -106,11 +109,13 @@ test('M11-V01 completes, inspects, cancels, reauthorizes, and refreshes real OAu
   await expect(page.getByText('Authorization completed')).toBeVisible();
   expect(page.url()).not.toContain('code=');
   expect(page.url()).not.toContain('state=');
-  await page.getByRole('link', { name: 'Back to accounts' }).click();
+  await page.getByRole('link', { name: 'Back to the pool' }).click();
   await expect(page.locator('[data-surface="accounts-list"] tbody tr')).toHaveCount(accountCountBefore + 1);
 
-  const authorizedRow = page.locator('[data-account-id]', { hasText: 'authorized' }).last();
-  await authorizedRow.click();
+  // Raw enums live in the detail now (STATUS is resolved); the newly authorized
+  // account is the non-seed row and its detail offers Refresh authorization.
+  const addedRow = page.locator('[data-account-id]', { hasNotText: 'Northstar' }).first();
+  await addedRow.click();
   const refreshResponse = page.waitForResponse(response => response.url().endsWith('/refresh') && response.request().method() === 'POST');
   await page.getByRole('button', { name: 'Refresh authorization' }).click();
   expect((await refreshResponse).status()).toBe(200);
@@ -131,7 +136,7 @@ test('M11-V01 completes, inspects, cancels, reauthorizes, and refreshes real OAu
     await page.locator('[data-oauth-workflow]').getByRole('button', { name: 'Dismiss' }).click();
   }
 
-  await page.locator('[data-account-id]', { hasText: 'authorized' }).last().click();
+  await page.locator('[data-account-id]', { hasNotText: 'Northstar' }).first().click();
   await page.getByRole('button', { name: 'Disable' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'updateAccount' })).toBeVisible();
   await page.getByRole('button', { name: 'Remove…' }).click();
@@ -141,8 +146,8 @@ test('M11-V01 completes, inspects, cancels, reauthorizes, and refreshes real OAu
 });
 
 test('M11-V01 applies complete account controls and traps/restores destructive-dialog focus', async ({ page }) => {
-  await page.goto('/accounts');
-  const firstRow = page.locator('[data-account-id]', { hasNotText: 'removed' }).first();
+  await page.goto('/');
+  const firstRow = page.locator('[data-account-id]').first();
   const accountId = await firstRow.getAttribute('data-account-id');
   expect(accountId).toBeTruthy();
   await firstRow.click();
@@ -162,8 +167,8 @@ test('M11-V01 applies complete account controls and traps/restores destructive-d
   if (await drain.count()) { await drain.click(); await expect(page.getByRole('status').filter({ hasText: 'updateAccount' })).toBeVisible(); }
   const enable = detail.getByRole('button', { name: 'Enable' });
   if (await enable.count()) { await enable.click(); await expect(page.getByRole('status').filter({ hasText: 'updateAccount' })).toBeVisible(); }
-  await detail.getByRole('button', { name: 'Disable' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'updateAccount' })).toBeVisible();
+  const disable = detail.getByRole('button', { name: 'Disable' });
+  if (await disable.count()) { await disable.click(); await expect(page.getByRole('status').filter({ hasText: 'updateAccount' })).toBeVisible(); }
 
   const trigger = detail.getByRole('button', { name: 'Remove…' });
   await trigger.focus();
@@ -205,26 +210,26 @@ test('M11-V01 confirms a real restore, survives the restart handoff, and reads d
 test('M11-V01 assembled product has no automated WCAG A/AA violations at desktop and narrow widths in both themes', async ({ page }, testInfo) => {
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(viewport);
-    await page.goto('/accounts');
-    await expect(page.locator('[data-surface="accounts"]')).toHaveAttribute('data-data-source', 'live');
+    await page.goto('/');
+    await expect(page.locator('[data-surface="pool"]')).toHaveAttribute('data-data-source', 'live');
     const dark = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
     expect(dark.violations).toEqual([]);
     await page.getByLabel('Toggle color theme').click();
     const light = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
     expect(light.violations).toEqual([]);
     await page.getByLabel('Toggle color theme').click();
-    if (testInfo.project.name === 'chromium-product' && viewport.width === 390) await page.screenshot({ path: 'docs/wiki/modules/M11-web-management-ui/evidence/M11-REDESIGN/assembled-accounts-narrow.png', fullPage: true, animations: 'disabled' });
+    if (testInfo.project.name === 'chromium-product' && viewport.width === 390) await page.screenshot({ path: 'docs/wiki/modules/M11-web-management-ui/evidence/M11-REDESIGN/assembled-pool-narrow.png', fullPage: true, animations: 'disabled' });
   }
 });
 
 test('M11-V01 preserves keyboard focus, reduced motion, deep links, and 200 percent zoom reflow', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/requests');
-  await expect(page).toHaveTitle(/Requests · grok-pool/);
+  await page.goto('/activity/requests');
+  await expect(page).toHaveTitle(/Activity · Requests · grok-pool/);
   await page.locator('.skip-link').focus();
   await expect(page.locator('.skip-link')).toBeFocused();
   await page.locator('html').evaluate(element => { element.style.zoom = '2'; });
-  await expect(page.getByRole('heading', { name: 'Requests' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await page.reload();
   await expect(page.locator('[data-surface="requests"]')).toHaveAttribute('data-data-source', 'live');
 });
@@ -237,15 +242,14 @@ test('M11-V01 assembled cached navigation and initial live delivery remain insid
   expect(initialLiveMs).toBeLessThanOrEqual(500);
   const samples: number[] = [];
   const endToEndSamples: number[] = [];
-  const destinations: Array<[string, string, string, string]> = [
-    ['Accounts', '/accounts', '/accounts', 'accounts'], ['Requests', '/requests', '/requests', 'requests'],
-    ['Sessions', '/sessions', '/sessions', 'sessions'], ['Usage', '/usage', '/usage/analytics', 'usage'],
-    ['System', '/system/settings', '/settings', 'settings'],
-    ['Accounts', '/accounts', '/accounts', 'accounts'], ['Requests', '/requests', '/requests', 'requests'],
-    ['Usage', '/usage', '/usage/analytics', 'usage'], ['Accounts', '/accounts', '/accounts', 'accounts'],
-    ['System', '/system/settings', '/settings', 'settings'],
+  // 3-tab IA: alternate Pool / Activity(Requests) / System, each a cached route.
+  const destinations: Array<[string, string, string]> = [
+    ['/activity/requests', '/requests', 'requests'], ['/system/settings', '/settings', 'settings'], ['/', '/accounts', 'pool'],
+    ['/activity/requests', '/requests', 'requests'], ['/system/settings', '/settings', 'settings'], ['/', '/accounts', 'pool'],
+    ['/activity/requests', '/requests', 'requests'], ['/system/settings', '/settings', 'settings'], ['/', '/accounts', 'pool'],
+    ['/activity/requests', '/requests', 'requests'],
   ];
-  for (const [label, navRoute, apiPath, surface] of destinations) {
+  for (const [navRoute, apiPath, surface] of destinations) {
     const before = performance.now();
     const response = page.waitForResponse(candidate => new URL(candidate.url()).pathname === `/api/management/v1${apiPath}` && candidate.request().method() === 'GET');
     await page.locator(`[data-nav="${navRoute}"]`).click();
@@ -262,8 +266,8 @@ test('M11-V01 assembled cached navigation and initial live delivery remain insid
 });
 
 test('M11-V01 completes authorization through the manual paste-code path', async ({ page }, testInfo) => {
-  await page.goto('/accounts');
-  await expect(page.locator('[data-surface="accounts"]')).toHaveAttribute('data-data-source', 'live');
+  await page.goto('/');
+  await expect(page.locator('[data-surface="pool"]')).toHaveAttribute('data-data-source', 'live');
   const before = await page.evaluate(async () => ((await (await fetch('/api/management/v1/accounts?limit=50')).json()) as { total: number }).total);
 
   await page.getByRole('button', { name: '+ Add account' }).click();

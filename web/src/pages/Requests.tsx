@@ -10,7 +10,7 @@ import { useMediaQuery, useResource, resolveSurfaceState, type Resource } from '
 import type { Page, RequestDetail, RequestItem } from '../types';
 import { requestStateBadge } from '../copy';
 import { fmtDateTime, fmtId, fmtTime } from '../format';
-import { Badge, EmptyState, FailureBlock, Pager, Provenance, SkeletonRows } from '../components';
+import { Badge, EmptyState, FailureBlock, Pager, ProvenanceFooter, SkeletonRows } from '../components';
 import type { LiveSnapshot, Navigate } from '../App';
 import { Notice } from './Accounts';
 
@@ -96,7 +96,6 @@ export function RequestsPage({ navigate, live, snapshotTick, requestId }: Reques
       <div className="crumb">
         <h1>Requests</h1>
         <span className="sub">Content-free envelopes — ids, states, and output boundaries only; request content never appears here.</span>
-        <span className="meta"><Provenance snapshot={list.data?.snapshotId} operation="listRequests" /></span>
       </div>
 
       <Notice notice={notice} />
@@ -117,40 +116,40 @@ export function RequestsPage({ navigate, live, snapshotTick, requestId }: Reques
             <span className="prov">limit 50 · cursor-paginated</span>
           </div>
 
-          <div className="layout">
-            <div className="panel flush" data-surface="requests-list" data-surface-state={listState}>
-              {listState === 'loading' ? <SkeletonRows rows={6} /> :
-                listState === 'empty' ? <EmptyState noun="requests" body="No requests match this window. Requests appear here as soon as the pool serves traffic." provenance="listRequests · 200" /> :
-                !list.data ? <FailureBlock failure={list.failure!} noun="requests" onRetry={list.reload} provenance="listRequests" /> :
-                <>
-                  <div className="table-scroll" tabIndex={0} role="region" aria-label="Scrollable table">
-                    <table>
-                      <caption className="sr-only">Requests</caption>
-                      <thead><tr><th>Id</th><th>Route class</th><th>State</th><th>Received</th></tr></thead>
-                      <tbody>
-                        {items.map(item => {
-                          const badge = requestStateBadge(item.state);
-                          const href = `/requests/${encodeURIComponent(item.id)}`;
-                          return (
-                            <tr key={item.id} className={`clickable ${item.id === selectedId ? 'selected' : ''}`} aria-selected={item.id === selectedId} onClick={() => navigate(href)}>
-                              <td className="mono" title={item.id}>{fmtId(item.id, 13)}</td>
-                              <td className="mono">{item.routeClass}</td>
-                              <td><Badge tone={badge.tone} label={badge.label} title={badge.title} /></td>
-                              <td className="mono" title={fmtDateTime(item.receivedAt)}>{fmtTime(item.receivedAt)}</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                  <Pager shown={items.length} total={list.data.total} nextCursor={nextCursor} onLoadMore={() => void loadMore()} loading={loadingMore} />
-                </>}
-            </div>
-            {(!narrow || requestId) && selectedId ? <RequestDetailPanel key={selectedId} requestId={selectedId} navigate={navigate} live={live} snapshotTick={snapshotTick} narrow={narrow} /> : null}
+          <div className="panel flush" data-surface="requests-list" data-surface-state={listState}>
+            {listState === 'loading' ? <SkeletonRows rows={6} /> :
+              listState === 'empty' ? <EmptyState noun="requests" body="No requests match this window. Requests appear here as soon as the pool serves traffic." provenance="listRequests · 200" /> :
+              !list.data ? <FailureBlock failure={list.failure!} noun="requests" onRetry={list.reload} provenance="listRequests" /> :
+              <>
+                <div className="table-scroll" tabIndex={0} role="region" aria-label="Scrollable table">
+                  <table>
+                    <caption className="sr-only">Requests</caption>
+                    <thead><tr><th>Id</th><th>Route class</th><th>State</th><th>Received</th></tr></thead>
+                    <tbody>
+                      {items.map(item => {
+                        const badge = requestStateBadge(item.state);
+                        const href = `/activity/requests/${encodeURIComponent(item.id)}`;
+                        return (
+                          <tr key={item.id} className={`clickable ${item.id === selectedId ? 'selected' : ''}`} aria-selected={item.id === selectedId} onClick={() => navigate(href)}>
+                            <td className="mono" title={item.id}>{fmtId(item.id, 13)}</td>
+                            <td className="mono">{item.routeClass}</td>
+                            <td><Badge tone={badge.tone} label={badge.label} title={badge.title} /></td>
+                            <td className="mono" title={fmtDateTime(item.receivedAt)}>{fmtTime(item.receivedAt)}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <Pager shown={items.length} total={list.data.total} nextCursor={nextCursor} onLoadMore={() => void loadMore()} loading={loadingMore} />
+              </>}
           </div>
+          {/* Attempts render full-width below the request header (G2) — never inside a narrow panel. */}
+          {(!narrow || requestId) && selectedId ? <RequestDetailPanel key={selectedId} requestId={selectedId} navigate={navigate} live={live} snapshotTick={snapshotTick} narrow={narrow} /> : null}
         </>
       ) : null}
       {!showList && requestId ? <RequestDetailPanel key={requestId} requestId={requestId} navigate={navigate} live={live} snapshotTick={snapshotTick} narrow={narrow} /> : null}
+      <ProvenanceFooter snapshot={list.data?.snapshotId} operation="listRequests · getRequest" />
     </div>
   );
 }
@@ -165,9 +164,9 @@ function RequestDetailPanel({ requestId, navigate, live, snapshotTick, narrow }:
 
   const badge = requestStateBadge(data.state);
   return (
-    <div className="panel detail" data-surface="request-detail" data-surface-state="ready">
+    <div className="panel detail full" data-surface="request-detail" data-surface-state="ready">
       <div className="d-head">
-        {narrow ? <p style={{ marginBottom: 6 }}><a className="rowlink" href="/requests" onClick={event => { event.preventDefault(); navigate('/requests'); }}>← All requests</a></p> : null}
+        {narrow ? <p style={{ marginBottom: 6 }}><a className="rowlink" href="/activity/requests" onClick={event => { event.preventDefault(); navigate('/activity/requests'); }}>← All requests</a></p> : null}
         <h2>Request <span className="mono" style={{ fontSize: 12 }}>{fmtId(data.id, 13)}</span> <Badge tone={badge.tone} label={badge.label} title={badge.title} /></h2>
         <div className="id">{data.id} · {data.routeClass} · received {fmtDateTime(data.receivedAt)}</div>
       </div>
@@ -220,7 +219,7 @@ function RequestDetailPanel({ requestId, navigate, live, snapshotTick, narrow }:
             ))}
           </ol>
         )}
-        {data.turnId ? <p style={{ padding: '0 16px 12px' }}><a className="rowlink" href={`/sessions`} onClick={event => { event.preventDefault(); navigate('/sessions'); }}>Related sessions →</a></p> : null}
+        {data.turnId ? <p style={{ padding: '0 16px 12px' }}><a className="rowlink" href={`/activity/sessions`} onClick={event => { event.preventDefault(); navigate('/activity/sessions'); }}>Related sessions →</a></p> : null}
       </div>
     </div>
   );

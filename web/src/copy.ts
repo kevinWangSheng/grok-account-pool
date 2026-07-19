@@ -89,6 +89,24 @@ export function accountGroupReason(account: AccountView): 'reauth' | 'cooldown' 
   return null;
 }
 
+/**
+ * The single resolved STATUS shown on the Pool table (REDESIGN_V2 §3.1C / G6).
+ * Derived from the SAME accountGroup rollup used by the nav badge and verdict —
+ * never a second resolution. Coarse by design; the WHAT-TO-DO column carries the
+ * precise reason + fix.
+ */
+export function resolvedStatus(account: AccountView): { label: string; tone: BadgeTone } {
+  const group = accountGroup(account);
+  if (group === 'off') return { label: account.state === 'draining' ? 'Draining' : 'Off', tone: 'mute' };
+  if (group === 'attention') {
+    const reason = accountGroupReason(account);
+    if (reason === 'reauth') return { label: 'Action needed', tone: 'bad' };
+    if (reason === 'cooldown') return { label: 'Cooling down', tone: 'warn' };
+    return { label: 'Action needed', tone: 'warn' };
+  }
+  return { label: 'Serving', tone: 'ok' };
+}
+
 export function capacityLabel(capacityClass: string): string {
   return capacityClass || 'unknown';
 }
@@ -156,11 +174,11 @@ export function eventSummary(event: LiveEvent): { text: string; href: string | n
   const str = (value: unknown) => (typeof value === 'string' ? value : null);
   switch (event.type) {
     case 'runtime.request.admitted':
-      return { text: `request admitted · ${str(data.routeClass) ?? 'model route'}`, href: requestId ? `/requests/${requestId}` : null };
+      return { text: `request admitted · ${str(data.routeClass) ?? 'model route'}`, href: requestId ? `/activity/requests/${requestId}` : null };
     case 'runtime.request.completed': {
       const outcome = str(data.outcome) ?? str(data.status) ?? 'finished';
       const duration = typeof data.durationMs === 'number' ? ` · ${data.durationMs} ms` : '';
-      return { text: `request ${outcome}${duration}`, href: requestId ? `/requests/${requestId}` : null };
+      return { text: `request ${outcome}${duration}`, href: requestId ? `/activity/requests/${requestId}` : null };
     }
     case 'account.control.changed':
       return { text: `${account ?? 'account'} ${str(data.operation) ?? 'updated'}${data.reasonCode ? ` · ${String(data.reasonCode)}` : ''}`, href: account ? `/accounts/${account}` : null };
@@ -171,21 +189,21 @@ export function eventSummary(event: LiveEvent): { text: string; href: string | n
     case 'scheduler.selection.made':
       return { text: `scheduler selected ${account ?? 'an account'}${data.reasonCode ? ` · ${String(data.reasonCode)}` : ''}`, href: account ? `/accounts/${account}` : null };
     case 'scheduler.binding.changed':
-      return { text: `binding ${str(data.state) ?? 'changed'}${account ? ` · ${account}` : ''}`, href: conversationId ? `/sessions/${conversationId}` : null };
+      return { text: `binding ${str(data.state) ?? 'changed'}${account ? ` · ${account}` : ''}`, href: conversationId ? `/activity/sessions/${conversationId}` : null };
     case 'scheduler.health.changed':
       return { text: `${account ?? 'account'} health ${str(data.previousState) ?? '?'} → ${str(data.newState) ?? '?'}`, href: account ? `/accounts/${account}` : null };
     case 'conversation.lifecycle.changed':
-      return { text: `session ${str(data.operation) ?? 'updated'}${data.newState ? ` · now ${String(data.newState)}` : ''}`, href: conversationId ? `/sessions/${conversationId}` : null };
+      return { text: `session ${str(data.operation) ?? 'updated'}${data.newState ? ` · now ${String(data.newState)}` : ''}`, href: conversationId ? `/activity/sessions/${conversationId}` : null };
     case 'recovery.decision.made':
-      return { text: `recovery decision: ${str(data.outcome) ?? 'recorded'}`, href: conversationId ? `/sessions/${conversationId}` : null };
+      return { text: `recovery decision: ${str(data.outcome) ?? 'recorded'}`, href: conversationId ? `/activity/sessions/${conversationId}` : null };
     case 'recovery.migration.changed':
-      return { text: `migration ${str(data.previousState) ?? '?'} → ${str(data.newState) ?? '?'}`, href: conversationId ? `/sessions/${conversationId}` : '/sessions/migrations' };
+      return { text: `migration ${str(data.previousState) ?? '?'} → ${str(data.newState) ?? '?'}`, href: conversationId ? `/activity/sessions/${conversationId}` : '/activity/sessions/migrations' };
     case 'accounting.quota.observed':
-      return { text: `${account ?? 'account'} quota ${str(data.metric) ?? 'observed'}${data.capacityClass ? ` · ${String(data.capacityClass)}` : ''}`, href: '/usage' };
+      return { text: `${account ?? 'account'} quota ${str(data.metric) ?? 'observed'}${data.capacityClass ? ` · ${String(data.capacityClass)}` : ''}`, href: '/activity/usage' };
     case 'accounting.usage.observed':
-      return { text: `usage observed${data.category ? ` · ${String(data.category)}` : ''}${account ? ` · ${account}` : ''}`, href: '/usage' };
+      return { text: `usage observed${data.category ? ` · ${String(data.category)}` : ''}${account ? ` · ${account}` : ''}`, href: '/activity/usage' };
     case 'audit.mutation':
-      return { text: `${str(data.action) ?? 'change'} by ${str(data.actorType) ?? 'operator'}`, href: '/audit' };
+      return { text: `${str(data.action) ?? 'change'} by ${str(data.actorType) ?? 'operator'}`, href: '/activity/log' };
     default:
       return { text: event.type.replaceAll('.', ' '), href: null };
   }

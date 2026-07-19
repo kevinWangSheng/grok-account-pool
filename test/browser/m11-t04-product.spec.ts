@@ -1,9 +1,11 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
-test('settings preserve typed validation, committed value, source/default, restart, and write-only secret semantics', async ({ page }, testInfo) => {
+test('settings preserve typed validation, committed value, source/default, restart, write-only secret, and CLI-connect block', async ({ page }, testInfo) => {
   await page.goto('/system/settings?fixture=normal');
-  await expect(page.getByRole('heading', { name: 'System' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'System', exact: true })).toBeVisible();
+  // G3: System carries the "Connect the grok CLI" block.
+  await expect(page.locator('[data-surface="cli-connect"]')).toContainText('Connect the grok CLI');
   await expect(page.locator('[data-surface="settings"]')).toContainText(/write-only/i);
   await expect(page.locator('[data-surface="settings"]')).toContainText('configured');
   if (testInfo.project.name === 'chromium-desktop') await page.screenshot({ path: 'docs/wiki/modules/M11-web-management-ui/evidence/M11-REDESIGN/fixture-settings.png', fullPage: true, animations: 'disabled' });
@@ -48,7 +50,7 @@ test('restore runs preflight, exact confirmation, and tracks progress in three s
   await expect(page.locator('[data-restore-step]')).toHaveAttribute('data-restore-step', 'preflight');
 });
 
-test('diagnostics distinguish compatibility, readiness, dependencies, audit, and redacted download', async ({ page }) => {
+test('diagnostics distinguish compatibility, readiness, dependencies, and redacted download', async ({ page }) => {
   await page.goto('/system/diagnostics?fixture=dependency');
   const panel = page.locator('[data-surface="diagnostics"]');
   await expect(panel).toContainText('blocked');
@@ -64,9 +66,9 @@ test('diagnostics distinguish compatibility, readiness, dependencies, audit, and
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
 });
 
-test('audit is a cursor snapshot with filters, live-new banner, and content-free export', async ({ page }) => {
-  await page.goto('/audit?fixture=normal');
-  await expect(page.getByRole('heading', { name: 'Audit' })).toBeVisible();
+test('activity log is a cursor snapshot with filters, live-new banner, and content-free export', async ({ page }) => {
+  await page.goto('/activity/log?fixture=normal');
+  await expect(page.getByRole('heading', { name: 'Log', exact: true })).toBeVisible();
   await expect(page.locator('[data-surface="audit-list"] tbody tr').first()).toBeVisible();
   await expect(page.locator('[data-surface="audit-list"]')).toContainText('settings.update');
 

@@ -3,7 +3,7 @@ import { getQuotaHistory, getUsageAnalytics } from '../api';
 import { useResource, resolveSurfaceState } from '../hooks';
 import type { QuotaHistoryPage, UsageAnalytics } from '../types';
 import { fmtCount, fmtDateTime, fmtId, fmtTime, fmtTokens } from '../format';
-import { EmptyState, FailureBlock, MeterBar, Provenance, Seg, SkeletonRows, StaleBanner } from '../components';
+import { EmptyState, FailureBlock, MeterBar, ProvenanceFooter, Seg, SkeletonRows, StaleBanner } from '../components';
 import type { LiveSnapshot, Navigate } from '../App';
 
 interface UsageProps {
@@ -54,7 +54,6 @@ export function UsagePage({ navigate, live, snapshotTick }: UsageProps) {
       <div className="crumb">
         <h1>Usage</h1>
         <span className="sub">Token usage by {groupBy}; unknown observations stay unknown{accountFilter ? ` · filtered to ${accountFilter}` : ''}{sessionFilter ? ` · filtered to session ${fmtId(sessionFilter, 8)}` : ''}.</span>
-        <span className="meta"><Provenance operation="getUsageAnalytics · getQuotaHistory" extra={`observations ${analytics.data?.observationCount ?? '—'}`} /></span>
       </div>
 
       <div className="filters">
@@ -65,7 +64,7 @@ export function UsagePage({ navigate, live, snapshotTick }: UsageProps) {
       </div>
 
       <div className="panel" data-surface="usage-analytics" data-surface-state={analyticsState}>
-        <div className="panel-head"><h2>Usage analytics</h2><Provenance operation="getUsageAnalytics" extra={`groupBy=${groupBy} · ${analytics.data?.quality ?? ''}${analytics.data?.freshness === 'stale' ? ' · stale' : ''}`} /></div>
+        <div className="panel-head"><h2>Usage analytics</h2><span className="prov">groupBy={groupBy}{analytics.data?.quality ? ` · ${analytics.data.quality}` : ''}{analytics.data?.freshness === 'stale' ? ' · stale' : ''}</span></div>
         {analyticsState === 'stale' ? <StaleBanner age={analytics.receivedAt} onRefresh={analytics.reload} detail="Usage observations are stale — newer traffic is not included yet." /> : null}
         {analyticsState === 'loading' ? <SkeletonRows rows={4} /> :
           !analytics.data ? <FailureBlock failure={analytics.failure!} noun="usage analytics" onRetry={analytics.reload} provenance="getUsageAnalytics" /> :
@@ -84,7 +83,7 @@ export function UsagePage({ navigate, live, snapshotTick }: UsageProps) {
                   const dimension = series.dimensions[groupBy];
                   const observations = Object.values(series.values).reduce((sum, cell) => sum + cell.knownCount + cell.unknownCount, 0);
                   const total = series.values.total?.value ?? null;
-                  const href = groupBy === 'account' && dimension ? `/accounts/${encodeURIComponent(dimension)}` : groupBy === 'session' && dimension ? `/sessions/${encodeURIComponent(dimension)}` : null;
+                  const href = groupBy === 'account' && dimension ? `/accounts/${encodeURIComponent(dimension)}` : groupBy === 'session' && dimension ? `/activity/sessions/${encodeURIComponent(dimension)}` : null;
                   return (
                     <tr key={index}>
                       <td className="mono">{href ? <a className="rowlink" href={href} onClick={event => { event.preventDefault(); navigate(href); }}>{groupBy === 'session' ? fmtId(dimension, 13) : dimension}</a> : (dimension ? groupBy === 'session' ? fmtId(dimension, 13) : dimension : 'unattributed')}</td>
@@ -107,7 +106,7 @@ export function UsagePage({ navigate, live, snapshotTick }: UsageProps) {
       </div>
 
       <div className="panel" data-surface="quota-history" data-surface-state={quotaState}>
-        <div className="panel-head"><h2>Quota history</h2><Provenance snapshot={quota.data?.snapshotId} operation="getQuotaHistory" /></div>
+        <div className="panel-head"><h2>Quota history</h2></div>
         {quotaState === 'stale' ? <StaleBanner age={quota.receivedAt} onRefresh={quota.reload} detail="Quota observations are stale." /> : null}
         {quotaState === 'loading' ? <SkeletonRows rows={4} /> :
           !quota.data ? <FailureBlock failure={quota.failure!} noun="quota history" onRetry={quota.reload} provenance="getQuotaHistory" /> :
@@ -132,6 +131,7 @@ export function UsagePage({ navigate, live, snapshotTick }: UsageProps) {
             </table>
           </div>}
       </div>
+      <ProvenanceFooter operation="getUsageAnalytics · getQuotaHistory" extra={`observations ${analytics.data?.observationCount ?? '—'}`} />
     </div>
   );
 }

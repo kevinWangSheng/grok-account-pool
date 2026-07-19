@@ -6,54 +6,73 @@ import { invalidateRouteCache, routeCacheSize } from './hooks';
 import { toggleTheme, currentTheme } from './theme';
 import type { LiveConnectionState, LiveEvent, OAuthWorkflow } from './types';
 import { fmtClock } from './format';
-import { OverviewPage } from './pages/Overview';
-import { AccountsPage } from './pages/Accounts';
-import { RequestsPage } from './pages/Requests';
-import { SessionsPage } from './pages/Sessions';
-import { UsagePage } from './pages/Usage';
-import { AuditPage } from './pages/Audit';
+import { PoolPage } from './pages/Pool';
+import { ActivityPage, type ActivityScope } from './pages/Activity';
 import { SystemPage } from './pages/System';
 import { OAuthCallbackPage } from './pages/OAuthCallback';
 import { StateBlock } from './components';
 
-/* ---------------- router ---------------- */
+/* ---------------- router (REDESIGN_V2 §2 — 3 tabs) ---------------- */
 
 export interface RouteMatch {
-  name: 'overview' | 'accounts' | 'requests' | 'sessions' | 'usage' | 'audit' | 'system' | 'oauth-callback' | 'not-found';
+  name: 'pool' | 'activity' | 'system' | 'oauth-callback' | 'not-found';
   accountId?: string;
+  scope?: ActivityScope;
   requestId?: string;
   sessionId?: string;
   migrationId?: string;
   systemView?: 'settings' | 'backups' | 'diagnostics';
   sessionsSubview?: 'sessions' | 'migrations';
+  /** Old-route deep links resolve to their new home + a client redirect (301 semantics). */
+  redirectTo?: string;
 }
 
 export function matchRoute(pathname: string): RouteMatch {
   const parts = pathname.split('/').filter(Boolean).map(decodeURIComponent);
-  if (parts.length === 0) return { name: 'overview' };
+  if (parts.length === 0) return { name: 'pool' };
   if (parts[0] === 'oauth' && parts[1] === 'callback') return { name: 'oauth-callback' };
-  if (parts[0] === 'accounts') return parts[1] ? { name: 'accounts', accountId: parts[1] } : { name: 'accounts' };
-  if (parts[0] === 'requests') return parts[1] ? { name: 'requests', requestId: parts[1] } : { name: 'requests' };
-  if (parts[0] === 'sessions') {
-    if (parts[1] === 'migrations') return parts[2] ? { name: 'sessions', sessionsSubview: 'migrations', migrationId: parts[2] } : { name: 'sessions', sessionsSubview: 'migrations' };
-    return parts[1] ? { name: 'sessions', sessionId: parts[1] } : { name: 'sessions' };
+
+  // Pool + account detail (detail is a first-class route; opens as a drawer beside
+  // the table on desktop, full-screen on narrow).
+  if (parts[0] === 'accounts') {
+    return parts[1] ? { name: 'pool', accountId: parts[1] } : { name: 'pool', redirectTo: '/' };
   }
-  if (parts[0] === 'usage') return { name: 'usage' };
-  if (parts[0] === 'audit') return { name: 'audit' };
+
+  // Activity (new home for Requests / Sessions / Usage / Log).
+  if (parts[0] === 'activity') {
+    const sub = parts[1];
+    if (!sub) return { name: 'activity', scope: 'requests', redirectTo: '/activity/requests' };
+    if (sub === 'requests') return { name: 'activity', scope: 'requests', requestId: parts[2] };
+    if (sub === 'sessions') {
+      if (parts[2] === 'migrations') return { name: 'activity', scope: 'sessions', sessionsSubview: 'migrations', migrationId: parts[3] };
+      return { name: 'activity', scope: 'sessions', sessionsSubview: 'sessions', sessionId: parts[2] };
+    }
+    if (sub === 'usage') return { name: 'activity', scope: 'usage' };
+    if (sub === 'log') return { name: 'activity', scope: 'log' };
+    return { name: 'not-found' };
+  }
+
   if (parts[0] === 'system') {
     const view = parts[1] === 'backups' || parts[1] === 'diagnostics' ? parts[1] : 'settings';
     return { name: 'system', systemView: view };
   }
+
+  // --- old routes → new IA (client redirect; deep links preserved, content correct
+  // immediately since the target match is returned alongside redirectTo) ---
+  if (parts[0] === 'requests') return { name: 'activity', scope: 'requests', requestId: parts[1], redirectTo: parts[1] ? `/activity/requests/${encodeURIComponent(parts[1])}` : '/activity/requests' };
+  if (parts[0] === 'sessions') {
+    if (parts[1] === 'migrations') return { name: 'activity', scope: 'sessions', sessionsSubview: 'migrations', migrationId: parts[2], redirectTo: parts[2] ? `/activity/sessions/migrations/${encodeURIComponent(parts[2])}` : '/activity/sessions/migrations' };
+    return { name: 'activity', scope: 'sessions', sessionsSubview: 'sessions', sessionId: parts[1], redirectTo: parts[1] ? `/activity/sessions/${encodeURIComponent(parts[1])}` : '/activity/sessions' };
+  }
+  if (parts[0] === 'usage') return { name: 'activity', scope: 'usage', redirectTo: '/activity/usage' };
+  if (parts[0] === 'audit') return { name: 'activity', scope: 'log', redirectTo: '/activity/log' };
+
   return { name: 'not-found' };
 }
 
 const NAV: Array<{ route: string; label: string; match: (route: RouteMatch) => boolean }> = [
-  { route: '/', label: 'Overview', match: route => route.name === 'overview' },
-  { route: '/accounts', label: 'Accounts', match: route => route.name === 'accounts' },
-  { route: '/requests', label: 'Requests', match: route => route.name === 'requests' },
-  { route: '/sessions', label: 'Sessions', match: route => route.name === 'sessions' },
-  { route: '/usage', label: 'Usage', match: route => route.name === 'usage' },
-  { route: '/audit', label: 'Audit', match: route => route.name === 'audit' },
+  { route: '/', label: 'Pool', match: route => route.name === 'pool' },
+  { route: '/activity/requests', label: 'Activity', match: route => route.name === 'activity' },
   { route: '/system/settings', label: 'System', match: route => route.name === 'system' },
 ];
 
@@ -140,7 +159,7 @@ function Shell({ route, attention, live, onToggleTheme, onRefresh, onAddAccount,
           <a key={item.route} href={item.route} data-nav={item.route} className={item.match(route) ? 'active' : ''} aria-current={item.match(route) ? 'page' : undefined}
             onClick={event => { if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); navigate(item.route); } }}>
             {item.label}
-            {item.route === '/accounts' && attention.count > 0 ? <span className="n" title={attention.loadedNote ? 'on loaded accounts' : undefined}>{attention.count}</span> : null}
+            {item.route === '/' && attention.count > 0 ? <span className="n" title={attention.loadedNote ? 'on loaded accounts' : undefined}>{attention.count}</span> : null}
           </a>
         ))}
       </nav>
@@ -185,6 +204,12 @@ function ControlRoom() {
     return () => { cancelled = true; };
   }, []);
 
+  // Old-route deep links (301 semantics): resolve to the new home, keep the query string.
+  useEffect(() => {
+    if (route.redirectTo && route.redirectTo !== location.pathname) navigate(route.redirectTo + location.search, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route.redirectTo, pathname]);
+
   // popstate → rerender + focus main
   useEffect(() => {
     const pop = () => { setPathname(location.pathname + location.search); window.setTimeout(() => main.current?.focus(), 0); };
@@ -193,7 +218,8 @@ function ControlRoom() {
   }, []);
 
   useEffect(() => {
-    const titles: Record<string, string> = { overview: 'Overview', accounts: 'Accounts', requests: 'Requests', sessions: route.sessionsSubview === 'migrations' ? 'Migrations' : 'Sessions', usage: 'Usage', audit: 'Audit', system: 'System', 'oauth-callback': 'OAuth callback', 'not-found': 'Route not found' };
+    const activityTitle = route.scope === 'requests' ? 'Requests' : route.scope === 'sessions' ? (route.sessionsSubview === 'migrations' ? 'Migrations' : 'Sessions') : route.scope === 'usage' ? 'Usage' : 'Log';
+    const titles: Record<RouteMatch['name'], string> = { pool: 'Pool', activity: `Activity · ${activityTitle}`, system: 'System', 'oauth-callback': 'OAuth callback', 'not-found': 'Route not found' };
     document.title = `${titles[route.name]} · grok-pool`;
     // Move focus only after client-side navigations, never on initial load —
     // otherwise the skip link is unreachable by Tab from the top of the page.
@@ -242,7 +268,7 @@ function ControlRoom() {
     const operation = accountId ? 'reauthorizeAccount' : 'startAuthorization';
     const outcome = await runDomainMutation(operation, {
       path: accountId ? { accountId } : {},
-      body: accountId ? {} : { returnPath: '/accounts' },
+      body: accountId ? {} : { returnPath: '/' },
     });
     const body = outcome.data as { workflowId?: string; status?: string; launchUrl?: string; expiresAt?: string };
     if (body?.workflowId) {
@@ -310,7 +336,6 @@ function ControlRoom() {
     else if (live.state === 'live') setAnnouncement(current => current ? 'Live connection restored.' : current);
   }, [live.state]);
 
-  const common = { navigate, live, snapshotTick, startAuthorization, setAttention };
   const bareRoute = route.name === 'oauth-callback';
 
   if (gate.state !== 'ok') {
@@ -355,16 +380,12 @@ function ControlRoom() {
             <div className="panel" data-surface="route" data-surface-state="terminal">
               <StateBlock kind="terminal" tone="bad" glyph="⛔" title="No management route exists"
                 body={`${location.pathname} is not a management page. Nothing was changed.`}
-                actions={[{ label: 'Back to Overview', primary: true, onClick: () => navigate('/', { replace: true }) }]} />
+                actions={[{ label: 'Back to Pool', primary: true, onClick: () => navigate('/', { replace: true }) }]} />
             </div>
           ) :
-          route.name === 'overview' ? <OverviewPage {...common} /> :
-          route.name === 'accounts' ? <AccountsPage {...common} accountId={route.accountId} /> :
-          route.name === 'requests' ? <RequestsPage {...common} requestId={route.requestId} /> :
-          route.name === 'sessions' ? <SessionsPage {...common} sessionId={route.sessionId} migrationId={route.migrationId} subview={route.sessionsSubview ?? 'sessions'} /> :
-          route.name === 'usage' ? <UsagePage {...common} /> :
-          route.name === 'audit' ? <AuditPage {...common} /> :
-          <SystemPage {...common} view={route.systemView ?? 'settings'} />}
+          route.name === 'pool' ? <PoolPage navigate={navigate} live={live} snapshotTick={snapshotTick} startAuthorization={startAuthorization} setAttention={setAttention} accountId={route.accountId} /> :
+          route.name === 'activity' ? <ActivityPage navigate={navigate} live={live} snapshotTick={snapshotTick} scope={route.scope ?? 'requests'} requestId={route.requestId} sessionId={route.sessionId} migrationId={route.migrationId} sessionsSubview={route.sessionsSubview} /> :
+          <SystemPage navigate={navigate} live={live} snapshotTick={snapshotTick} view={route.systemView ?? 'settings'} />}
       </main>
     </div>
   );
@@ -377,7 +398,8 @@ function OAuthCard({ workflow, onCancel, onDismiss, onStartOver, onComplete }: {
   const countdown = expires === null ? null : `${String(Math.floor(expires / 60)).padStart(2, '0')}:${String(expires % 60).padStart(2, '0')}`;
   const launch = workflow.launchUrl ?? `/api/management/v1/oauth/authorizations/${workflow.workflowId}/launch`;
   // The countdown reaching zero flips the card to expired immediately; the
-  // server-side status poll and sweep confirm it shortly after.
+  // server-side status poll and sweep confirm it shortly after (G13 — never a
+  // frozen 00:00).
   const status = (workflow.status === 'pending' || workflow.status === 'exchanging') && expires === 0 ? 'expired' : workflow.status;
   const active = status === 'pending' || status === 'exchanging';
   const succeeded = ['consumed', 'completed'].includes(status);
@@ -415,7 +437,9 @@ function OAuthCard({ workflow, onCancel, onDismiss, onStartOver, onComplete }: {
     <section className={`oauth-card ${active ? '' : succeeded ? 'done' : 'failed'}`} data-surface="oauth-workflow" data-surface-state={active || succeeded ? 'ready' : 'recovery'} data-oauth-workflow={workflow.workflowId} aria-label={`Authorization ${status}`}>
       <span aria-hidden="true">{active ? '⏳' : succeeded ? '⚡' : '⛔'}</span>
       <div className="txt">
-        <strong>{active ? `Authorization in progress${countdown ? ` · expires in ${countdown}` : ''}` : succeeded ? 'Authorization completed' : `Authorization ${status}`}</strong>
+        {/* Action-first headline (G13); the plain status + timer are secondary, never a frozen 00:00. */}
+        <strong>{active ? 'Continue sign-in to add this account' : succeeded ? 'Authorization completed' : `Authorization ${status}`}</strong>
+        {active ? <p className="oauth-status">Authorization in progress{countdown ? <span className="oauth-timer"> · expires in {countdown}</span> : null}</p> : null}
         <p>{active ? 'Approve the sign-in in the provider tab. It normally completes automatically once you authorize. If x.ai shows a code instead, paste it below to finish — the account joins the pool only after sign-in is verified.' : succeeded ? 'The account is signed in and joins the pool rotation.' : statusCopy[status] ?? 'This authorization is no longer active.'}</p>
         <p className="mono id">{workflow.workflowId}</p>
       </div>

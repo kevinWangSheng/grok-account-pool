@@ -19,7 +19,10 @@ test('J1 empty pool, add account via auto redirect, labeled by email and serving
   // UI truth: the account appears, labeled by email, authorized.
   const row = page.locator('[data-account-id]', { hasText: email });
   await expect(row).toBeVisible({ timeout: 15_000 });
-  await expect(row).toContainText('authorized');
+  // Selector-only migration: the raw authorization enum now lives in the account
+  // detail (the row shows the resolved STATUS). Open the detail to read it.
+  await row.click();
+  await expect(page.locator('[data-surface="account-detail"]')).toContainText('authorized');
 
   // Server truth: management API + on-disk sqlite agree.
   const after = await listAccounts(request);

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { BadgeTone } from './copy';
 import type { ResourceFailure } from './hooks';
 import { fmtAge } from './format';
+import { fetchCliConnect, type CliConnect } from './connect';
 
 /* ---------- badges ---------- */
 
@@ -13,6 +14,38 @@ export function Badge({ tone, label, title }: { tone: BadgeTone; label: string; 
 
 export function Provenance({ snapshot, operation, extra }: { snapshot?: string | null; operation?: string; extra?: string }) {
   return <span className="prov">{[snapshot ? `snapshot ${snapshot}` : null, operation, extra].filter(Boolean).join(' · ')}</span>;
+}
+
+/**
+ * Provenance moved off every panel header (G11): a single muted footer line per
+ * surface, carrying the API op names + snapshot id for engineering/audit value.
+ */
+export function ProvenanceFooter({ snapshot, operation, extra }: { snapshot?: string | null; operation?: string; extra?: string }) {
+  return <footer className="prov-foot"><Provenance snapshot={snapshot} operation={operation} extra={extra} /></footer>;
+}
+
+/* ---------- CLI-connect (Job 5 / G3) ---------- */
+
+export function ConnectCli({ compact }: { compact?: boolean }) {
+  const [info, setInfo] = useState<CliConnect | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchCliConnect(controller.signal).then(setInfo).catch(() => setInfo({ baseUrl: location.origin, envLine: null, source: 'origin-fallback' }));
+    return () => controller.abort();
+  }, []);
+  const baseUrl = info?.baseUrl ?? location.origin;
+  return (
+    <div className={`connect-cli ${compact ? 'compact' : ''}`} data-surface="cli-connect" data-connect-source={info?.source ?? 'loading'}>
+      <h3>Connect the grok CLI</h3>
+      <p>Point the grok CLI at this pool once. It then routes every request through your pooled accounts.</p>
+      <div className="connect-line">
+        <code className="mono">{info?.envLine ?? `export GROK_POOL_BASE_URL=${baseUrl}`}</code>
+      </div>
+      {info?.source === 'origin-fallback' ? (
+        <p className="connect-note">Showing this UI's origin as a best-effort base URL. The service reports the exact model-gateway URL and env line once available.</p>
+      ) : null}
+    </div>
+  );
 }
 
 /* ---------- skeleton ---------- */

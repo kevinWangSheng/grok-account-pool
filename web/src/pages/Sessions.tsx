@@ -4,7 +4,7 @@ import { useMediaQuery, useResource, resolveSurfaceState, type Resource } from '
 import type { MigrationDetail, MigrationItem, Page, SessionDetail, SessionItem } from '../types';
 import { lifecycleBadge, migrationBadge } from '../copy';
 import { fmtDateTime, fmtId, fmtTime } from '../format';
-import { Badge, EmptyState, FailureBlock, KV, Pager, Provenance, Seg, SkeletonRows } from '../components';
+import { Badge, EmptyState, FailureBlock, KV, Pager, ProvenanceFooter, Seg, SkeletonRows } from '../components';
 import type { LiveSnapshot, Navigate } from '../App';
 import { Notice } from './Accounts';
 
@@ -50,7 +50,7 @@ function SubviewTabs({ subview, navigate }: { subview: 'sessions' | 'migrations'
     <span data-subview={subview}>
       <Seg name="Sessions subview" value={subview}
         options={[{ value: 'sessions', label: 'Sessions' }, { value: 'migrations', label: 'Migrations' }]}
-        onChange={value => navigate(value === 'migrations' ? '/sessions/migrations' : '/sessions')} />
+        onChange={value => navigate(value === 'migrations' ? '/activity/sessions/migrations' : '/activity/sessions')} />
     </span>
   );
 }
@@ -69,7 +69,6 @@ function SessionsView({ navigate, live, snapshotTick, sessionId }: SessionsProps
       <div className="crumb">
         <h1>Sessions</h1>
         <SubviewTabs subview="sessions" navigate={navigate} />
-        <span className="meta"><Provenance snapshot={list.data?.snapshotId} operation="listSessions" /></span>
       </div>
       {showList ? (
         <div className="layout">
@@ -85,7 +84,7 @@ function SessionsView({ navigate, live, snapshotTick, sessionId }: SessionsProps
                     <tbody>
                       {items.map(item => {
                         const badge = lifecycleBadge(item.state);
-                        const href = `/sessions/${encodeURIComponent(item.id)}`;
+                        const href = `/activity/sessions/${encodeURIComponent(item.id)}`;
                         return (
                           <tr key={item.id} className={`clickable ${item.id === selectedId ? 'selected' : ''}`} aria-selected={item.id === selectedId} onClick={() => navigate(href)}>
                             <td className="mono" title={item.id}>{fmtId(item.id, 13)}</td>
@@ -106,6 +105,7 @@ function SessionsView({ navigate, live, snapshotTick, sessionId }: SessionsProps
         </div>
       ) : null}
       {!showList && sessionId ? <SessionDetailPanel key={sessionId} sessionId={sessionId} navigate={navigate} live={live} snapshotTick={snapshotTick} narrow={narrow} /> : null}
+      <ProvenanceFooter snapshot={list.data?.snapshotId} operation="listSessions · getSession" />
     </div>
   );
 }
@@ -120,7 +120,7 @@ function SessionDetailPanel({ sessionId, navigate, live, snapshotTick, narrow }:
   return (
     <div className="panel detail" data-surface="session-detail" data-surface-state="ready">
       <div className="d-head">
-        {narrow ? <p style={{ marginBottom: 6 }}><a className="rowlink" href="/sessions" onClick={event => { event.preventDefault(); navigate('/sessions'); }}>← All sessions</a></p> : null}
+        {narrow ? <p style={{ marginBottom: 6 }}><a className="rowlink" href="/activity/sessions" onClick={event => { event.preventDefault(); navigate('/activity/sessions'); }}>← All sessions</a></p> : null}
         <h2>Session <Badge tone={badge.tone} label={badge.label} title={badge.title} /></h2>
         <div className="id">{data.id}{data.parentId ? ` · forked from ${fmtId(data.parentId, 8)}` : ''} · version {data.version} · updated {fmtDateTime(data.updatedAt)}</div>
       </div>
@@ -168,9 +168,9 @@ function SessionDetailPanel({ sessionId, navigate, live, snapshotTick, narrow }:
       <div className="d-section" style={{ paddingBottom: 14 }}>
         <h3>Linked records</h3>
         <p className="reason">
-          <a className="rowlink" href={`/usage?session=${encodeURIComponent(data.id)}`} onClick={event => { event.preventDefault(); navigate(`/usage?session=${encodeURIComponent(data.id)}`); }}>Usage for this session →</a>
+          <a className="rowlink" href={`/activity/usage?session=${encodeURIComponent(data.id)}`} onClick={event => { event.preventDefault(); navigate(`/activity/usage?session=${encodeURIComponent(data.id)}`); }}>Usage for this session →</a>
           {' · '}
-          <a className="rowlink" href="/sessions/migrations" onClick={event => { event.preventDefault(); navigate('/sessions/migrations'); }}>Migrations ({data.migrations.length}) →</a>
+          <a className="rowlink" href="/activity/sessions/migrations" onClick={event => { event.preventDefault(); navigate('/activity/sessions/migrations'); }}>Migrations ({data.migrations.length}) →</a>
         </p>
       </div>
     </div>
@@ -191,7 +191,6 @@ function MigrationsView({ navigate, live, snapshotTick, migrationId }: SessionsP
       <div className="crumb">
         <h1>Sessions</h1>
         <SubviewTabs subview="migrations" navigate={navigate} />
-        <span className="meta"><Provenance snapshot={list.data?.snapshotId} operation="listMigrations" /></span>
       </div>
       {showList ? (
         <div className="layout">
@@ -207,7 +206,7 @@ function MigrationsView({ navigate, live, snapshotTick, migrationId }: SessionsP
                     <tbody>
                       {items.map(item => {
                         const badge = migrationBadge(item.state);
-                        const href = `/sessions/migrations/${encodeURIComponent(item.id)}`;
+                        const href = `/activity/sessions/migrations/${encodeURIComponent(item.id)}`;
                         return (
                           <tr key={item.id} className={`clickable ${item.id === selectedId ? 'selected' : ''}`} aria-selected={item.id === selectedId} onClick={() => navigate(href)}>
                             <td className="mono" title={item.id}>{fmtId(item.id, 13)}</td>
@@ -229,6 +228,7 @@ function MigrationsView({ navigate, live, snapshotTick, migrationId }: SessionsP
         </div>
       ) : null}
       {!showList && migrationId ? <MigrationDetailPanel key={migrationId} migrationId={migrationId} navigate={navigate} live={live} snapshotTick={snapshotTick} narrow={narrow} /> : null}
+      <ProvenanceFooter snapshot={list.data?.snapshotId} operation="listMigrations · getMigration" />
     </div>
   );
 }
@@ -263,7 +263,7 @@ function MigrationDetailPanel({ migrationId, navigate, live, snapshotTick, narro
   return (
     <div className="panel detail" data-surface="migration-detail" data-surface-state={manual ? 'recovery' : 'ready'}>
       <div className="d-head">
-        {narrow ? <p style={{ marginBottom: 6 }}><a className="rowlink" href="/sessions/migrations" onClick={event => { event.preventDefault(); navigate('/sessions/migrations'); }}>← All migrations</a></p> : null}
+        {narrow ? <p style={{ marginBottom: 6 }}><a className="rowlink" href="/activity/sessions/migrations" onClick={event => { event.preventDefault(); navigate('/activity/sessions/migrations'); }}>← All migrations</a></p> : null}
         <h2>Migration <Badge tone={badge.tone} label={badge.label} title={badge.title} /></h2>
         <div className="id">{data.id} · version {data.version} · updated {fmtDateTime(data.updatedAt)}</div>
       </div>
@@ -281,7 +281,7 @@ function MigrationDetailPanel({ migrationId, navigate, live, snapshotTick, narro
           ['Target', data.targetAccount ? <a key="t" className="rowlink mono" href={`/accounts/${encodeURIComponent(data.targetAccount)}`} onClick={event => { event.preventDefault(); navigate(`/accounts/${encodeURIComponent(data.targetAccount!)}`); }}>{data.targetAccount}</a> : '—'],
           ['Reason', <span key="r" className="mono">{data.reason}</span>],
           ['Attempts', String(data.attemptCount)],
-          ['Session', data.conversationId ? <a key="c" className="rowlink mono" href={`/sessions/${encodeURIComponent(data.conversationId)}`} onClick={event => { event.preventDefault(); navigate(`/sessions/${encodeURIComponent(data.conversationId!)}`); }}>{fmtId(data.conversationId, 13)}</a> : '—'],
+          ['Session', data.conversationId ? <a key="c" className="rowlink mono" href={`/activity/sessions/${encodeURIComponent(data.conversationId)}`} onClick={event => { event.preventDefault(); navigate(`/activity/sessions/${encodeURIComponent(data.conversationId!)}`); }}>{fmtId(data.conversationId, 13)}</a> : '—'],
         ]} />
       </div>
       <div className="d-section" style={{ paddingBottom: 14 }}>

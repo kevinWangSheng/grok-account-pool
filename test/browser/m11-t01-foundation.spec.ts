@@ -20,39 +20,56 @@ test('generated client integrates with executable T01 schema, protection, regist
   expect(typeof protectionBody.token).toBe('string');
 
   await page.goto('/');
-  await expect(page.locator('[data-surface="overview"]')).toHaveAttribute('data-surface-state', 'ready');
-  await expect(page.locator('.crumb .meta')).toContainText('snapshot snap_fixture_0042 · getDashboard');
+  await expect(page.locator('[data-surface="pool"]')).toHaveAttribute('data-surface-state', 'ready');
+  // Provenance moved off the header into a single muted footer line (G11), operationId preserved.
+  await expect(page.locator('.prov-foot')).toContainText('snapshot snap_fixture_0042 · getDashboard');
 });
 
 test('URL routing supports deep link, history, title, refresh, unknown route, and focus restoration', async ({ page }) => {
-  await page.goto('/sessions');
-  await expect(page).toHaveTitle('Sessions · grok-pool');
-  await expect(page.getByRole('heading', { name: 'Sessions' })).toBeVisible();
+  await page.goto('/activity/sessions');
+  await expect(page).toHaveTitle('Activity · Sessions · grok-pool');
+  await expect(page.getByRole('heading', { name: 'Sessions', exact: true })).toBeVisible();
   await page.reload();
-  await expect(page).toHaveURL(/\/sessions$/);
-  await page.locator('[data-nav="/usage"]').click();
-  await expect(page).toHaveURL(/\/usage$/);
+  await expect(page).toHaveURL(/\/activity\/sessions$/);
+  // Scope switch inside Activity is deep-linkable and restores focus like top-nav.
+  await page.locator('.activity-scope').getByRole('button', { name: 'Usage' }).click();
+  await expect(page).toHaveURL(/\/activity\/usage$/);
   await expect(page.locator('#main')).toBeFocused();
   await page.goBack();
-  await expect(page).toHaveURL(/\/sessions$/);
+  await expect(page).toHaveURL(/\/activity\/sessions$/);
   await expect(page.locator('#main')).toBeFocused();
   await page.goto('/missing-route');
   await expect(page.getByText('No management route exists')).toBeVisible();
-  await page.getByRole('button', { name: 'Back to Overview' }).click();
+  await page.getByRole('button', { name: 'Back to Pool' }).click();
   await expect(page).toHaveURL(/\/$/);
+});
+
+test('old deep links redirect to the new IA without breaking (301 semantics)', async ({ page }) => {
+  await page.goto('/requests');
+  await expect(page).toHaveURL(/\/activity\/requests$/);
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await page.goto('/usage');
+  await expect(page).toHaveURL(/\/activity\/usage$/);
+  await page.goto('/audit');
+  await expect(page).toHaveURL(/\/activity\/log$/);
+  await page.goto('/sessions/migrations');
+  await expect(page).toHaveURL(/\/activity\/sessions\/migrations$/);
+  await page.goto('/accounts');
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('heading', { name: 'Pool', exact: true })).toBeVisible();
 });
 
 test('shared typed state matrix stays explicit and recoverable', async ({ page }) => {
   await page.goto('/?fixture=empty');
-  await expect(page.locator('[data-surface="overview-accounts"]')).toHaveAttribute('data-surface-state', 'empty');
+  await expect(page.locator('[data-surface="accounts-list"]')).toHaveAttribute('data-surface-state', 'empty');
   await expect(page.getByText('No accounts yet')).toBeVisible();
 
   await page.goto('/?fixture=partial');
-  await expect(page.locator('[data-surface="overview"]')).toHaveAttribute('data-surface-state', 'partial');
+  await expect(page.locator('[data-surface="pool"]')).toHaveAttribute('data-surface-state', 'partial');
   await expect(page.getByText("Some data couldn't load")).toBeVisible();
 
   await page.goto('/?fixture=stale');
-  await expect(page.locator('[data-surface="overview"]')).toHaveAttribute('data-surface-state', 'stale');
+  await expect(page.locator('[data-surface="pool"]')).toHaveAttribute('data-surface-state', 'stale');
   await expect(page.getByText(/Snapshot is/)).toBeVisible();
 
   await page.goto('/?fixture=unknown');
@@ -63,15 +80,15 @@ test('shared typed state matrix stays explicit and recoverable', async ({ page }
   await expect(page.locator('[data-metric="sessions"] .v')).toHaveText('unknown');
 
   await page.goto('/?fixture=error');
-  await expect(page.locator('[data-surface="overview-metrics"]')).toHaveAttribute('data-surface-state', 'error');
+  await expect(page.locator('[data-surface="pool-metrics"]')).toHaveAttribute('data-surface-state', 'error');
   await expect(page.getByText("Couldn't load pool metrics")).toBeVisible();
 
   await page.goto('/?fixture=conflict');
-  await expect(page.locator('[data-surface="overview-metrics"]')).toHaveAttribute('data-surface-state', 'conflict');
+  await expect(page.locator('[data-surface="pool-metrics"]')).toHaveAttribute('data-surface-state', 'conflict');
   await expect(page.getByText(/changed while you were editing/)).toBeVisible();
 
   await page.goto('/?fixture=disconnected');
-  await expect(page.locator('[data-surface="overview-metrics"]')).toHaveAttribute('data-surface-state', 'disconnected');
+  await expect(page.locator('[data-surface="pool-metrics"]')).toHaveAttribute('data-surface-state', 'disconnected');
   await expect(page.getByText("Can't reach the pool service")).toBeVisible();
 
   await page.goto('/?fixture=retrying');
@@ -82,7 +99,7 @@ test('shared typed state matrix stays explicit and recoverable', async ({ page }
   await expect(page.getByText("This action isn't allowed right now")).toBeVisible();
 
   await page.goto('/?fixture=terminal');
-  await expect(page.locator('[data-surface="overview-metrics"]')).toHaveAttribute('data-surface-state', 'terminal');
+  await expect(page.locator('[data-surface="pool-metrics"]')).toHaveAttribute('data-surface-state', 'terminal');
   await expect(page.getByText("This UI can't talk to this service version")).toBeVisible();
 
   await page.goto('/?fixture=incompatible');
@@ -96,12 +113,12 @@ test('shared typed state matrix stays explicit and recoverable', async ({ page }
 
 test('bounded cache and rejected refresh preserve the committed snapshot', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('[data-metric="accounts"] .v')).toHaveText('6');
+  await expect(page.locator('[data-metric="serving"] .v')).toHaveText('2/6');
   for (const fixture of ['empty', 'stale', 'unknown', 'partial', 'normal']) {
     await page.evaluate(value => history.replaceState({}, '', `/?fixture=${value}`), fixture);
     await page.keyboard.press('r');
     await page.waitForTimeout(300);
-    await expect(page.locator('[data-surface="overview"]')).toBeVisible();
+    await expect(page.locator('[data-surface="pool"]')).toBeVisible();
   }
   expect(Number(await page.locator('.app').getAttribute('data-cache-size'))).toBeLessThanOrEqual(12);
 
@@ -110,8 +127,8 @@ test('bounded cache and rejected refresh preserve the committed snapshot', async
   await page.keyboard.press('r');
   await expect(page.getByText("Some data couldn't load")).toBeVisible();
   // committed snapshot stays rendered after the rejected refresh
-  await expect(page.locator('[data-metric="accounts"] .v')).toHaveText('6');
-  await expect(page.locator('.crumb .meta')).toContainText('snap_fixture_0042');
+  await expect(page.locator('[data-metric="serving"] .v')).toHaveText('2/6');
+  await expect(page.locator('.prov-foot')).toContainText('snap_fixture_0042');
 });
 
 test('live duplicate suppression, cursor resume, gap reconciliation, and overflow are bounded', async ({ page }) => {

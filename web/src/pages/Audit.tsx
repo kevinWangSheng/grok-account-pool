@@ -3,7 +3,7 @@ import { downloadAttachment, listAuditEvents, stateForError } from '../api';
 import { useResource, resolveSurfaceState } from '../hooks';
 import type { AuditItem, Page } from '../types';
 import { fmtDateTime, fmtId, fmtTime } from '../format';
-import { EmptyState, FailureBlock, Pager, Provenance, SkeletonRows } from '../components';
+import { EmptyState, FailureBlock, Pager, ProvenanceFooter, SkeletonRows } from '../components';
 import type { LiveSnapshot, Navigate } from '../App';
 import { Notice } from './Accounts';
 
@@ -67,9 +67,8 @@ export function AuditPage({ navigate, live, snapshotTick }: AuditProps) {
   return (
     <div data-surface="audit" data-surface-state={listState} data-data-source={list.simulated ? 'fixture' : 'live'}>
       <div className="crumb">
-        <h1>Audit</h1>
+        <h1>Log</h1>
         <span className="sub">Every protected change, as a cursor snapshot — unlike the event stream, this list does not live-append.</span>
-        <span className="meta"><Provenance snapshot={list.data?.snapshotId} operation="listAuditEvents" /></span>
       </div>
 
       <Notice notice={notice} />
@@ -113,6 +112,7 @@ export function AuditPage({ navigate, live, snapshotTick }: AuditProps) {
             <Pager shown={items.length} total={list.data.total} nextCursor={cursor} onLoadMore={() => void loadMore()} loading={busy} />
           </>}
       </div>
+      <ProvenanceFooter snapshot={list.data?.snapshotId} operation="listAuditEvents" />
     </div>
   );
 }

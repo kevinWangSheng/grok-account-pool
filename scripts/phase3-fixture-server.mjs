@@ -624,6 +624,18 @@ async function api(request, response, url) {
   }
   if (path.endsWith('/diagnostics')) return json(response, 200, diagnosticsBody(state));
 
+  // CLI-connect info (G3 data source; mirrors W2's getCliConnection shape). The
+  // 'no-connect' fixture omits it so the UI's origin-fallback path is exercised.
+  if (path.endsWith('/cli-connection')) {
+    if (state === 'no-connect') return problem(response, 404, 'route-not-found', 'connection info unavailable', false);
+    const chatBase = `${origin}/v1`;
+    return json(response, 200, {
+      contractVersion: 'grok-pool-cli-connection/v1',
+      modelGateway: { available: true, origin, chatCompletionsBaseUrl: chatBase },
+      recommendedEnv: { name: 'GROK_CLI_CHAT_PROXY_BASE_URL', value: chatBase, line: `export GROK_CLI_CHAT_PROXY_BASE_URL=${chatBase}` },
+    });
+  }
+
   return problem(response, 404, 'route-not-found', 'Fixture route not found', false);
 }
 

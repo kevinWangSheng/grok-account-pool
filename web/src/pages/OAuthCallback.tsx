@@ -40,13 +40,13 @@ export function OAuthCallbackPage({ navigate }: { navigate: Navigate }) {
             <h2>Authorization completed</h2>
             <p>{message} You can close this tab.</p>
             <div className="actions">
-              <a className="btn btn-primary" href="/accounts" onClick={event => { event.preventDefault(); navigate('/accounts'); }}>Back to accounts</a>
+              <a className="btn btn-primary" href="/" onClick={event => { event.preventDefault(); navigate('/'); }}>Back to the pool</a>
             </div>
           </div>
         ) : (
           <StateBlock kind="error" tone="bad" glyph="⛔" title="Authorization couldn't complete"
             body={message}
-            actions={[{ label: 'Start over', primary: true, onClick: () => navigate('/accounts') }]}
+            actions={[{ label: 'Start over', primary: true, onClick: () => navigate('/') }]}
             provenance="completeAuthorization" />
         )}
       </div>

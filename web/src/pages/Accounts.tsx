@@ -1,165 +1,42 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getAccount, listAccounts, runDomainMutation, stateForError } from '../api';
-import { useMediaQuery, useResource, resolveSurfaceState, type Resource } from '../hooks';
-import type { AccountView, Page } from '../types';
-import { accountGroup, accountStateBadge, authorizationBadge, capacityLabel, exclusionSummary, healthBadge, reasonCopy } from '../copy';
+import { useCallback, useRef, useState } from 'react';
+import { getAccount, runDomainMutation, stateForError } from '../api';
+import { useResource } from '../hooks';
+import type { AccountView } from '../types';
+import { accountGroup, accountStateBadge, capacityLabel, exclusionSummary, reasonCopy } from '../copy';
 import { fmtDateTime, fmtId, fmtWeight } from '../format';
-import { Badge, ConfirmModal, EmptyState, FailureBlock, KV, Pager, Provenance, Seg, SkeletonRows } from '../components';
+import { Badge, ConfirmModal, FailureBlock, KV, SkeletonRows } from '../components';
 import type { LiveSnapshot, Navigate } from '../App';
-import { attentionFromAccounts } from './Overview';
-
-interface AccountsProps {
-  navigate: Navigate;
-  live: LiveSnapshot;
-  snapshotTick: number;
-  accountId?: string;
-  startAuthorization: (accountId?: string) => Promise<unknown>;
-  setAttention: (value: { count: number; loadedNote: boolean }) => void;
-}
-
-type FilterGroup = 'all' | 'serving' | 'attention' | 'off';
-
-const FILTER_OPTIONS: Array<{ value: FilterGroup; label: string }> = [
-  { value: 'all', label: 'All' }, { value: 'serving', label: 'Serving' }, { value: 'attention', label: 'Attention' }, { value: 'off', label: 'Off' },
-];
-
-function useDebounced(value: string, ms: number): string {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => { const timer = window.setTimeout(() => setDebounced(value), ms); return () => window.clearTimeout(timer); }, [value, ms]);
-  return debounced;
-}
 
 export function Notice({ notice }: { notice: { tone: 'ok' | 'bad' | 'info'; text: string } | null }) {
   if (!notice) return null;
   return <div className={`notice ${notice.tone === 'info' ? '' : notice.tone}`} role="status">{notice.text}</div>;
 }
 
-export function AccountsPage({ navigate, live, snapshotTick, accountId, startAuthorization, setAttention }: AccountsProps) {
-  const [filter, setFilter] = useState<FilterGroup>('all');
-  const [searchInput, setSearchInput] = useState(() => new URLSearchParams(location.search).get('search') ?? '');
-  const search = useDebounced(searchInput, 300);
-  const [extraPages, setExtraPages] = useState<AccountView[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-
-  const list = useResource<Page<AccountView>>(
-    `accounts:list:${search}`,
-    () => listAccounts({ limit: 50, sort: 'label', ...(search ? { search } : {}) }),
-    [snapshotTick, live.reconcileTick, live.accountsTick, search],
-  );
-
-  // pagination: Load more appends to the base page; filter/search/snapshot
-  // resets clear appended pages, background revalidations keep them.
-  useEffect(() => { setExtraPages([]); setNextCursor(null); }, [search, snapshotTick, live.reconcileTick]);
-  useEffect(() => { if (list.version) setNextCursor(list.data?.nextCursor ?? null); }, [list.version]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const loadMore = useCallback(async () => {
-    if (!nextCursor) return;
-    setLoadingMore(true);
-    try {
-      const outcome = await listAccounts({ limit: 50, sort: 'label', ...(search ? { search } : {}), cursor: nextCursor });
-      setExtraPages(current => {
-        const seen = new Set(current.map(item => item.id).concat(list.data?.items.map(item => item.id) ?? []));
-        return [...current, ...outcome.data.items.filter(item => !seen.has(item.id))];
-      });
-      setNextCursor(outcome.data.nextCursor);
-    } finally { setLoadingMore(false); }
-  }, [nextCursor, search, list.data]);
-
-  const allItems = useMemo(() => [...(list.data?.items ?? []), ...extraPages], [list.data, extraPages]);
-  const [notice, setNotice] = useState<{ tone: 'ok' | 'bad' | 'info'; text: string } | null>(null);
-  const filtered = useMemo(() => filter === 'all' ? allItems : allItems.filter(account => accountGroup(account) === filter), [allItems, filter]);
-  const counts = useMemo(() => {
-    const base = { all: allItems.length, serving: 0, attention: 0, off: 0 };
-    for (const account of allItems) base[accountGroup(account)] += 1;
-    return base;
-  }, [allItems]);
-  const attention = useMemo(() => attentionFromAccounts(allItems, list.data?.total), [allItems, list.data]);
-  useEffect(() => { setAttention({ count: attention.count, loadedNote: attention.loadedNote }); }, [attention, setAttention]);
-
-  // selection: URL id, else auto-select first visible account
-  const selectedId = accountId ?? filtered[0]?.id;
-  const narrow = useMediaQuery('(max-width: 960px)');
-  const showList = !narrow || !accountId;
-  const showDetail = !narrow || Boolean(accountId);
-
-  const listState = resolveSurfaceState(list, { isEmpty: page => page.items.length === 0 });
-
-  return (
-    <div data-surface="accounts" data-surface-state={listState} data-data-source={list.simulated ? 'fixture' : 'live'}>
-      <div className="crumb">
-        <h1>Accounts</h1>
-        <span className="sub">{counts.all} loaded{list.data?.total != null ? ` of ${list.data.total}` : ''} · {counts.serving} serving · <b>{counts.attention} need attention</b></span>
-        <span className="meta"><Provenance snapshot={list.data?.snapshotId} operation="listAccounts" /></span>
-      </div>
-
-      <Notice notice={notice} />
-
-      {showList ? (
-        <>
-          <div className="filters">
-            <div className="search">🔍<input aria-label="Search accounts" placeholder="Search label…" value={searchInput} onChange={event => setSearchInput(event.target.value)} /></div>
-            <span data-filter={filter}>
-              <Seg name="Account filter" value={filter} onChange={value => setFilter(value as FilterGroup)}
-                options={FILTER_OPTIONS.map(option => ({ ...option, label: `${option.label} ${counts[option.value]}` }))} />
-            </span>
-            <span className="prov">limit 50 · cursor-paginated{attention.loadedNote ? ' · counts on loaded accounts' : ''}</span>
-          </div>
-          <div className="layout">
-            <div className="panel flush" data-surface="accounts-list" data-surface-state={listState}>
-              {listState === 'loading' ? <SkeletonRows rows={5} /> :
-                listState === 'empty' ? <EmptyState noun="accounts" body="The pool is empty. Add your first Grok account and it will start serving traffic within a minute." action={{ label: '+ Add account', primary: true, onClick: () => void startAuthorization() }} provenance="listAccounts · 200 · total 0" /> :
-                !list.data ? <FailureBlock failure={list.failure!} noun="accounts" onRetry={list.reload} provenance="listAccounts" /> :
-                <>
-                  <div className="table-scroll" tabIndex={0} role="region" aria-label="Scrollable table">
-                    <table>
-                      <caption className="sr-only">Accounts</caption>
-                      <thead><tr><th>Account</th><th>State</th><th>Auth</th><th>Health</th><th>Capacity</th><th className="num">Wt</th></tr></thead>
-                      <tbody>
-                        {filtered.map(account => {
-                          const state = accountStateBadge(account); const auth = authorizationBadge(account.authorization); const health = healthBadge(account.health);
-                          const dormant = account.state === 'disabled' || account.state === 'removed';
-                          const href = `/accounts/${encodeURIComponent(account.id)}`;
-                          return (
-                            <tr key={account.id} className={`clickable ${account.id === selectedId ? 'selected' : ''}`} data-account-id={account.id}
-                              aria-selected={account.id === selectedId}
-                              onClick={() => navigate(href)}>
-                              <td><span className="lbl">{account.label ?? account.id}</span><br /><span className="id" style={{ whiteSpace: 'nowrap' }}>{account.id}</span></td>
-                              <td><Badge tone={state.tone} label={state.label} title={state.title} /></td>
-                              <td><Badge tone={auth.tone} label={auth.label} title={auth.title} /></td>
-                              <td><Badge tone={health.tone} label={health.label} title={health.title} /></td>
-                              <td className="mono">{capacityLabel(account.scheduling?.capacityClass ?? account.capacity?.capacityClass ?? 'unknown')}</td>
-                              <td className="num">{dormant ? '—' : fmtWeight(account.weight)}</td>
-                            </tr>
-                          );
-                        })}
-                        {filtered.length === 0 ? <tr><td colSpan={6}><div className="state"><h2>No accounts in this group</h2><p>Try a different filter or search.</p></div></td></tr> : null}
-                      </tbody>
-                    </table>
-                  </div>
-                  <Pager shown={allItems.length} total={list.data.total} nextCursor={nextCursor} onLoadMore={() => void loadMore()} loading={loadingMore} />
-                </>}
-            </div>
-            {showDetail && selectedId ? (
-              <AccountDetail key={selectedId} accountId={selectedId} navigate={navigate} live={live} snapshotTick={snapshotTick}
-                fallback={allItems.find(account => account.id === selectedId)}
-                onChanged={() => list.reload()} startAuthorization={startAuthorization} narrow={narrow} notify={setNotice} />
-            ) : null}
-          </div>
-        </>
-      ) : null}
-      {!showList && accountId ? (
-        <AccountDetail key={accountId} accountId={accountId} navigate={navigate} live={live} snapshotTick={snapshotTick}
-          fallback={allItems.find(account => account.id === accountId)}
-          onChanged={() => list.reload()} startAuthorization={startAuthorization} narrow={narrow} notify={setNotice} />
-      ) : null}
-    </div>
-  );
+/**
+ * Absence reason for an unknown plan (G4). Real x.ai tokens may not carry a plan
+ * claim; the fixture masks this (plan = pro · authoritative). Never invent data —
+ * explain why it is absent, derived from planSource/quality.
+ */
+function planAbsenceReason(account: AccountView): string | null {
+  const profile = account.profile;
+  const planKnown = profile?.planClass && profile.planClass !== 'unknown';
+  if (planKnown) return null;
+  const source = profile?.planSource ?? null;
+  if (source === null || source === 'unknown' || source === 'unobserved') return 'x.ai token carries no plan claim';
+  if (source === 'derived') return 'inferred from usage — the token carries no explicit plan';
+  return 'no plan claim observed yet';
 }
 
-/* ---------------- detail panel ---------------- */
+function quotaAbsenceReason(account: AccountView): string | null {
+  if (account.quota.quality !== 'unknown') return null;
+  const source = account.quota.source;
+  if (!source || source === 'unobserved') return 'no capacity signal observed yet';
+  return 'capacity not reported by the provider';
+}
 
-function AccountDetail({ accountId, navigate, live, snapshotTick, fallback, onChanged, startAuthorization, narrow, notify }: {
+/* ---------------- detail panel (drawer on desktop, route on narrow) ---------------- */
+
+export function AccountDetail({ accountId, navigate, live, snapshotTick, fallback, onChanged, startAuthorization, narrow, notify }: {
   accountId: string;
   navigate: Navigate;
   live: LiveSnapshot;
@@ -188,7 +65,7 @@ function AccountDetail({ accountId, navigate, live, snapshotTick, fallback, onCh
   const removeTrigger = useRef<HTMLElement | null>(null);
   const setNotice = notify;
 
-  const mutate = useCallback(async (operationId: string, body: Record<string, unknown> | undefined, successCopy: string) => {
+  const mutate = useCallback(async (operationId: string, body: Record<string, unknown> | undefined, _successCopy: string) => {
     if (!account) return;
     setPending(operationId); setConflict(null); setNotice(null);
     try {
@@ -223,7 +100,7 @@ function AccountDetail({ accountId, navigate, live, snapshotTick, fallback, onCh
       setRemoving(false);
       setNotice({ tone: 'ok', text: `Removed ${account.label ?? account.id} · credential ${result?.vaultCleanupEffect === 'deleted' ? 'deleted' : 'cleanup: ' + (result?.vaultCleanupEffect ?? 'n/a')} · history kept` });
       onChanged();
-      navigate('/accounts');
+      navigate('/');
     } catch (cause) {
       setRemoving(false);
       setNotice({ tone: 'bad', text: `Couldn't remove · ${stateForError(cause).message}` });
@@ -249,16 +126,17 @@ function AccountDetail({ accountId, navigate, live, snapshotTick, fallback, onCh
     ? scheduling.reasons.map(reason => reasonCopy(reason, { cooldownUntil: scheduling.schedulerHealth?.cooldownUntil })).filter(Boolean) as string[]
     : [];
   const boundSessions = scheduling?.active ?? 0;
+  const planReason = planAbsenceReason(account);
+  const quotaReason = quotaAbsenceReason(account);
 
   return (
     <div className="panel detail" data-surface="account-detail" data-surface-state={conflict ? 'conflict' : removing ? 'destructive-confirmation' : 'ready'}>
       <div className="d-head">
-        {narrow ? <p style={{ marginBottom: 6 }}><a className="rowlink" href="/accounts" onClick={event => { event.preventDefault(); navigate('/accounts'); }}>← All accounts</a></p> : null}
+        {narrow ? <p style={{ marginBottom: 6 }}><a className="rowlink" href="/" onClick={event => { event.preventDefault(); navigate('/'); }}>← Back to pool</a></p> : null}
         <h2>{account.label ?? account.id} <Badge tone={headBadge.tone} label={headBadge.label} title={headBadge.title} /></h2>
-        <div className="id">{account.id} · {account.revision} · updated {fmtDateTime(account.updatedAt)}</div>
+        <div className="id" title={account.id}>{account.id} · {account.revision} · updated {fmtDateTime(account.updatedAt)}</div>
       </div>
 
-      <Notice notice={null} />
       {conflict ? (
         <div className="why bad" role="alert">
           <b>This account changed while you were editing.</b> {conflict} Your entered values are kept.
@@ -294,13 +172,13 @@ function AccountDetail({ accountId, navigate, live, snapshotTick, fallback, onCh
       <div className="d-section">
         <h3>Plan &amp; capabilities</h3>
         <KV rows={[
-          ['Plan', <span key="p">{profile?.planClass ?? 'unknown'} {profile ? <span className="q">· {profile.quality}{profile.freshness === 'stale' ? ', stale' : ''}</span> : null}</span>],
+          ['Plan', <span key="p">{profile?.planClass && profile.planClass !== 'unknown' ? profile.planClass : 'unknown'} {profile ? <span className="q">· {profile.quality}{profile.freshness === 'stale' ? ', stale' : ''}</span> : null}{planReason ? <span className="q"> — {planReason}</span> : null}</span>],
           ['Capabilities', profile?.capabilities.length ? profile.capabilities.join(', ') : 'unknown'],
           ['Quota', <span key="q">{account.quota.quality === 'unknown' ? 'unknown' : `${account.quota.quality} · ${account.quota.freshness}`}{(() => {
             const capClass = account.capacity?.capacityClass ?? account.scheduling?.capacityClass;
             const resetAt = account.capacity?.resetAt;
             return `${capClass && capClass !== 'unknown' ? ` · ${capacityLabel(capClass)}` : ''}${resetAt ? ` · resets ${fmtDateTime(resetAt)}` : ''}`;
-          })()} <a className="rowlink" href={`/usage?account=${encodeURIComponent(account.id)}`} onClick={event => { event.preventDefault(); navigate(`/usage?account=${encodeURIComponent(account.id)}`); }}>quota history →</a></span>],
+          })()}{quotaReason ? <span className="q"> — {quotaReason}</span> : null} <a className="rowlink" href={`/activity/usage?account=${encodeURIComponent(account.id)}`} onClick={event => { event.preventDefault(); navigate(`/activity/usage?account=${encodeURIComponent(account.id)}`); }}>quota history →</a></span>],
         ]} />
       </div>
 

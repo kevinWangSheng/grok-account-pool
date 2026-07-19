@@ -108,7 +108,7 @@ main { max-width: 1280px; margin: 0 auto; padding: 18px 20px 48px; }
 .pill.mute { background: var(--surface-2); color: var(--text-2); }
 
 /* ---------- metric strip ---------- */
-.strip { display: grid; grid-template-columns: repeat(6, 1fr); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); margin-bottom: 16px; overflow: hidden; }
+.strip { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); margin-bottom: 16px; overflow: hidden; }
 .stat { padding: 12px 16px; border-right: 1px solid var(--border); min-width: 0; }
 .stat:last-child { border-right: none; }
 .stat .k { font-size: 11px; color: var(--text-3); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; display: flex; justify-content: space-between; gap: 8px; overflow: hidden; }
@@ -317,13 +317,75 @@ td.mono { font-family: var(--font-mono); font-size: 11.5px; }
   .tabs { overflow-x: auto; justify-content: flex-start; }
   .tabs a { padding: 0 10px; }
   .bar-right { justify-self: start; padding: 6px 0 2px; flex-wrap: wrap; }
-  .strip { grid-template-columns: repeat(3, 1fr); }
-  .stat:nth-child(3) { border-right: none; }
-  .stat:nth-child(-n+3) { border-bottom: 1px solid var(--border); }
+  .strip { grid-template-columns: repeat(2, 1fr); }
+  .stat:nth-child(2) { border-right: none; }
+  .stat:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
   .cols { grid-template-columns: 1fr; }
   .layout { grid-template-columns: 1fr; }
   .detail { position: static; }
   .log-item { grid-template-columns: 42px minmax(0, 120px) 1fr; }
   .setting-row { grid-template-columns: 1fr 110px; }
   .setting-row .hint { grid-column: 1 / -1; }
+}
+
+/* ---------- REDESIGN_V2: verdict line (G7) ---------- */
+.verdict { font-size: 14px; font-weight: 600; line-height: 1.4; margin: 0 0 14px; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border); border-left: 3px solid var(--text-3); background: var(--surface); color: var(--text); }
+.verdict.ok { border-left-color: var(--ok); }
+.verdict.attention { border-left-color: var(--bad); background: var(--bad-soft); }
+.verdict.attention b, .verdict.attention { color: var(--text); }
+.verdict.degraded, .verdict.disconnected { border-left-color: var(--warn); background: var(--warn-soft); }
+.verdict .rowlink { font-weight: 650; }
+
+/* WHAT-TO-DO column never clipped (G1): wraps instead of overflowing. */
+td.whatdo { color: var(--text-2); font-size: 12px; white-space: normal; min-width: 180px; }
+td.whatdo .rowlink { white-space: nowrap; }
+
+/* ---------- narrow account cards (G1 reflow) ---------- */
+.acct-cards { display: flex; flex-direction: column; }
+.acct-card { padding: 12px 14px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.acct-card:last-child { border-bottom: none; }
+.acct-card:hover, .acct-card:focus-visible { background: var(--surface-2); }
+.acct-card.selected { background: var(--accent-soft); }
+.acct-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.acct-card-head .lbl { font-weight: 650; }
+.acct-card-head .id { font-size: 11px; }
+.acct-card-meta { color: var(--text-3); font-size: 11.5px; margin-top: 4px; }
+.acct-card-what { color: var(--text-2); font-size: 12.5px; margin-top: 6px; background: var(--surface-2); border-radius: 6px; padding: 6px 9px; }
+
+/* ---------- collapsible event stream (G10) ---------- */
+details.events { padding: 0; }
+details.events > summary { list-style: none; cursor: pointer; }
+details.events > summary::-webkit-details-marker { display: none; }
+details.events > summary::before { content: "▸"; margin-right: 4px; color: var(--text-3); font-size: 10px; }
+details.events[open] > summary::before { content: "▾"; }
+.events-foot { padding: 7px 14px; border-top: 1px solid var(--border); }
+.events-foot a { display: inline-flex; align-items: center; min-height: 24px; font-size: 12px; color: var(--accent); text-decoration: none; font-weight: 550; }
+
+/* ---------- full-width request detail (G2) ---------- */
+.detail.full { position: static; }
+
+/* ---------- provenance footer (G11) ---------- */
+.prov-foot { display: block; margin-top: 6px; padding-top: 6px; text-align: right; }
+.prov-foot .prov { font-size: 10.5px; color: var(--text-3); }
+
+/* ---------- activity scope switch ---------- */
+.activity-scope { margin-bottom: 12px; }
+
+/* ---------- oauth card action-first (G13) ---------- */
+.oauth-card .oauth-status { font-size: 12px; color: var(--text-2); font-weight: 550; }
+.oauth-card .oauth-timer { font-family: var(--font-mono); color: var(--text-3); font-weight: 400; }
+
+/* ---------- CLI-connect (Job 5 / G3) ---------- */
+.connect-cli { padding: 14px 16px; }
+.connect-panel .connect-cli { padding: 14px 16px; }
+.empty-connect { border-top: 1px solid var(--border); }
+.connect-cli h3 { font-size: 13px; font-weight: 650; margin-bottom: 4px; }
+.connect-cli p { color: var(--text-2); font-size: 12.5px; }
+.connect-line { margin: 10px 0 4px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; overflow-x: auto; }
+.connect-line code { font-size: 12px; color: var(--text); white-space: nowrap; }
+.connect-note { color: var(--text-3); font-size: 11.5px; margin-top: 4px; }
+
+@media (max-width: 960px) {
+  .verdict { font-size: 13px; }
+  td.whatdo { min-width: 0; }
 }

@@ -3,7 +3,7 @@ import { downloadAttachment, getBackupStatus, getDiagnostics, getRestoreStatus, 
 import { useResource, resolveSurfaceState, type Resource } from '../hooks';
 import type { BackupItem, DiagnosticsView, SettingsView } from '../types';
 import { fmtBytes, fmtCount, fmtDateTime, fmtId } from '../format';
-import { Badge, ConfirmModal, EmptyState, FailureBlock, KV, Provenance, Seg, SkeletonRows } from '../components';
+import { Badge, ConfirmModal, ConnectCli, EmptyState, FailureBlock, KV, Provenance, Seg, SkeletonRows } from '../components';
 import type { LiveSnapshot, Navigate } from '../App';
 import { Notice } from './Accounts';
 
@@ -26,6 +26,7 @@ export function SystemPage({ navigate, live, snapshotTick, view }: SystemProps) 
         </span>
         <span className="meta"><Provenance operation={view === 'settings' ? 'getSettings' : view === 'backups' ? 'listBackups' : 'getDiagnostics'} /></span>
       </div>
+      {view === 'settings' ? <div className="panel connect-panel"><ConnectCli /></div> : null}
       {view === 'settings' ? <SettingsViewPanel live={live} snapshotTick={snapshotTick} /> :
         view === 'backups' ? <BackupsViewPanel live={live} snapshotTick={snapshotTick} /> :
         <DiagnosticsViewPanel live={live} snapshotTick={snapshotTick} />}
