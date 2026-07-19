@@ -118,6 +118,19 @@ function decodeJwtClaims(token) {
   catch { return {}; }
 }
 
+// Captured from the real CLI's login flow (grok login --debug): the authorize URL
+// carries `referrer=grok-build` in addition to the standard OIDC params. Evidence
+// suggests auth.x.ai uses it to decide between the automatic loopback redirect and
+// the manual "copy this code" page, so we mirror it exactly.
+class GrokBuildOAuthLifecycleService extends OAuthLifecycleService {
+  async beginAuthorization() {
+    const begun = await super.beginAuthorization();
+    const url = new URL(begun.authorizationUrl);
+    url.searchParams.set('referrer', 'grok-build');
+    return Object.freeze({ ...begun, authorizationUrl: url.toString() });
+  }
+}
+
 function createRealOAuthServiceFactory({ endpoints, clientId, redirectUri, scopes, readClientSecret, now }) {
   const provider = {
     async exchangeCode({ code, codeVerifier, redirectUri: callbackUri, clientId: id }) {
@@ -146,7 +159,7 @@ function createRealOAuthServiceFactory({ endpoints, clientId, redirectUri, scope
       capabilities: [], capabilitiesSource: 'unknown', quality: 'derived',
     });
   };
-  return ({ store, vault, keyProvider }) => new OAuthLifecycleService({
+  return ({ store, vault, keyProvider }) => new GrokBuildOAuthLifecycleService({
     store, vault, keyProvider, now, provider, identityVerifier,
     clientId, authorizationEndpoint: endpoints.authorization_endpoint, redirectUri, scopes,
   });
