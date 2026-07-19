@@ -9,23 +9,63 @@ export class SchedulerService {
     this.store = store; this.policy = policy; this.perAccountLimit = perAccountLimit; this.globalLimit = globalLimit; this.maxQueued = maxQueued; this.queueTimeoutMs = queueTimeoutMs; this.pollIntervalMs = pollIntervalMs; this.circuitThreshold = circuitThreshold; this.baseCooldownMs = baseCooldownMs; this.maxCooldownMs = maxCooldownMs; this.now = now;
   }
 
+  // Normalize scheduler health onto the account for policy evaluation. A cooldown whose
+  // window has already elapsed is treated as healthy (lazy recovery) so a recovered account
+  // is eligible for selection even before the persisted state has been swept back.
   #policyInputs(inputs) {
-    return inputs.map(input => { const health = this.store.getSchedulerHealth(input.account.id); return health ? { ...input, account: { ...input.account, health_state: health.state === 'healthy' ? 'healthy' : health.state } } : input; });
+    const now = this.now().getTime();
+    return inputs.map(input => {
+      const health = this.store.getSchedulerHealth(input.account.id);
+      if (!health) return input;
+      const elapsed = ['cooldown', 'circuit-open'].includes(health.state) && health.cooldown_until !== null && Date.parse(health.cooldown_until) <= now;
+      const healthState = health.state === 'healthy' || elapsed ? 'healthy' : health.state;
+      return { ...input, account: { ...input.account, health_state: healthState } };
+    });
   }
 
   admit({ conversationId, requestKey, inputs, requiredCapabilities = [], manualAccountId = null, recovery = false }) {
-    const binding = this.store.getBinding(conversationId); let decision;
+    const stored = this.store.getBinding(conversationId);
+    // Released bindings are cooldown-migration tombstones and no longer pin the conversation.
+    let binding = stored && stored.state !== 'released' ? stored : null; let decision;
+    // Self-heal: return every account whose cooldown window elapsed to healthy, except this
+    // conversation's own bound account — a cooled bound account must still be migrated off
+    // below even if its window has lapsed, rather than silently re-served.
+    this.store.recoverElapsedSchedulerCooldowns(this.now().toISOString(), binding?.account_id ?? null);
+    if (binding && !this.#boundAccountServable(binding.account_id)) {
+      // The bound account is cooling down: migrate the conversation to a different healthy
+      // account. Select only among the alternatives (never re-pick the cooled account, which
+      // lazy recovery might otherwise make eligible again) and release the sticky binding
+      // only when one is available; otherwise keep affinity and let the request retry.
+      const alternatives = inputs.filter(input => input.account?.id !== binding.account_id);
+      const migrated = alternatives.length ? this.#select(alternatives, { requiredCapabilities, manualAccountId, recovery }) : { selectedAccountId: null };
+      if (migrated.selectedAccountId) {
+        this.store.bindConversation({ conversationId, accountId: binding.account_id, expectedVersion: binding.version, state: 'released', at: this.now().toISOString() });
+        decision = Object.freeze({ ...migrated, reasonCode: 'cooldown-migration' }); binding = null;
+      }
+    }
     if (binding) {
       const evaluated = this.policy.candidates(this.#policyInputs(inputs), { requiredCapabilities, allowQueue: true }); const found = [...evaluated.candidates, ...evaluated.exclusions].find(item => item.accountId === binding.account_id); if (!found) throw new SchedulerRuntimeError('bound-account-missing', 'bound account is absent from scheduler inputs');
       decision = Object.freeze({ policyVersion: this.policy.version, selectedAccountId: binding.account_id, reasonCode: 'durable-affinity', candidates: Object.freeze([Object.freeze({ ...found, included: true, reasons: Object.freeze(['durable-affinity']) })]), exclusions: Object.freeze([]), evaluatedCount: inputs.length });
     }
-    else {
-      this.policy.restore(this.store.listSchedulerServiceState().map(row => ({ accountId: row.account_id, serviceCount: row.service_count })));
-      decision = this.policy.select(this.#policyInputs(inputs), { requiredCapabilities, manualAccountId, recovery, allowQueue: true });
+    else if (!decision) {
+      decision = this.#select(inputs, { requiredCapabilities, manualAccountId, recovery });
       if (!decision.selectedAccountId) throw new SchedulerRuntimeError('no-eligible-account', 'no account is eligible', { exclusions: decision.exclusions.map(item => ({ accountId: item.accountId, reasons: item.reasons })) });
     }
     const at = this.now(); const claimed = this.store.claimSchedulerAdmission({ requestKey, conversationId, selectedAccountId: decision.selectedAccountId, perAccountLimit: this.perAccountLimit, globalLimit: this.globalLimit, maxQueued: this.maxQueued, deadlineAt: new Date(at.getTime() + this.queueTimeoutMs).toISOString(), decision: { policyVersion: decision.policyVersion, reasonCode: decision.reasonCode, evaluations: [...decision.candidates, ...decision.exclusions] }, at: at.toISOString() });
     return Object.freeze({ ...claimed, decision: Object.freeze({ ...decision, selectedAccountId: claimed.admission.account_id, reasonCode: binding ? 'durable-affinity' : decision.reasonCode }) });
+  }
+
+  #select(inputs, { requiredCapabilities = [], manualAccountId = null, recovery = false } = {}) {
+    this.policy.restore(this.store.listSchedulerServiceState().map(row => ({ accountId: row.account_id, serviceCount: row.service_count })));
+    return this.policy.select(this.#policyInputs(inputs), { requiredCapabilities, manualAccountId, recovery, allowQueue: true });
+  }
+
+  // A conversation bound to an account in cooldown/circuit-open is migrated off it on its
+  // next request. Keyed on the raw persisted state (not the elapsed window) so a just-429'd
+  // account is always vacated, even if a subsequent request lands after the window lapses.
+  #boundAccountServable(accountId) {
+    const health = this.store.getSchedulerHealth(accountId);
+    return !health || !['cooldown', 'circuit-open'].includes(health.state);
   }
 
   async awaitAdmission(id, { signal } = {}) {

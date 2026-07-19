@@ -56,6 +56,58 @@ test('bindings, active admissions, queue order, health, and fairness counters su
   const store = await Phase2Store.open({ dataDir: fx.dataDir, now: () => new Date(fx.clock.value) }); const service = new SchedulerService({ store, policy: new SchedulerPolicy({ seed: 'runtime' }), perAccountLimit: 1, globalLimit: 1, maxQueued: 2, queueTimeoutMs: 1000, now: () => new Date(fx.clock.value) }); assert.equal(store.getBinding(conversationId).account_id, active.admission.account_id); assert.equal(store.getSchedulerAdmission(active.admission.id).state, 'active'); assert.equal(store.getSchedulerAdmission(waiting.admission.id).state, 'queued'); assert.equal(store.getSchedulerHealth(fx.accounts[1].id).state, 'cooldown'); assert.deepEqual(store.listSchedulerServiceState(), stateBefore); service.release(active.admission.id); assert.equal(store.getSchedulerAdmission(waiting.admission.id).state, 'active'); await store.close();
 });
 
+test('a bound conversation migrates off a cooled account and leaves a released tombstone', async t => {
+  const fx = await fixture(t, { accountCount: 2, config: { perAccountLimit: 4, globalLimit: 8 } });
+  const conversationId = fx.conversation();
+  const first = fx.service.admit({ conversationId, requestKey: 'cool-first', inputs: fx.inputs() }); fx.service.release(first.admission.id);
+  const boundAccount = first.admission.account_id;
+  assert.equal(fx.store.getBinding(conversationId).state, 'active');
+  // A 429 cools the bound account.
+  assert.equal(fx.service.recordFailure(boundAccount, 'rate-limit').state, 'cooldown');
+  // The next request on the same conversation migrates to the healthy account.
+  const migrated = fx.service.admit({ conversationId, requestKey: 'cool-migrate', inputs: fx.inputs() });
+  assert.notEqual(migrated.admission.account_id, boundAccount);
+  assert.equal(migrated.decision.reasonCode, 'cooldown-migration');
+  // The tombstone remains on the cooled account, released (not moved).
+  const tombstone = fx.store.getBinding(conversationId);
+  assert.equal(tombstone.account_id, boundAccount);
+  assert.equal(tombstone.state, 'released');
+  fx.service.release(migrated.admission.id);
+  await fx.store.close();
+});
+
+test('elapsed scheduler cooldowns auto-recover to healthy while live ones keep cooling', async t => {
+  const fx = await fixture(t, { accountCount: 2 });
+  const [a, b] = fx.accounts.map(account => account.id);
+  const cooledA = fx.service.recordFailure(a, 'rate-limit');
+  fx.clock.value = Date.parse(cooledA.cooldown_until) + 1; // a's cooldown window has elapsed
+  fx.service.recordFailure(b, 'rate-limit'); // b cools with a fresh (still-live) window
+  const recovered = fx.store.recoverElapsedSchedulerCooldowns(new Date(fx.clock.value).toISOString());
+  assert.equal(recovered, 1);
+  assert.equal(fx.store.getSchedulerHealth(a).state, 'healthy');
+  assert.equal(fx.store.getSchedulerHealth(a).cooldown_until, null);
+  assert.equal(fx.store.getSchedulerHealth(b).state, 'cooldown');
+  await fx.store.close();
+});
+
+test('cooldown recovery can exclude one account and a fresh authorization clears its cooldown outright', async t => {
+  const fx = await fixture(t, { accountCount: 2 });
+  const [a, b] = fx.accounts.map(account => account.id);
+  const cooledA = fx.service.recordFailure(a, 'rate-limit');
+  const cooledB = fx.service.recordFailure(b, 'rate-limit');
+  fx.clock.value = Math.max(Date.parse(cooledA.cooldown_until), Date.parse(cooledB.cooldown_until)) + 1; // both elapsed
+  // Excluding an account leaves it cooling even though its window elapsed.
+  assert.equal(fx.store.recoverElapsedSchedulerCooldowns(new Date(fx.clock.value).toISOString(), a), 1);
+  assert.equal(fx.store.getSchedulerHealth(a).state, 'cooldown');
+  assert.equal(fx.store.getSchedulerHealth(b).state, 'healthy');
+  // A fresh authorization clears a live (not-yet-elapsed) cooldown immediately.
+  const relive = fx.service.recordFailure(a, 'rate-limit'); assert.equal(relive.state, 'cooldown');
+  assert.equal(fx.store.clearSchedulerCooldown(a, new Date(fx.clock.value).toISOString()), 1);
+  assert.equal(fx.store.getSchedulerHealth(a).state, 'healthy');
+  assert.equal(fx.store.getSchedulerHealth(a).cooldown_until, null);
+  await fx.store.close();
+});
+
 test('100-account admission load never exceeds global or per-account limits and drains every queue row', async t => {
   const fx = await fixture(t, { accountCount: 100, config: { perAccountLimit: 4, globalLimit: 32, maxQueued: 200 } }); const admissions = [];
   for (let index = 0; index < 100; index += 1) admissions.push(fx.service.admit({ conversationId: fx.conversation(), requestKey: `load-request-${index}`, inputs: fx.inputs() }).admission);

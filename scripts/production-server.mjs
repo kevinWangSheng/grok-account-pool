@@ -361,6 +361,11 @@ export async function startProductionServer({ argv = process.argv.slice(2), env 
     managementProtectionKey,
     oauthServiceFactory,
     managementWebRoot: webRoot,
+    // A 429 (free-usage-exhausted) parks the account for a few seconds before it auto-recovers
+    // to Serving (the scheduler admit and management read paths return an elapsed cooldown to
+    // healthy): long enough for bound conversations to migrate off it, short enough to resume
+    // promptly once the upstream window resets.
+    scheduler: { baseCooldownMs: Number(env.GROK_POOL_SCHEDULER_BASE_COOLDOWN_MS ?? 4_000) },
     managementSecretWriter: async ({ name, value }) => { if (name === 'oauth.clientSecret') await secretStore.write(value); },
     managementSecretConfigured: () => secretStore.configured(),
   });

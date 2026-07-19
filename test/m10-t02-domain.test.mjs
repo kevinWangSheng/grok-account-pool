@@ -167,6 +167,14 @@ test('L0 one-click remove: enabled account with bound sessions force-unbinds bef
   assert.equal(trail.find(entry => entry.action === 'account.sessions-unbound').reasonCode, 'management.account.remove-force-unbind');
 });
 
+test('a live scheduler cooldown surfaces as account health cooldown for the amber self-healing status', async t => {
+  const fx = await fixture(t); register(fx.accounts, 1, { authorizationState: 'authorized' }); const handle = fx.management.accountHandle(accountId(1));
+  assert.notEqual(fx.management.get(handle).health, 'cooldown');
+  fx.store.setSchedulerHealth({ accountId: accountId(1), state: 'cooldown', consecutiveFailures: 1, cooldownUntil: new Date(fx.clock.value + 1000).toISOString() });
+  assert.equal(fx.management.get(handle).health, 'cooldown');
+  assert.equal(fx.management.get(handle).scheduling.schedulerHealth.state, 'cooldown');
+});
+
 test('T02 handlers export current and missing canonical operationIds and preserve owner DTOs', async t => {
   const fx = await fixture(t); register(fx.accounts, 1); const handle = fx.management.accountHandle(accountId(1));
   const handlers = createT02Handlers({ accountManagement: fx.management, runtime: { async checkHealth() { return { live: true, ready: true, degraded: false }; } } });

@@ -35,9 +35,10 @@ async function stickAndExhaust(page: import('@playwright/test').Page, context: i
   expect(r3.status, 'bound account is now exhausted').toBe(429);
 
   // The just-exhausted account is the one now in cooldown (J6 is the only journey that
-  // cools an account, so there is exactly one).
+  // cools an account, so there is exactly one). The gateway records the cooldown just after
+  // it streams the 429 response, so poll briefly for the write to land.
+  await expect.poll(() => dbCooledLabels().length, { timeout: 5_000 }).toBe(1);
   const cooled = dbCooledLabels();
-  expect(cooled.length, 'exactly one account cooled down').toBe(1);
   return { clientId, convo, served, cooledLabel: cooled[0] };
 }
 
@@ -76,22 +77,19 @@ test('J6 sticky session, 429 → cooldown recorded + surfaced, new traffic avoid
   expect(convo).toBeTruthy();
 });
 
-// J6 (intended behaviour per PRODUCT_TEST_PLAN J6 / REDESIGN_V2 §3.1C) — BLOCKED by
-// three product bugs found by this journey (see W3 report):
-//   BUG-J6-A: the resolved STATUS shows "Action needed", not "Cooling down". accountGroupReason
-//             (web/src/copy.ts ~L86-88) keys on account.health === 'cooldown', but the 429 path
-//             (SchedulerService.recordFailure) only writes scheduler_health; account.health_state
-//             stays 'healthy', so the amber self-healing status is never shown for a real cooldown.
-//   BUG-J6-B: no session migration. On a bound-account 429 the gateway (src/runtime/gateway.mjs)
-//             records the failure + emits a recovery.decision event but never releases the binding;
-//             SchedulerService.admit() routes a bound conversation to its account regardless of
-//             cooldown, so every follow-up request on that conversation 429s (never migrates).
-//   BUG-J6-C: no auto-recovery. scheduler_health.state stays 'cooldown' forever
-//             (acquireRecoveryProbe/completeRecoveryProbe are never called from any runtime loop;
-//             policy.mjs excludes on health_state without consulting cooldown_until expiry), so the
-//             account never returns to Serving after the cooldown window elapses.
-// Remove `.fixme` once the migration/recovery + status-resolution product fixes land.
-test.fixme('J6 intended: Cooling-down STATUS, session migrates to the other account, returns to Serving after cooldown', async ({ page, context, request }) => {
+// J6 (intended behaviour per PRODUCT_TEST_PLAN J6 / REDESIGN_V2 §3.1C) — the three product
+// bugs this journey found (W3 report) are now fixed by W4:
+//   BUG-J6-A (STATUS "Cooling down"): the management account view derives health='cooldown'
+//             from the live scheduler-health row (src/accounts/management-service.mjs), so the
+//             amber self-healing status resolves even though M03 health_state stays healthy.
+//   BUG-J6-B (session migration): SchedulerService.admit() detects a cooling bound account and
+//             releases the sticky binding (leaving a released tombstone) then re-selects a
+//             different healthy account; claimSchedulerAdmission serves via the fresh account.
+//   BUG-J6-C (auto-recovery): store.recoverElapsedSchedulerCooldowns returns an account to
+//             healthy once its cooldown window elapses, driven from the scheduler admit path
+//             and the management read path (the Pool page's periodic refresh), so an idle
+//             cooled account returns to Serving without operator action.
+test('J6 intended: Cooling-down STATUS, session migrates to the other account, returns to Serving after cooldown', async ({ page, context, request }) => {
   const { convo, clientId, served, cooledLabel } = await stickAndExhaust(page, context, request);
 
   const accounts = (await listAccounts(request)).items;

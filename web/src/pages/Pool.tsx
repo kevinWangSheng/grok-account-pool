@@ -207,8 +207,12 @@ function HealthPanel({ resource }: { resource: Resource<HealthView> }) {
 
 export function PoolPage({ navigate, live, snapshotTick, startAuthorization, setAttention, accountId }: PoolProps) {
   const windowStart = useMemo(() => new Date(Date.now() - 24 * 3_600_000).toISOString(), []);
-  const dashboard = useResource<DashboardView>('pool:dashboard', signal => getDashboard(signal), [snapshotTick, live.reconcileTick]);
-  const accounts = useResource<Page<AccountView>>('pool:accounts', () => listAccounts({ limit: 50, sort: 'state' }), [snapshotTick, live.reconcileTick, live.accountsTick]);
+  // Keep the pool live: a light periodic refresh lets self-healing account state (e.g. a
+  // scheduler cooldown elapsing back to Serving) surface without a manual reload.
+  const [refreshTick, setRefreshTick] = useState(0);
+  useEffect(() => { const timer = window.setInterval(() => setRefreshTick(value => value + 1), 2_000); return () => window.clearInterval(timer); }, []);
+  const dashboard = useResource<DashboardView>('pool:dashboard', signal => getDashboard(signal), [snapshotTick, live.reconcileTick, refreshTick]);
+  const accounts = useResource<Page<AccountView>>('pool:accounts', () => listAccounts({ limit: 50, sort: 'state' }), [snapshotTick, live.reconcileTick, live.accountsTick, refreshTick]);
   const health = useResource<HealthView>('pool:health', signal => getHealth(signal), [snapshotTick, live.reconcileTick]);
   const usage = useResource<UsageAnalytics>(`pool:usage:${windowStart}`, () => getUsageAnalytics({ groupBy: 'model', observedFrom: windowStart }), [snapshotTick, live.reconcileTick]);
 

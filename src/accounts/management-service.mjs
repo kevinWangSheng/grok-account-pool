@@ -55,9 +55,12 @@ export class AccountManagementService {
     const authorization = this.oauthService?.authorizationStatus(account.id) ?? Object.freeze({ authorizationState: account.authorization_state, profile: null, credentialPresent: false });
     const accounting = this.accountingQuery.accountSnapshot(account.id);
     const scheduling = this.schedulerQuery.describeAccount(account, { capabilities: authorization.profile?.capabilities ?? [], capacity: accounting.capacity });
+    // A live scheduler cooldown (429 rotation) surfaces as health 'cooldown' so the UI
+    // resolves the amber self-healing "Cooling down" status; stored M03 health otherwise.
+    const health = ['cooldown', 'circuit-open', 'half-open'].includes(scheduling.schedulerHealth?.state) ? 'cooldown' : account.health_state;
     return freeze({
       id: this.accountHandle(account.id), label: account.label, state: account.administrative_state,
-      authorization: authorization.authorizationState, health: account.health_state,
+      authorization: authorization.authorizationState, health,
       priority: account.priority, weight: account.weight, revision: account.version,
       profile: authorization.profile, credentialPresent: authorization.credentialPresent,
       quota: accounting.quota, usage: accounting.usage, capacity: accounting.capacity,
@@ -86,8 +89,13 @@ export class AccountManagementService {
     } catch { throw new AccountManagementError('account-cursor-invalid', 'account cursor is invalid or expired'); }
   }
 
+  // Self-heal scheduler cooldowns whose window has elapsed on account reads, so the pool
+  // surfaces a recovered account as Serving again (the UI polls these read endpoints).
+  #recoverCooldowns() { try { this.accountService.store.recoverElapsedSchedulerCooldowns(this.now().toISOString()); } catch { /* best-effort */ } }
+
   list({ limit = 100, cursor = null, state = null, search = null, sort = 'label' } = {}) {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) throw new AccountManagementError('account-limit-invalid', 'account page limit is invalid');
+    if (!cursor) this.#recoverCooldowns();
     if (!['label', 'state', 'priority', 'updatedAt'].includes(sort)) throw new AccountManagementError('account-sort-invalid', 'account sort is invalid');
     this.#cleanupSnapshots(); let snapshot; let offset = 0;
     if (cursor) {
@@ -236,6 +244,9 @@ export class AccountManagementService {
       ? await this.oauthService.completeWithCode({ transactionId: this.#resolveWorkflow(workflowId).id, code, error })
       : await this.oauthService.handleCallback({ state, code, error });
     const handle = this.accountHandle(result.account.id);
+    // A fresh authorization gives the account a clean scheduling slate: any lingering
+    // 429 cooldown is cleared so it can serve again immediately (re-cools on real failure).
+    try { this.accountService.store.clearSchedulerCooldown(result.account.id); } catch { /* best-effort */ }
     const auditId = this.#oauthAudit({ action: 'oauth.authorization-callback', target: handle, actor, payload: { resource: handle, lifecycleState: result.account.authorization_state, deduplicated: result.deduplicated } });
     return freeze({ account: this.get(handle), deduplicated: result.deduplicated, auditId });
   }
@@ -255,6 +266,7 @@ export class AccountManagementService {
   async reauthorizeAccount(handle, context = {}) { return this.startAuthorization({ ...context, reauthorizeAccount: handle }); }
 
   dashboard({ runtimeHealth = null, operational = null } = {}) {
+    this.#recoverCooldowns();
     const accounts = this.#allAccounts(); const accounting = this.accountingQuery.poolSnapshot(accounts.map(account => account.id));
     const contexts = Object.fromEntries(accounts.map(account => {
       const authorization = this.oauthService?.authorizationStatus(account.id); return [account.id, { capabilities: authorization?.profile?.capabilities ?? [], capacity: accounting.accounts[account.id].capacity }];

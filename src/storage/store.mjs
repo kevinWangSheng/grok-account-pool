@@ -646,11 +646,14 @@ export class Phase2Store {
     return this.transaction(() => {
       const replay = this.#database.prepare('SELECT * FROM scheduler_admissions WHERE request_key=?').get(requestKey);
       if (replay) { if (replay.conversation_id !== conversationId.toLowerCase()) throw new StorageError('idempotency-conflict', 'scheduler request key conflicts'); return Object.freeze({ admission: mapRow(replay), replayed: true, bindingCreated: false }); }
-      let binding = this.#database.prepare('SELECT * FROM bindings WHERE conversation_id=?').get(conversationId.toLowerCase()); let bindingCreated = false;
-      const effectiveAccountId = binding?.account_id ?? selectedAccountId.toLowerCase();
+      const existingBinding = this.#database.prepare('SELECT * FROM bindings WHERE conversation_id=?').get(conversationId.toLowerCase()); let bindingCreated = false;
+      // A released binding is a tombstone left by a cooldown migration; it no longer pins
+      // the conversation, so serve via the freshly selected account without resurrecting it.
+      const activeBinding = existingBinding && existingBinding.state !== 'released' ? existingBinding : null;
+      const effectiveAccountId = activeBinding?.account_id ?? selectedAccountId.toLowerCase();
       const account = this.getAccount(effectiveAccountId); if (!account || !['enabled', 'draining'].includes(account.administrative_state) || account.authorization_state !== 'authorized') throw new StorageError('scheduler-account-ineligible', 'bound or selected account is not eligible');
       const fault = point => { const result = faultInjector?.(point); if (result && typeof result.then === 'function') throw new StorageError('async-transaction-forbidden', 'scheduler transaction fault injector must be synchronous'); };
-      if (!binding) { binding = this.bindConversation({ conversationId, accountId: effectiveAccountId, at }); bindingCreated = true; } fault('after-binding');
+      if (!existingBinding) { this.bindConversation({ conversationId, accountId: effectiveAccountId, at }); bindingCreated = true; } fault('after-binding');
       const activeGlobal = this.#database.prepare("SELECT count(*) AS count FROM scheduler_admissions WHERE state='active'").get().count;
       const activeAccount = this.#database.prepare("SELECT count(*) AS count FROM scheduler_admissions WHERE state='active' AND account_id=?").get(effectiveAccountId).count;
       const queueCount = this.#database.prepare("SELECT count(*) AS count FROM scheduler_admissions WHERE state='queued'").get().count;
@@ -694,6 +697,28 @@ export class Phase2Store {
   listSchedulerServiceState() { return Object.freeze(this.#database.prepare('SELECT * FROM scheduler_service_state ORDER BY account_id').all().map(mapRow)); }
 
   getSchedulerHealth(accountId) { uuid(accountId, 'accountId'); return mapRow(this.#database.prepare('SELECT * FROM scheduler_health WHERE account_id=?').get(accountId.toLowerCase())); }
+
+  // Cooldown auto-recovery: once the cooldown window has elapsed, an account whose only
+  // block is a cooling/circuit-open scheduler-health row returns to healthy so it serves
+  // again. Skips rows with an in-flight recovery probe (owned by the probe lifecycle).
+  // A fresh authorization clears any transient scheduler cooldown so the re-authorized
+  // account gets a clean slate (it re-cools on the next genuine failure).
+  clearSchedulerCooldown(accountId, at = this.now().toISOString()) {
+    this.#writeGuard(); uuid(accountId, 'accountId'); timestamp(at);
+    return this.#database.prepare(`UPDATE scheduler_health
+      SET state='healthy', consecutive_failures=0, cooldown_until=NULL, probe_in_flight=0, version=version+1, updated_at=?
+      WHERE account_id=? AND state<>'healthy'`).run(at, accountId.toLowerCase()).changes;
+  }
+
+  recoverElapsedSchedulerCooldowns(at = this.now().toISOString(), exceptAccountId = null) {
+    this.#writeGuard(); timestamp(at);
+    if (exceptAccountId !== null) uuid(exceptAccountId, 'exceptAccountId');
+    const except = exceptAccountId?.toLowerCase() ?? null;
+    return this.#database.prepare(`UPDATE scheduler_health
+      SET state='healthy', consecutive_failures=0, cooldown_until=NULL, probe_in_flight=0, version=version+1, updated_at=?
+      WHERE state IN ('cooldown','circuit-open') AND probe_in_flight=0 AND cooldown_until IS NOT NULL AND cooldown_until<=? AND (? IS NULL OR account_id<>?)`)
+      .run(at, at, except, except).changes;
+  }
   setSchedulerHealth({ accountId, expectedVersion = 0, state, consecutiveFailures = 0, cooldownUntil = null, probeInFlight = false, at = this.now().toISOString() }) {
     this.#writeGuard(); uuid(accountId, 'accountId'); timestamp(at); if (cooldownUntil !== null) timestamp(cooldownUntil); if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0 || !Number.isSafeInteger(consecutiveFailures) || consecutiveFailures < 0) throw new StorageError('scheduler-health-invalid', 'scheduler health input is invalid');
     try {
