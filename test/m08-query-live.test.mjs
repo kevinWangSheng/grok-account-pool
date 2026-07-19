@@ -75,7 +75,12 @@ test('cursor rejects tamper expiry filter mismatch and missing snapshot', async 
   seed(store, 3);
   const first = service.page({ filters: { status: 200 }, limit: 1 });
   assert.ok(first.nextCursor);
-  const tampered = `${first.nextCursor.slice(0, -1)}${first.nextCursor.endsWith('a') ? 'b' : 'a'}`;
+  // Corrupt the first character of the signature segment: unlike the trailing
+  // char (whose low bits are base64url padding and can decode to identical
+  // bytes), the first char is always fully significant, so the decoded signature
+  // changes deterministically regardless of the random snapshot id.
+  const [cursorBody, cursorSignature] = first.nextCursor.split('.');
+  const tampered = `${cursorBody}.${cursorSignature[0] === 'A' ? 'B' : 'A'}${cursorSignature.slice(1)}`;
   assert.throws(() => service.page({ filters: { status: 200 }, limit: 1, cursor: tampered }), error => error.code === 'cursor-tampered');
   assert.throws(() => service.page({ filters: { status: 503 }, limit: 1, cursor: first.nextCursor }), error => error.code === 'cursor-filter-mismatch');
   clock.value += observabilityLimits.cursorTtlMs + 1;
