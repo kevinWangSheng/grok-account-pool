@@ -41,8 +41,18 @@ test('account workspace exposes filters, OAuth, controls, rollback-safe confirma
   const dialog = page.getByRole('alertdialog');
   await expect(dialog).toContainText('Remove “retired-old” from the pool?');
   await expect(dialog).toContainText('Deleted from the vault');
-  await expect(dialog.getByRole('button', { name: 'Remove account' })).toBeEnabled();
-  await dialog.getByRole('button', { name: 'Remove account' }).click();
+  const confirm = dialog.getByRole('button', { name: 'Remove account' });
+  await expect(confirm).toBeEnabled();
+  // Hover must keep the solid danger background — .btn:hover once repainted it
+  // to the surface color, rendering white-on-white (user-reported).
+  await confirm.hover();
+  const hoverColors = await confirm.evaluate(element => {
+    const style = getComputedStyle(element);
+    return { background: style.backgroundColor, text: style.color };
+  });
+  expect(hoverColors.background).not.toBe(hoverColors.text);
+  expect(['rgb(193, 18, 31)', 'rgb(248, 81, 73)']).toContain(hoverColors.background);
+  await confirm.click();
   await expect(page.getByRole('status').filter({ hasText: 'Removed' })).toContainText('retired-old');
   await expect(page.locator('[data-surface="accounts-list"] tbody tr')).toHaveCount(5);
 });

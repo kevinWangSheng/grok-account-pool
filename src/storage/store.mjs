@@ -587,7 +587,11 @@ export class Phase2Store {
         // Reauthorization backfills a missing label (accounts added before the
         // email-label feature) but never overwrites an operator-set label.
         const backfillLabel = identityAccount.label === null && typeof label === 'string' && label.length > 0 && label.length <= 200;
-        account = this.updateAccount(accountId, expectedAccountVersion, { authorizationState: 'authorized', healthState: 'healthy', ...(backfillLabel ? { label } : {}) }, at);
+        // Authorizing a removed account is its documented recovery path ("add it
+        // as a new account and authorize it") — identity dedup lands here, so the
+        // commit must also re-admit it or the account stays invisible forever.
+        const resurrect = identityAccount.administrative_state === 'removed' ? { administrativeState: 'enabled' } : {};
+        account = this.updateAccount(accountId, expectedAccountVersion, { authorizationState: 'authorized', healthState: 'healthy', ...resurrect, ...(backfillLabel ? { label } : {}) }, at);
       }
       const normalized = accountId.toLowerCase(); const expectedGeneration = preparedCredential.expectedGeneration; const nextGeneration = expectedGeneration + 1;
       const existingEnvelope = this.#database.prepare('SELECT generation FROM credential_envelopes WHERE account_id=?').get(normalized);

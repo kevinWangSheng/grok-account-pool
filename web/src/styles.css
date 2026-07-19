@@ -87,7 +87,9 @@ input, select { font: inherit; color: var(--text); }
 .btn-danger { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, var(--border-strong)); }
 .btn-danger:hover { background: var(--bad-soft); }
 .btn-danger-solid { background: var(--bad); border-color: var(--bad); color: var(--on-bad); }
-.btn-danger-solid:hover { filter: brightness(1.08); }
+/* .btn:hover (higher specificity) would repaint the background to surface —
+   restate the solid red so hover never renders white-on-white. */
+.btn-danger-solid:hover { background: var(--bad); filter: brightness(1.08); }
 /* opacity-based .btn:disabled leaves white-on-pale-red — restyle for readable text */
 .btn-danger-solid:disabled { opacity: 1; background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 45%, var(--border-strong)); color: var(--bad); }
 .btn-sm { padding: 2px 8px; font-size: 12px; }

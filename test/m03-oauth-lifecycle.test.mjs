@@ -104,6 +104,18 @@ test('reauthorization backfills a missing label without touching an operator-set
   fx.vault.close(); await fx.store.close();
 });
 
+test('authorizing a removed account re-admits it (documented recovery path)', async t => {
+  const fx = await fixture(t);
+  const first = await callback(fx.service);
+  const current = fx.store.getAccount(first.account.id);
+  fx.store.updateAccount(first.account.id, current.version, { administrativeState: 'removed' });
+  const second = await callback(fx.service);
+  assert.equal(second.deduplicated, true);
+  assert.equal(second.account.administrative_state, 'enabled');
+  assert.equal(second.account.authorization_state, 'authorized');
+  fx.vault.close(); await fx.store.close();
+});
+
 test('authorization leaves the label null when identity provides none', async t => {
   const fx = await fixture(t); const authorized = await callback(fx.service);
   assert.equal(authorized.account.label, null);
