@@ -27,14 +27,17 @@ npm start             # management UI + proxy gateway
 
 Then:
 
-1. Open **http://127.0.0.1:4790/** and click **Add account**. Approve the sign-in on x.ai; the account joins the pool with its email as the label.
-2. Point the Grok CLI at the pool:
+1. Open **http://127.0.0.1:4790/** and click **Add account**. Approve the sign-in on x.ai; the account joins the pool with its email as the label. Add more accounts the same way.
+2. Sign the Grok CLI in once so it passes its own local auth gate (`grok login`). The pool overrides the credential per request, so this account only unlocks the CLI — it does not decide which pooled account serves.
+3. Run the Grok CLI through the pool's session wrapper:
 
    ```sh
-   GROK_CLI_CHAT_PROXY_BASE_URL="http://127.0.0.1:4789/v1" grok
+   GROK_POOL_BASE_URL="http://127.0.0.1:4789/v1" node scripts/grok-pool-wrapper.mjs "your prompt"
    ```
 
-Add more accounts the same way. The **Pool** page shows each account's status, capacity, and what to do when one needs attention.
+   The wrapper stamps the per-conversation identity the pool needs to keep a conversation on one account. (Pointing `GROK_CLI_CHAT_PROXY_BASE_URL` straight at the gateway skips that identity and is rejected.)
+
+The **Pool** page shows each account's status, capacity, and what to do when one needs attention.
 
 ## Configuration
 
@@ -63,6 +66,10 @@ npm run web:test:e2e      # end-to-end journeys against the real server
 - Credentials never leave the machine. Refresh tokens are encrypted at rest; access tokens live only in memory.
 - The management UI and proxy bind to `127.0.0.1` only.
 - `accounts.json` and `.local/` are gitignored — never commit them.
+
+## Compatibility
+
+Verified end-to-end against Grok CLI **0.2.93** and **0.2.103**. The pool speaks the CLI's protocol directly, so a new CLI build may need its endpoints re-checked; extend the accepted set with `GROK_POOL_SUPPORTED_CLIENTS` once verified.
 
 ## Limitations
 
