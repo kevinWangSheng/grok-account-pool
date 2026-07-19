@@ -7,7 +7,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "start": "node pool.mjs",
+    "start": "node scripts/production-server.mjs",
+    "start:legacy": "node pool.mjs",
     "start:phase2": "node scripts/phase2-server.mjs",
     "check": "node --check pool.mjs && find src scripts -name '*.mjs' -type f -exec node --check {} \\;",
     "test": "node --test --test-concurrency=1 test/*.test.mjs",

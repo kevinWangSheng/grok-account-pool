@@ -1,0 +1,239 @@
+// Real production startup entry (M12 minimal).
+//
+// Boots the managed Phase 2 application for daily local use:
+//   - real on-disk data directory + persistent file master-key provider
+//   - real Grok/X.ai OAuth (auth.x.ai, PKCE public client) via OIDC discovery
+//   - the built web UI (dist/web) served same-origin under the strict CSP
+//   - the request gateway that the Grok CLI points at, forwarding to the real
+//     cli-chat-proxy upstream
+//
+// Loopback only, no new dependencies. Configuration follows src/runtime/config.mjs
+// (GROK_POOL_* env / optional --config file). OAuth/upstream knobs are additional
+// env overrides documented in README.md.
+//
+// This is the real product entry. pool.mjs remains the legacy reference prototype.
+
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
+import path from 'node:path';
+
+import { OAuthLifecycleService } from '../src/accounts/oauth-lifecycle.mjs';
+import { loadRuntimeConfig, summarizeConfig } from '../src/runtime/config.mjs';
+import { startManagedPhase2Application } from '../src/runtime/managed-application.mjs';
+import { FileMasterKeyProvider } from '../src/security/key-provider.mjs';
+
+// ── Real Grok / X.ai OAuth constants (confirmed from the legacy prototype and a
+// live OIDC discovery against https://auth.x.ai). The client is a public PKCE
+// client, so no client secret is required; oauth.clientSecret is honored only if
+// an operator has configured one. ────────────────────────────────────────────
+const OIDC_ISSUER = process.env.GROK_POOL_OIDC_ISSUER || 'https://auth.x.ai';
+const CLIENT_ID = process.env.GROK_POOL_OAUTH_CLIENT_ID || 'b1a00492-073a-47ea-816f-4c329264a828';
+const UPSTREAM_BASE_URL = process.env.GROK_POOL_UPSTREAM || 'https://cli-chat-proxy.grok.com/v1';
+const OAUTH_SCOPES = (process.env.GROK_POOL_OAUTH_SCOPES || [
+  'openid', 'profile', 'email', 'offline_access',
+  'grok-cli:access', 'api:access',
+  'conversations:read', 'conversations:write',
+  'workspaces:read', 'workspaces:write',
+].join(' ')).split(/\s+/).filter(Boolean);
+
+// Fallback endpoints matching a confirmed live discovery, used only when the
+// network discovery call fails (e.g. offline). Never guessed: verified against
+// auth.x.ai's published OIDC configuration.
+const FALLBACK_ENDPOINTS = Object.freeze({
+  authorization_endpoint: 'https://auth.x.ai/oauth2/authorize',
+  token_endpoint: 'https://auth.x.ai/oauth2/token',
+  jwks_uri: 'https://auth.x.ai/.well-known/jwks.json',
+  issuer: 'https://auth.x.ai',
+});
+
+function logInfo(message) { process.stdout.write(`[grok-pool] ${message}\n`); }
+function logWarn(message) { process.stderr.write(`[grok-pool] ${message}\n`); }
+
+function hostForUrl(host) { return host === '::1' ? '[::1]' : host; }
+
+async function discoverEndpoints() {
+  const explicit = {
+    authorization_endpoint: process.env.GROK_POOL_AUTHORIZATION_ENDPOINT,
+    token_endpoint: process.env.GROK_POOL_TOKEN_ENDPOINT,
+    jwks_uri: process.env.GROK_POOL_JWKS_URI,
+    issuer: OIDC_ISSUER,
+  };
+  if (explicit.authorization_endpoint && explicit.token_endpoint) {
+    logInfo(`OAuth endpoints from environment (issuer ${OIDC_ISSUER})`);
+    return Object.freeze({ ...FALLBACK_ENDPOINTS, ...Object.fromEntries(Object.entries(explicit).filter(([, value]) => value)) });
+  }
+  try {
+    const response = await fetch(`${OIDC_ISSUER}/.well-known/openid-configuration`, { signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) throw new Error(`discovery status ${response.status}`);
+    const document = await response.json();
+    if (typeof document.authorization_endpoint !== 'string' || typeof document.token_endpoint !== 'string') throw new Error('discovery document incomplete');
+    logInfo(`OAuth endpoints discovered from ${OIDC_ISSUER}`);
+    return Object.freeze({
+      authorization_endpoint: explicit.authorization_endpoint || document.authorization_endpoint,
+      token_endpoint: explicit.token_endpoint || document.token_endpoint,
+      jwks_uri: explicit.jwks_uri || document.jwks_uri || FALLBACK_ENDPOINTS.jwks_uri,
+      issuer: document.issuer || OIDC_ISSUER,
+    });
+  } catch (error) {
+    logWarn(`OAuth discovery failed (${error.message}); using confirmed fallback endpoints for ${OIDC_ISSUER}`);
+    return FALLBACK_ENDPOINTS;
+  }
+}
+
+function tokenTypeOf(value) { return String(value ?? 'bearer').toLowerCase() === 'session' ? 'session' : 'bearer'; }
+
+function expiryFrom(expiresIn) {
+  const seconds = Number.isFinite(Number(expiresIn)) && Number(expiresIn) > 0 ? Number(expiresIn) : 900;
+  return new Date(Date.now() + seconds * 1000).toISOString();
+}
+
+async function readTokenResponse(response) {
+  const text = await response.text();
+  let body = {};
+  try { body = text ? JSON.parse(text) : {}; } catch { /* keep raw for error surfacing */ }
+  if (!response.ok) {
+    const oauthError = typeof body.error === 'string' ? body.error : null;
+    const error = new Error(`token endpoint responded ${response.status}${oauthError ? ` (${oauthError})` : ''}`);
+    if (oauthError) { error.oauthError = oauthError; error.code = oauthError; }
+    throw error;
+  }
+  if (typeof body.access_token !== 'string') throw new Error('token response is missing an access token');
+  return body;
+}
+
+// The X.ai id_token / access_token arrives directly from the token endpoint over
+// TLS in the same exchange, so its claims are trusted by transport. We derive the
+// stable OIDC identity (iss + sub) from those claims WITHOUT verifying the JWT
+// signature against JWKS, and therefore label the identity quality 'derived'
+// rather than 'authoritative'. Upgrading to full signature verification would use
+// createOidcIdentityVerifier() with a JWKS resolver over discovery.jwks_uri; see
+// the open items in the run docs.
+function decodeJwtClaims(token) {
+  if (typeof token !== 'string') return {};
+  const segments = token.split('.');
+  if (segments.length < 2) return {};
+  try { const value = JSON.parse(Buffer.from(segments[1], 'base64url').toString('utf8')); return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; }
+  catch { return {}; }
+}
+
+function createRealOAuthServiceFactory({ endpoints, clientId, redirectUri, scopes, readClientSecret, now }) {
+  const provider = {
+    async exchangeCode({ code, codeVerifier, redirectUri: callbackUri, clientId: id }) {
+      const form = new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: callbackUri, client_id: id, code_verifier: codeVerifier });
+      const secret = readClientSecret(); if (secret) form.set('client_secret', secret);
+      const body = await readTokenResponse(await fetch(endpoints.token_endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: form }));
+      return { accessToken: body.access_token, refreshToken: body.refresh_token, expiresAt: expiryFrom(body.expires_in), tokenType: tokenTypeOf(body.token_type), idToken: body.id_token ?? null };
+    },
+    async refresh({ refreshToken, clientId: id }) {
+      const form = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken, client_id: id });
+      const secret = readClientSecret(); if (secret) form.set('client_secret', secret);
+      const body = await readTokenResponse(await fetch(endpoints.token_endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: form }));
+      // Rotation-safe: X.ai rotates refresh tokens, but if a response omits one we
+      // carry the previous token forward so the account stays usable.
+      return { accessToken: body.access_token, refreshToken: typeof body.refresh_token === 'string' ? body.refresh_token : refreshToken, expiresAt: expiryFrom(body.expires_in), tokenType: tokenTypeOf(body.token_type) };
+    },
+  };
+  const identityVerifier = async ({ tokens }) => {
+    const claims = decodeJwtClaims(tokens?.idToken ?? tokens?.id_token ?? tokens?.accessToken);
+    const subject = typeof claims.sub === 'string' && claims.sub ? claims.sub : null;
+    if (!subject) throw new Error('OAuth identity is unavailable: token contains no subject claim');
+    return Object.freeze({
+      issuer: typeof claims.iss === 'string' && claims.iss ? claims.iss : endpoints.issuer,
+      subject,
+      profileSource: 'derived-id-token', planClass: null, planSource: 'unknown',
+      capabilities: [], capabilitiesSource: 'unknown', quality: 'derived',
+    });
+  };
+  return ({ store, vault, keyProvider }) => new OAuthLifecycleService({
+    store, vault, keyProvider, now, provider, identityVerifier,
+    clientId, authorizationEndpoint: endpoints.authorization_endpoint, redirectUri, scopes,
+  });
+}
+
+async function loadRuntimeSecrets(dataDir) {
+  const secretsPath = path.join(dataDir, 'runtime-secrets.json');
+  try {
+    const parsed = JSON.parse(await fs.readFile(secretsPath, 'utf8'));
+    const pseudonymKey = Buffer.from(parsed.pseudonymKey, 'base64');
+    const managementProtectionKey = Buffer.from(parsed.managementProtectionKey, 'base64');
+    if (pseudonymKey.length >= 32 && managementProtectionKey.length >= 32) return { pseudonymKey, managementProtectionKey };
+  } catch { /* generate below */ }
+  const secrets = { pseudonymKey: crypto.randomBytes(32).toString('base64'), managementProtectionKey: crypto.randomBytes(32).toString('base64') };
+  const handle = await fs.open(secretsPath, 'w', 0o600);
+  try { await handle.writeFile(`${JSON.stringify(secrets)}\n`); await handle.sync(); } finally { await handle.close(); }
+  await fs.chmod(secretsPath, 0o600);
+  return { pseudonymKey: Buffer.from(secrets.pseudonymKey, 'base64'), managementProtectionKey: Buffer.from(secrets.managementProtectionKey, 'base64') };
+}
+
+function clientSecretStore(dataDir) {
+  const secretPath = path.join(dataDir, 'oauth-client-secret');
+  return {
+    async write(value) {
+      const handle = await fs.open(secretPath, 'w', 0o600);
+      try { await handle.writeFile(value, 'utf8'); await handle.sync(); } finally { await handle.close(); }
+      await fs.chmod(secretPath, 0o600);
+    },
+    configured() { return fsSync.existsSync(secretPath); },
+    read() { try { const value = fsSync.readFileSync(secretPath, 'utf8').trim(); return value || null; } catch { return null; } },
+  };
+}
+
+export async function startProductionServer({ argv = process.argv.slice(2), env = process.env } = {}) {
+  const fileIndex = argv.indexOf('--config');
+  const configFile = fileIndex >= 0 ? argv[fileIndex + 1] : env.GROK_POOL_CONFIG_FILE;
+  const loaded = await loadRuntimeConfig({ env, file: configFile });
+  const config = loaded.values;
+  if (config.modelPort === 0 || config.managementPort === 0) throw new Error('production server requires fixed model and management ports for a stable OAuth redirect');
+
+  await fs.mkdir(config.dataDir, { recursive: true, mode: 0o700 });
+  await fs.chmod(config.dataDir, 0o700);
+
+  const keyProvider = new FileMasterKeyProvider({ keyDir: path.join(config.dataDir, 'keys') });
+  const { pseudonymKey, managementProtectionKey } = await loadRuntimeSecrets(config.dataDir);
+  const secretStore = clientSecretStore(config.dataDir);
+  const endpoints = await discoverEndpoints();
+
+  const managementOrigin = `http://${hostForUrl(config.host)}:${config.managementPort}`;
+  const redirectUri = `${managementOrigin}/oauth/callback`;
+  const oauthServiceFactory = createRealOAuthServiceFactory({
+    endpoints, clientId: CLIENT_ID, redirectUri, scopes: OAUTH_SCOPES,
+    readClientSecret: () => secretStore.read(), now: () => new Date(),
+  });
+
+  const webRoot = path.resolve(env.GROK_POOL_WEB_ROOT || 'dist/web');
+  const supervisor = await startManagedPhase2Application({
+    config,
+    upstreamBaseUrl: UPSTREAM_BASE_URL,
+    keyProvider,
+    pseudonymKey,
+    managementProtectionKey,
+    oauthServiceFactory,
+    managementWebRoot: webRoot,
+    managementSecretWriter: async ({ name, value }) => { if (name === 'oauth.clientSecret') await secretStore.write(value); },
+    managementSecretConfigured: () => secretStore.configured(),
+  });
+
+  const modelOrigin = `http://${hostForUrl(config.host)}:${supervisor.application.address()?.port ?? config.modelPort}`;
+  logInfo(`data directory: ${config.dataDir}`);
+  logInfo(`management + web UI: ${supervisor.application.managementOrigin() ?? managementOrigin}`);
+  logInfo(`grok CLI upstream (proxy): ${modelOrigin}/v1  →  ${UPSTREAM_BASE_URL}`);
+  logInfo(`point the Grok CLI at it with: GROK_CLI_CHAT_PROXY_BASE_URL=${modelOrigin}/v1`);
+  if (!fsSync.existsSync(path.join(webRoot, 'index.html'))) logWarn(`web UI assets not found at ${webRoot}; run "npm run web:build" (management UI will return 503)`);
+
+  return Object.freeze({ supervisor, config: loaded, endpoints, managementOrigin: supervisor.application.managementOrigin() ?? managementOrigin, modelOrigin });
+}
+
+const invokedDirectly = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname);
+if (invokedDirectly) {
+  const started = await startProductionServer();
+  logInfo(`configuration summary: ${JSON.stringify(Object.fromEntries(Object.entries(summarizeConfig(started.config)).map(([key, meta]) => [key, `${meta.value} (${meta.source})`])))}`);
+  let closing = false;
+  const shutdown = async signal => {
+    if (closing) return; closing = true;
+    logInfo(`received ${signal}, shutting down`);
+    try { await started.supervisor.shutdown(); } catch (error) { logWarn(`shutdown error: ${error.message}`); }
+    process.exit(0);
+  };
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => void shutdown(signal));
+}

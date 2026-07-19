@@ -19,6 +19,48 @@ grok CLI 调模型走 `cli-chat-proxy`，默认上游 `https://cli-chat-proxy.gr
 - 对话按 `sessionKey` 粘住一个账号（对话按账号隔离，不能逐请求乱切）。
 - 收到 HTTP 429 且 body 含 `subscription:free-usage-exhausted` → 该账号进冷却，session 解绑，下次分配换号。
 
+## 真实运行（生产入口）
+
+日常自用直接跑真实托管后端（真实 OAuth + 持久化状态 + 网页管理 UI + 代理网关）：
+
+```sh
+npm run web:build   # 首次或 UI 变更后：构建 dist/web
+npm start           # = node scripts/production-server.mjs
+```
+
+启动后：
+
+- **管理 + 网页 UI**：`http://127.0.0.1:4790/`（同源、严格 CSP）。在页面里点添加账号 →
+  浏览器跳 `auth.x.ai` 真实 PKCE 授权 → 回调 `…/oauth/callback` 自动入池。
+- **让 Grok CLI 用这个池子**（模型代理网关，转发到真实 `cli-chat-proxy.grok.com`）：
+  ```sh
+  GROK_POOL_BASE_URL="http://127.0.0.1:4789/v1" node scripts/grok-pool-wrapper.mjs
+  # 或直接劫持上游：
+  GROK_CLI_CHAT_PROXY_BASE_URL="http://127.0.0.1:4789/v1"
+  ```
+
+**状态落盘**在 `GROK_POOL_DATA_DIR`（默认 `.local/grok-pool`），全部 `0600`：加密凭证库
+`phase2.sqlite`、主密钥 `keys/`、伪名/管理保护密钥 `runtime-secrets.json`、schema marker。
+重启复用，无内存态密钥。旧原型 `npm run start:legacy`（`node pool.mjs`）仅作参考，不要扩展。
+
+运行配置沿用 `src/runtime/config.mjs`（`GROK_POOL_*` 环境变量或 `--config <file>`）。OAuth/上游相关
+额外覆盖：
+
+| 变量 | 默认 | 说明 |
+|------|------|------|
+| `GROK_POOL_DATA_DIR` | `.local/grok-pool` | 持久化数据目录 |
+| `GROK_POOL_MODEL_PORT` / `GROK_POOL_MANAGEMENT_PORT` | 4789 / 4790 | 代理网关 / 管理+UI 端口（回调用管理端口，须固定） |
+| `GROK_POOL_OIDC_ISSUER` | `https://auth.x.ai` | OIDC 发现 issuer |
+| `GROK_POOL_OAUTH_CLIENT_ID` | `b1a00492-…828` | 公开 PKCE client（无需 secret） |
+| `GROK_POOL_UPSTREAM` | `https://cli-chat-proxy.grok.com/v1` | 真实上游 |
+| `GROK_POOL_AUTHORIZATION_ENDPOINT` / `GROK_POOL_TOKEN_ENDPOINT` / `GROK_POOL_JWKS_URI` | 由发现得出 | 显式覆盖端点（离线/自测） |
+| `GROK_POOL_WEB_ROOT` | `dist/web` | 网页 UI 构建产物目录 |
+
+授权端点在启动时通过 OIDC 发现自动获取（发现失败回退到已核实的 `auth.x.ai` 端点）。管理设置里的
+写入型 `oauth.clientSecret` 会持久化为 `oauth-client-secret`（0600），仅当配置后才附加到 token 请求；
+公开 PKCE client 不需要它。账号身份从真实 token 的 `id_token` 声明派生（`sub`/`iss`），标注质量为
+`derived`（未做 JWKS 签名校验，见下方未确认）。
+
 ## Phase 2 生产后端
 
 ```sh
@@ -69,3 +111,5 @@ Phase 2 的加密凭证库。
 1. **动态 TUI 切换会话**：当前已验证的 Grok 0.2.93 wrapper 合同覆盖每进程一个 new/resume/continue/fork 会话；在同一 TUI 进程内用命令切换到另一个会话仍需新的动态 hook 合同或重启 wrapper。
 2. **中途耗尽**：一场对话把它的账号跑到 429 时，不能中途换号（新账号没这场 conversation → 会 403）。当前行为是解绑 session、这场对话可能失败，需另起新对话。是否能热切换取决于 grok CLI 每轮是否重发完整上下文——待实测。
 3. **付费档 429 码**：`subscription:free-usage-exhausted` 是免费档的码，SuperGrok 等付费档到量返回的 code 可能不同，实测后补进 `EXHAUSTED_CODE` 判断。
+4. **真实 token 交换/刷新未连真账号实测**：生产入口的授权启动、发现、launch URL、持久化与 UI 已冒烟通过，但 `authorization_code` 换 token、`refresh_token` 轮换、`invalid_grant` 重授路径需一个真实 x.ai 账号端到端验证（代码按 `auth.x.ai` OIDC 与旧原型 `pool.mjs` 已核实的参数实现）。
+5. **身份校验深度为 `derived`**：账号身份仅从 token 端返回的 `id_token` 声明（`sub`/`iss`）派生，未对 JWT 做 JWKS 签名校验，故质量标注为 `derived` 而非 `authoritative`。升级为签名校验可用 `createOidcIdentityVerifier()` + 发现出的 `jwks_uri`，需针对真实 id_token 的 `aud`/`alg`/`nonce` 形态验证后启用。
