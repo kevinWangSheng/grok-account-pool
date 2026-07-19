@@ -262,6 +262,18 @@ function ControlRoom() {
     setOauth(next);
   }, [oauth]);
 
+  // Manual copy-code completion: x.ai shows a code the operator pastes back. The
+  // code lives only in the in-flight request (and briefly in the card's own input
+  // state) — it is never written to storage, the URL, or logs.
+  const completeWithCode = useCallback(async (code: string) => {
+    if (!oauth) return;
+    await runDomainMutation('completeAuthorization', { body: { workflowId: oauth.workflowId, code }, ifMatch: 'revision-0' });
+    const next = { ...oauth, status: 'consumed' };
+    storeWorkflow(null);
+    setOauth(next);
+    setLive(current => ({ ...current, accountsTick: current.accountsTick + 1 }));
+  }, [oauth]);
+
   const dismissWorkflow = useCallback(() => { storeWorkflow(null); setOauth(null); }, []);
 
   // Poll an in-flight authorization so cross-tab completion updates the card.
@@ -329,7 +341,7 @@ function ControlRoom() {
       <main id="main" tabIndex={-1} ref={main}>
         <div className="sr-only" role="status" aria-live="polite">{announcement}</div>
         {route.name !== 'oauth-callback' && oauth ? (
-          <OAuthCard workflow={oauth} onCancel={() => void cancelAuthorization()} onDismiss={dismissWorkflow} navigate={navigate}
+          <OAuthCard workflow={oauth} onCancel={() => void cancelAuthorization()} onDismiss={dismissWorkflow} onComplete={completeWithCode}
             onStartOver={() => { dismissWorkflow(); void startAuthorization(oauth.accountId ?? undefined).catch(() => {}); }} />
         ) : null}
         {(live.state === 'gap' || live.state === 'overflow') && (
@@ -358,13 +370,27 @@ function ControlRoom() {
   );
 }
 
-function OAuthCard({ workflow, onCancel, onDismiss, onStartOver, navigate }: { workflow: OAuthWorkflow; onCancel: () => void; onDismiss: () => void; onStartOver: () => void; navigate: Navigate }) {
+function OAuthCard({ workflow, onCancel, onDismiss, onStartOver, onComplete }: { workflow: OAuthWorkflow; onCancel: () => void; onDismiss: () => void; onStartOver: () => void; onComplete: (code: string) => Promise<void> }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
   const expires = workflow.expiresAt ? Math.max(0, Math.round((Date.parse(workflow.expiresAt) - now) / 1000)) : null;
   const countdown = expires === null ? null : `${String(Math.floor(expires / 60)).padStart(2, '0')}:${String(expires % 60).padStart(2, '0')}`;
   const launch = workflow.launchUrl ?? `/api/management/v1/oauth/authorizations/${workflow.workflowId}/launch`;
   const active = workflow.status === 'pending' || workflow.status === 'exchanging';
+  const succeeded = ['consumed', 'completed'].includes(workflow.status);
+  const [code, setCode] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const value = code.trim();
+    if (!value || submitting) return;
+    setSubmitting(true); setError(null);
+    // Clear the entered code immediately; it must not linger in component state.
+    try { await onComplete(value); setCode(''); }
+    catch (cause) { setError(stateForError(cause).message); }
+    finally { setSubmitting(false); }
+  };
   const statusCopy: Record<string, string> = {
     cancelled: 'Authorization cancelled — the account was not added.',
     denied: 'The provider denied this sign-in.',
@@ -372,11 +398,11 @@ function OAuthCard({ workflow, onCancel, onDismiss, onStartOver, navigate }: { w
     failed: 'The provider handoff failed.',
   };
   return (
-    <section className={`oauth-card ${active ? '' : 'failed'}`} data-surface="oauth-workflow" data-surface-state={active ? 'ready' : 'recovery'} data-oauth-workflow={workflow.workflowId} aria-label={`Authorization ${workflow.status}`}>
-      <span aria-hidden="true">{active ? '⏳' : '⛔'}</span>
+    <section className={`oauth-card ${active ? '' : succeeded ? 'done' : 'failed'}`} data-surface="oauth-workflow" data-surface-state={active || succeeded ? 'ready' : 'recovery'} data-oauth-workflow={workflow.workflowId} aria-label={`Authorization ${workflow.status}`}>
+      <span aria-hidden="true">{active ? '⏳' : succeeded ? '⚡' : '⛔'}</span>
       <div className="txt">
-        <strong>{active ? `Authorization in progress${countdown ? ` · expires in ${countdown}` : ''}` : `Authorization ${workflow.status}`}</strong>
-        <p>{active ? 'Finish sign-in in the provider tab. The account appears in the pool only after the provider confirms it.' : statusCopy[workflow.status] ?? 'This authorization is no longer active.'}</p>
+        <strong>{active ? `Authorization in progress${countdown ? ` · expires in ${countdown}` : ''}` : succeeded ? 'Authorization completed' : `Authorization ${workflow.status}`}</strong>
+        <p>{active ? 'Approve the sign-in in the provider tab. x.ai then shows a short code — paste it below to finish. The account joins the pool only after the code is verified.' : succeeded ? 'The account is signed in and joins the pool rotation.' : statusCopy[workflow.status] ?? 'This authorization is no longer active.'}</p>
         <p className="mono id">{workflow.workflowId}</p>
       </div>
       <div className="acts">
@@ -385,6 +411,8 @@ function OAuthCard({ workflow, onCancel, onDismiss, onStartOver, navigate }: { w
             <a className="btn btn-primary" href={launch} target="_blank" rel="noopener noreferrer" data-action="launchAuthorization">Continue sign-in</a>
             <button type="button" className="btn" data-action="cancelAuthorization" onClick={onCancel}>Cancel</button>
           </>
+        ) : succeeded ? (
+          <button type="button" className="btn btn-primary" onClick={onDismiss}>Dismiss</button>
         ) : (
           <>
             <button type="button" className="btn btn-primary" data-action="startAuthorization" onClick={onStartOver}>Start over</button>
@@ -392,6 +420,18 @@ function OAuthCard({ workflow, onCancel, onDismiss, onStartOver, navigate }: { w
           </>
         )}
       </div>
+      {active ? (
+        <form className="oauth-manual" onSubmit={submit} data-surface="oauth-manual-completion">
+          <label htmlFor="oauth-code">Paste the code shown by x.ai</label>
+          <div className="oauth-manual-row">
+            <input id="oauth-code" name="oauth-code" type="text" inputMode="text" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
+              placeholder="e.g. PyB_…" value={code} onChange={event => setCode(event.target.value)} disabled={submitting}
+              aria-describedby={error ? 'oauth-code-error' : undefined} />
+            <button type="submit" className="btn btn-primary" data-action="completeAuthorization" disabled={submitting || !code.trim()}>{submitting ? 'Verifying…' : 'Complete sign-in'}</button>
+          </div>
+          {error ? <p id="oauth-code-error" className="oauth-manual-error" role="alert">{error}</p> : null}
+        </form>
+      ) : null}
     </section>
   );
 }

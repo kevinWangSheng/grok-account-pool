@@ -53,6 +53,36 @@ test('callback rejects unknown replay expired redirect mismatch denial and missi
   assert.equal(fx.calls.exchange, 0); fx.vault.close(); await fx.store.close();
 });
 
+test('completeWithCode drives the manual copy-code path through the same validation as the redirect callback', async t => {
+  const fx = await fixture(t);
+  const pending = await fx.service.beginAuthorization();
+  // Raw state stays confidential even though it is now sealed in the envelope for recovery.
+  const bytes = await fs.readFile(path.join(fx.dataDir, 'phase2.sqlite'));
+  assert.equal(bytes.includes(Buffer.from(pending.state)), false);
+  const result = await fx.service.completeWithCode({ transactionId: pending.transactionId, code: 'pasted-code' });
+  assert.equal(result.account.authorization_state, 'authorized');
+  assert.equal(result.deduplicated, false);
+  assert.equal(fx.calls.exchange, 1);
+  assert.equal(fx.store.rawForVerification("SELECT status FROM oauth_transactions")[0].status, 'consumed');
+  // Single-use: the same transaction cannot be completed twice.
+  await assert.rejects(fx.service.completeWithCode({ transactionId: pending.transactionId, code: 'pasted-code' }), error => error.code === 'oauth-state-replayed');
+  // Unknown / malformed transaction ids are rejected before any exchange.
+  await assert.rejects(fx.service.completeWithCode({ transactionId: crypto.randomUUID(), code: 'x' }), error => error.code === 'oauth-transaction-not-found');
+  await assert.rejects(fx.service.completeWithCode({ transactionId: null, code: 'x' }), error => error.code === 'oauth-transaction-not-found');
+  assert.equal(fx.calls.exchange, 1);
+  fx.vault.close(); await fx.store.close();
+});
+
+test('completeWithCode enforces expiry and missing-code checks like the redirect path', async t => {
+  const fx = await fixture(t);
+  const missing = await fx.service.beginAuthorization();
+  await assert.rejects(fx.service.completeWithCode({ transactionId: missing.transactionId }), error => error.code === 'oauth-code-missing');
+  const expired = await fx.service.beginAuthorization(); fx.clock.value += 300001;
+  await assert.rejects(fx.service.completeWithCode({ transactionId: expired.transactionId, code: 'late' }), error => error.code === 'oauth-state-expired');
+  assert.equal(fx.calls.exchange, 0);
+  fx.vault.close(); await fx.store.close();
+});
+
 test('authorization verifies identity, deduplicates reauthorization, rotates credentials and records freshness', async t => {
   const fx = await fixture(t); const first = await callback(fx.service); const second = await callback(fx.service);
   assert.equal(first.account.id, second.account.id); assert.equal(first.deduplicated, false); assert.equal(second.deduplicated, true); assert.equal(fx.store.listAccounts().length, 1); assert.equal(fx.vault.metadata(first.account.id).generation, 2);

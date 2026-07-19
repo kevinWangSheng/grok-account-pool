@@ -162,8 +162,13 @@ export class AccountManagementService {
     return freeze({ workflowId, status, revision: transaction.version, createdAt: transaction.createdAt, expiresAt: transaction.expiresAt, completedAt: transaction.consumedAt });
   }
 
-  async callback({ state, code = null, error = null, actor = 'oauth-provider' } = {}) {
-    const result = await this.oauthService.handleCallback({ state, code, error }); const handle = this.accountHandle(result.account.id);
+  async callback({ state, code = null, error = null, workflowId = null, actor = 'oauth-provider' } = {}) {
+    // Two entry shapes: redirect callback carries the raw state; manual copy-code
+    // completion carries the workflow handle and reconstructs state server-side.
+    const result = workflowId
+      ? await this.oauthService.completeWithCode({ transactionId: this.#resolveWorkflow(workflowId).id, code, error })
+      : await this.oauthService.handleCallback({ state, code, error });
+    const handle = this.accountHandle(result.account.id);
     const auditId = this.#oauthAudit({ action: 'oauth.authorization-callback', target: handle, actor, payload: { resource: handle, lifecycleState: result.account.authorization_state, deduplicated: result.deduplicated } });
     return freeze({ account: this.get(handle), deduplicated: result.deduplicated, auditId });
   }

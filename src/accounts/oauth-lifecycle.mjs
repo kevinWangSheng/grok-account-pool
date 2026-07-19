@@ -58,7 +58,7 @@ export class OAuthLifecycleService {
     const id = crypto.randomUUID(); const keyVersion = activeKeyVersion(this.store); const key = await this.keyProvider.load(keyVersion);
     const createdAt = this.now(); const expiresAt = new Date(createdAt.getTime() + this.transactionTtlMs);
     try {
-      const envelope = sealOAuthTransaction({ verifier, oidcNonce }, { id, keyVersion, key, randomBytes: this.randomBytes });
+      const envelope = sealOAuthTransaction({ verifier, oidcNonce, state }, { id, keyVersion, key, randomBytes: this.randomBytes });
       this.store.createOAuthTransaction({ id, stateHash: hash(state), redirectUriHash: hash(this.redirectUri), keyVersion, ...envelope, createdAt: createdAt.toISOString(), expiresAt: expiresAt.toISOString() });
     } finally { key.fill(0); }
     const url = new URL(this.authorizationEndpoint); for (const [name, value] of Object.entries({ response_type: 'code', client_id: this.clientId, redirect_uri: this.redirectUri, scope: this.scopes.join(' '), state, nonce: oidcNonce, code_challenge: b64(crypto.createHash('sha256').update(verifier).digest()), code_challenge_method: 'S256' })) url.searchParams.set(name, value);
@@ -102,6 +102,23 @@ export class OAuthLifecycleService {
       if (error instanceof OAuthLifecycleError) throw error;
       throw new OAuthLifecycleError('oauth-authorization-commit-failed', 'OAuth authorization could not be committed');
     }
+  }
+
+  // Manual copy-code completion. The real x.ai flow for this client does not
+  // redirect to our loopback redirect_uri; instead it displays a code the operator
+  // pastes back. Only hash(state) is persisted, so we recover the raw state from the
+  // encrypted transaction envelope and drive the identical handleCallback validation
+  // path (single-use, expiry, PKCE exchange). No state/replay check is weakened.
+  async completeWithCode({ transactionId, code = null, error = null } = {}) {
+    if (typeof transactionId !== 'string' || !transactionId) throw new OAuthLifecycleError('oauth-transaction-not-found', 'OAuth authorization does not exist');
+    const row = this.store.getOAuthTransaction(transactionId);
+    if (!row) throw new OAuthLifecycleError('oauth-transaction-not-found', 'OAuth authorization does not exist');
+    const key = await this.keyProvider.load(row.key_version); let transaction;
+    try { transaction = openOAuthTransaction(row, key); }
+    catch { throw new OAuthLifecycleError('oauth-transaction-authentication-failed', 'OAuth transaction cannot be authenticated'); }
+    finally { key.fill(0); }
+    if (typeof transaction.state !== 'string' || transaction.state.length < 32) throw new OAuthLifecycleError('oauth-manual-completion-unavailable', 'this authorization cannot be completed with a pasted code');
+    return this.handleCallback({ state: transaction.state, code, error });
   }
 
   refresh(accountId) {

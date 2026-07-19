@@ -507,6 +507,11 @@ export class Phase2Store {
     return mapRow(this.#database.prepare('SELECT * FROM oauth_transactions WHERE state_hash=?').get(stateHash));
   }
 
+  getOAuthTransaction(id) {
+    uuid(id, 'oauthTransactionId');
+    return mapRow(this.#database.prepare('SELECT * FROM oauth_transactions WHERE id=?').get(id.toLowerCase()));
+  }
+
   listOAuthTransactions({ afterId = '', limit = 1000 } = {}) {
     boundedLimit(limit); if (typeof afterId !== 'string') throw new StorageError('invalid-cursor', 'OAuth transaction cursor is invalid');
     return Object.freeze(this.#database.prepare('SELECT * FROM oauth_transactions WHERE id>? ORDER BY id LIMIT ?').all(afterId.toLowerCase(), limit).map(mapRow));

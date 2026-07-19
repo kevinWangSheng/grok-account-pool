@@ -262,3 +262,26 @@ test('M11-V01 assembled cached navigation and initial live delivery remain insid
   expect(navigationP95Ms).toBeLessThanOrEqual(150);
   await testInfo.attach('phase3-thresholds.json', { body: JSON.stringify({ initialLiveMs, navigationP95Ms, samples, endToEndSamples, measurement: 'response body completion to committed route render; API dependency excluded' }, null, 2), contentType: 'application/json' });
 });
+
+test('M11-V01 completes authorization through the manual paste-code path', async ({ page }, testInfo) => {
+  await page.goto('/accounts');
+  await expect(page.locator('[data-surface="accounts"]')).toHaveAttribute('data-data-source', 'live');
+  const before = await page.evaluate(async () => ((await (await fetch('/api/management/v1/accounts?limit=50')).json()) as { total: number }).total);
+
+  await page.getByRole('button', { name: '+ Add account' }).click();
+  const card = page.locator('[data-oauth-workflow]');
+  await expect(card).toBeVisible();
+  await expect(card).toContainText('Authorization in progress');
+  const workflowId = await card.getAttribute('data-oauth-workflow');
+  expect(workflowId).toMatch(/^oauth-[0-9a-f]{24}$/);
+
+  // Manual copy-code completion: paste the code the provider displays (no redirect).
+  await card.getByLabel('Paste the code shown by x.ai').fill(`phase3-manual-code-${testInfo.project.name}`);
+  const complete = page.waitForResponse(response => response.url().endsWith('/oauth/callback') && response.request().method() === 'POST');
+  await card.getByRole('button', { name: 'Complete sign-in' }).click();
+  expect((await complete).status()).toBe(200);
+
+  await expect(card).toContainText('Authorization completed');
+  await expect(page.locator('[data-surface="accounts-list"] tbody tr')).toHaveCount(before + 1);
+  await card.getByRole('button', { name: 'Dismiss' }).click();
+});

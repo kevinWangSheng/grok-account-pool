@@ -15,12 +15,15 @@ export function openOAuthTransaction(row, key) {
   let plaintext;
   try {
     const decipher = crypto.createDecipheriv('aes-256-gcm', key, row.nonce); decipher.setAAD(aad(row.id, row.key_version)); decipher.setAuthTag(row.auth_tag); plaintext = Buffer.concat([decipher.update(row.ciphertext), decipher.final()]);
-    const value = JSON.parse(plaintext); if (value.contract !== oauthTransactionEnvelopeContractVersion || typeof value.verifier !== 'string' || typeof value.oidcNonce !== 'string') throw new Error(); return value;
+    // `state` is optional: envelopes sealed before manual-code completion existed
+    // carry only verifier/oidcNonce and remain valid.
+    const value = JSON.parse(plaintext); if (value.contract !== oauthTransactionEnvelopeContractVersion || typeof value.verifier !== 'string' || typeof value.oidcNonce !== 'string' || (value.state !== undefined && typeof value.state !== 'string')) throw new Error(); return value;
   } catch { throw new Error('oauth-envelope-authentication-failed'); }
   finally { plaintext?.fill(0); }
 }
 
 export function reencryptOAuthTransaction(row, { oldKey, newKey, newKeyVersion, randomBytes = crypto.randomBytes }) {
   const value = openOAuthTransaction(row, oldKey);
-  return { id: row.id, version: row.version, ...sealOAuthTransaction({ verifier: value.verifier, oidcNonce: value.oidcNonce }, { id: row.id, keyVersion: newKeyVersion, key: newKey, randomBytes }) };
+  const payload = { verifier: value.verifier, oidcNonce: value.oidcNonce, ...(value.state !== undefined ? { state: value.state } : {}) };
+  return { id: row.id, version: row.version, ...sealOAuthTransaction(payload, { id: row.id, keyVersion: newKeyVersion, key: newKey, randomBytes }) };
 }

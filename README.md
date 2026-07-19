@@ -31,7 +31,15 @@ npm start           # = node scripts/production-server.mjs
 启动后：
 
 - **管理 + 网页 UI**：`http://127.0.0.1:4790/`（同源、严格 CSP）。在页面里点添加账号 →
-  浏览器跳 `auth.x.ai` 真实 PKCE 授权 → 回调 `…/oauth/callback` 自动入池。
+  浏览器跳 `auth.x.ai` 真实 PKCE 授权。完成方式有两种，UI 都支持：
+  - **手动复制代码（当前实测的真实流程）**：批准后 `auth.x.ai` 不重定向，而是显示一段代码
+    （形如 `PyB_…`）并提示「复制到 Grok Build 完成登录」。把它粘进「进行中的授权」卡片里的
+    **Paste the code shown by x.ai** 输入框，点 **Complete sign-in** 即入池。代码只用于当次请求，
+    不落 UI 状态 / URL / 日志。
+  - **回调重定向（若某些流程确实重定向）**：回调落到 `…/oauth/callback`，SPA 自动完成入池。
+    生产入口默认在 `http://127.0.0.1:8788/callback` 起一个只做 302 转发的回环端点
+    （`GROK_POOL_OAUTH_REDIRECT_URI` 可改），转进 SPA 的回调路由。两条路径共用同一套
+    single-use / 过期 / PKCE 校验（手动路径从加密事务信封里恢复 `state`，不放宽任何校验）。
 - **让 Grok CLI 用这个池子**（模型代理网关，转发到真实 `cli-chat-proxy.grok.com`）：
   ```sh
   GROK_POOL_BASE_URL="http://127.0.0.1:4789/v1" node scripts/grok-pool-wrapper.mjs

@@ -74,7 +74,7 @@ export function createT02Handlers({ accountManagement, runtime = null, operation
       return { status: 303, body: null, headers: { location: result.location, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } };
     },
     completeAuthorization: async context => {
-      const result = await accountManagement.callback({ state: context.body?.state, code: context.body?.code ?? null, error: context.body?.error ?? null });
+      const result = await accountManagement.callback({ state: context.body?.state, workflowId: context.body?.workflowId ?? null, code: context.body?.code ?? null, error: context.body?.error ?? null });
       return { status: 200, body: operation('completeAuthorization', { ...result, account: accountBody(result.account) }) };
     },
     cancelAuthorization: async context => {
