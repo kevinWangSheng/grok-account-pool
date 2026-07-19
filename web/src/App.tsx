@@ -402,7 +402,7 @@ function OAuthCard({ workflow, onCancel, onDismiss, onStartOver, onComplete }: {
       <span aria-hidden="true">{active ? '⏳' : succeeded ? '⚡' : '⛔'}</span>
       <div className="txt">
         <strong>{active ? `Authorization in progress${countdown ? ` · expires in ${countdown}` : ''}` : succeeded ? 'Authorization completed' : `Authorization ${workflow.status}`}</strong>
-        <p>{active ? 'Approve the sign-in in the provider tab. x.ai then shows a short code — paste it below to finish. The account joins the pool only after the code is verified.' : succeeded ? 'The account is signed in and joins the pool rotation.' : statusCopy[workflow.status] ?? 'This authorization is no longer active.'}</p>
+        <p>{active ? 'Approve the sign-in in the provider tab. It normally completes automatically once you authorize. If x.ai shows a code instead, paste it below to finish — the account joins the pool only after sign-in is verified.' : succeeded ? 'The account is signed in and joins the pool rotation.' : statusCopy[workflow.status] ?? 'This authorization is no longer active.'}</p>
         <p className="mono id">{workflow.workflowId}</p>
       </div>
       <div className="acts">

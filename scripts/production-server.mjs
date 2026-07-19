@@ -51,6 +51,20 @@ const FALLBACK_ENDPOINTS = Object.freeze({
 function logInfo(message) { process.stdout.write(`[grok-pool] ${message}\n`); }
 function logWarn(message) { process.stderr.write(`[grok-pool] ${message}\n`); }
 
+// OAuth diagnostics: timestamped, structured, and value-free so a failed sign-in is
+// self-explanatory from the console. Only presence booleans, error codes, and a
+// short non-reversible pseudonym of the transaction id are ever logged — never a
+// code, state, token, or any credential material.
+function logOAuth(event, detail = '') { process.stdout.write(`[grok-pool] ${new Date().toISOString()} oauth.${event}${detail ? ` ${detail}` : ''}\n`); }
+function oauthPseudonym(value) { return value ? crypto.createHash('sha256').update(String(value)).digest('hex').slice(0, 12) : 'unknown'; }
+function classifyOAuthFailure(error) {
+  switch (error?.code) {
+    case 'oauth-state-expired': return 'expired';
+    case 'oauth-authorization-denied': return 'denied';
+    default: return 'failed';
+  }
+}
+
 function hostForUrl(host) { return host === '::1' ? '[::1]' : host; }
 
 async function discoverEndpoints() {
@@ -127,7 +141,25 @@ class GrokBuildOAuthLifecycleService extends OAuthLifecycleService {
     const begun = await super.beginAuthorization();
     const url = new URL(begun.authorizationUrl);
     url.searchParams.set('referrer', 'grok-build');
+    logOAuth('started', `workflow=${oauthPseudonym(begun.transactionId)}`);
     return Object.freeze({ ...begun, authorizationUrl: url.toString() });
+  }
+
+  // Resolve the transaction pseudonym from state without ever logging state itself;
+  // the stored lookup key is sha256(state), so a truncation of it is a safe handle.
+  #workflowFromState(state) {
+    try { return oauthPseudonym(this.store.getOAuthTransactionByStateHash(crypto.createHash('sha256').update(String(state)).digest('hex'))?.id); }
+    catch { return 'unknown'; }
+  }
+
+  // Both the redirect and manual paths converge on handleCallback (completeWithCode
+  // recovers state from the envelope and delegates here), so logging once here gives
+  // exactly one completed/failed/expired/denied event per attempt without duplication.
+  // Redirect attempts are additionally preceded by an `oauth.callback-forwarder` line.
+  async handleCallback(input = {}) {
+    const workflow = this.#workflowFromState(input.state);
+    try { const result = await super.handleCallback(input); logOAuth('completed', `workflow=${workflow}`); return result; }
+    catch (error) { logOAuth(classifyOAuthFailure(error), `workflow=${workflow} code=${error?.code ?? 'unknown'}`); throw error; }
   }
 }
 
@@ -136,13 +168,17 @@ function createRealOAuthServiceFactory({ endpoints, clientId, redirectUri, scope
     async exchangeCode({ code, codeVerifier, redirectUri: callbackUri, clientId: id }) {
       const form = new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: callbackUri, client_id: id, code_verifier: codeVerifier });
       const secret = readClientSecret(); if (secret) form.set('client_secret', secret);
-      const body = await readTokenResponse(await fetch(endpoints.token_endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: form }));
+      let body;
+      try { body = await readTokenResponse(await fetch(endpoints.token_endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: form })); }
+      catch (error) { logOAuth('token-exchange-failed', `op=exchange code=${error?.oauthError ?? error?.code ?? 'unknown'}`); throw error; }
       return { accessToken: body.access_token, refreshToken: body.refresh_token, expiresAt: expiryFrom(body.expires_in), tokenType: tokenTypeOf(body.token_type), idToken: body.id_token ?? null };
     },
     async refresh({ refreshToken, clientId: id }) {
       const form = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken, client_id: id });
       const secret = readClientSecret(); if (secret) form.set('client_secret', secret);
-      const body = await readTokenResponse(await fetch(endpoints.token_endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: form }));
+      let body;
+      try { body = await readTokenResponse(await fetch(endpoints.token_endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: form })); }
+      catch (error) { logOAuth('token-exchange-failed', `op=refresh code=${error?.oauthError ?? error?.code ?? 'unknown'}`); throw error; }
       // Rotation-safe: X.ai rotates refresh tokens, but if a response omits one we
       // carry the previous token forward so the account stays usable.
       return { accessToken: body.access_token, refreshToken: typeof body.refresh_token === 'string' ? body.refresh_token : refreshToken, expiresAt: expiryFrom(body.expires_in), tokenType: tokenTypeOf(body.token_type) };
@@ -191,13 +227,13 @@ async function startCallbackForwarder({ redirectUri, managementOrigin }) {
       },
       body: JSON.stringify({ state, code, error }),
     });
-    logInfo(`OAuth loopback completion ${response.ok ? 'succeeded' : `failed (${response.status})`}`);
+    logOAuth('loopback-completion', `ok=${response.ok} status=${response.status}`);
     return response.ok;
   };
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, `http://${target.host}`);
     if (request.method === 'GET' && url.pathname === target.pathname) {
-      logInfo(`OAuth loopback hit: params ${['code', 'state', 'error'].filter(k => url.searchParams.has(k)).join('+') || 'none'}`);
+      logOAuth('callback-forwarder', `path=${url.pathname} code=${url.searchParams.has('code')} state=${url.searchParams.has('state')} error=${url.searchParams.get('error') ?? 'none'}`);
       completeDirectly(url.search)
         .catch(error => { logWarn(`OAuth loopback completion error: ${error.message}`); return false; })
         .then(ok => {

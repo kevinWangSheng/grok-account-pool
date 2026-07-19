@@ -31,15 +31,18 @@ npm start           # = node scripts/production-server.mjs
 启动后：
 
 - **管理 + 网页 UI**：`http://127.0.0.1:4790/`（同源、严格 CSP）。在页面里点添加账号 →
-  浏览器跳 `auth.x.ai` 真实 PKCE 授权。完成方式有两种，UI 都支持：
-  - **手动复制代码（当前实测的真实流程）**：批准后 `auth.x.ai` 不重定向，而是显示一段代码
-    （形如 `PyB_…`）并提示「复制到 Grok Build 完成登录」。把它粘进「进行中的授权」卡片里的
+  浏览器跳 `auth.x.ai` 真实 PKCE 授权（授权 URL 带 `referrer=grok-build`，与真实 CLI 一致）。
+  两条完成通道镜像真实 CLI 的「loopback + stdin」双通道，UI 都支持：
+  - **自动回调（正常路径）**：批准后 `auth.x.ai` 重定向到回环 `…/callback`，生产入口默认在
+    `http://127.0.0.1:8788/callback`（`GROK_POOL_OAUTH_REDIRECT_URI` 可改）起一个回环端点，
+    直接在服务端消费 code 完成入池（等价于 CLI 的 loopback 监听），卡片随即变完成态。
+  - **手动复制代码（回退，等价于 CLI 的 stdin 通道）**：若 `auth.x.ai` 不重定向而是显示一段代码
+    （形如 `PyB_…`）并提示「复制到 Grok Build 完成登录」，把它粘进「进行中的授权」卡片里的
     **Paste the code shown by x.ai** 输入框，点 **Complete sign-in** 即入池。代码只用于当次请求，
     不落 UI 状态 / URL / 日志。
-  - **回调重定向（若某些流程确实重定向）**：回调落到 `…/oauth/callback`，SPA 自动完成入池。
-    生产入口默认在 `http://127.0.0.1:8788/callback` 起一个只做 302 转发的回环端点
-    （`GROK_POOL_OAUTH_REDIRECT_URI` 可改），转进 SPA 的回调路由。两条路径共用同一套
-    single-use / 过期 / PKCE 校验（手动路径从加密事务信封里恢复 `state`，不放宽任何校验）。
+  - 两条路径共用同一套 single-use / 过期 / PKCE 校验（手动路径从加密事务信封里恢复 `state`，不放宽任何校验）。
+  - OAuth 诊断日志打到控制台（带时间戳，只记结构不记值）：回环命中（路径 + code/state 是否存在，绝不记值）、
+    授权生命周期 `started/completed/failed/expired/denied`（workflowId 假名 + 错误码）、token 交换失败（仅 OAuth 错误码）。
 - **让 Grok CLI 用这个池子**（模型代理网关，转发到真实 `cli-chat-proxy.grok.com`）：
   ```sh
   GROK_POOL_BASE_URL="http://127.0.0.1:4789/v1" node scripts/grok-pool-wrapper.mjs
