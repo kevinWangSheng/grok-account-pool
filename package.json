@@ -33,6 +33,7 @@
     "web:product": "node scripts/phase3-product-server.mjs",
     "web:test": "playwright test",
     "web:test:product": "playwright test --config=playwright.product.config.ts",
+    "web:test:e2e": "playwright test --config=playwright.e2e.config.ts",
     "web:test:scale": "playwright test --config=playwright.scale.config.ts",
     "m02:e05:measure": "node scripts/m02-e05-measure.mjs",
     "m02:e04:smoke": "node scripts/m02-e04-grok-smoke.mjs",

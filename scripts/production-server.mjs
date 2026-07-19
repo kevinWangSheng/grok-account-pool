@@ -180,7 +180,7 @@ class GrokBuildOAuthLifecycleService extends OAuthLifecycleService {
   }
 }
 
-function createRealOAuthServiceFactory({ endpoints, clientId, redirectUri, scopes, readClientSecret, now }) {
+function createRealOAuthServiceFactory({ endpoints, clientId, redirectUri, scopes, readClientSecret, transactionTtlMs, now }) {
   const provider = {
     async exchangeCode({ code, codeVerifier, redirectUri: callbackUri, clientId: id }) {
       const form = new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: callbackUri, client_id: id, code_verifier: codeVerifier });
@@ -229,6 +229,9 @@ function createRealOAuthServiceFactory({ endpoints, clientId, redirectUri, scope
   return ({ store, vault, keyProvider }) => new GrokBuildOAuthLifecycleService({
     store, vault, keyProvider, now, provider, identityVerifier,
     clientId, authorizationEndpoint: endpoints.authorization_endpoint, redirectUri, scopes,
+    // Undefined keeps the lifecycle's default (300s). The lifecycle enforces the
+    // 60s–900s bounds, so an out-of-range env value fails fast at startup.
+    ...(transactionTtlMs !== undefined ? { transactionTtlMs } : {}),
   });
 }
 
@@ -340,7 +343,9 @@ export async function startProductionServer({ argv = process.argv.slice(2), env 
   }
   const realOAuthServiceFactory = createRealOAuthServiceFactory({
     endpoints, clientId: CLIENT_ID, redirectUri, scopes: OAUTH_SCOPES,
-    readClientSecret: () => secretStore.read(), now: () => new Date(),
+    readClientSecret: () => secretStore.read(),
+    transactionTtlMs: env.GROK_POOL_OAUTH_TRANSACTION_TTL_MS ? Number(env.GROK_POOL_OAUTH_TRANSACTION_TTL_MS) : undefined,
+    now: () => new Date(),
   });
   // Capture the store the supervisor hands to the factory so the expiry sweep
   // below can harden lapsed pending transactions without a second store handle.
@@ -370,12 +375,13 @@ export async function startProductionServer({ argv = process.argv.slice(2), env 
 
   // Status reads already derive "expired" lazily; this sweep persists the
   // transition so restarts and transaction listings agree with what pollers saw.
+  const sweepIntervalMs = env.GROK_POOL_OAUTH_EXPIRY_SWEEP_MS ? Number(env.GROK_POOL_OAUTH_EXPIRY_SWEEP_MS) : 60_000;
   const oauthExpiryTimer = setInterval(() => {
     try {
       const expired = oauthStoreRef.current?.expireOAuthTransactions() ?? 0;
       if (expired > 0) logOAuth('expired-sweep', `count=${expired}`);
     } catch { /* best-effort; next tick retries */ }
-  }, 60_000);
+  }, sweepIntervalMs);
   oauthExpiryTimer.unref?.();
 
   return Object.freeze({ supervisor, callbackForwarder, config: loaded, endpoints, managementOrigin: supervisor.application.managementOrigin() ?? managementOrigin, modelOrigin, stopOAuthExpirySweep: () => clearInterval(oauthExpiryTimer) });
