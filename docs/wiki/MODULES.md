@@ -21,7 +21,7 @@ planned task is not automatically ready or part of the currently executing phase
 | M08 | Request logs and observability | [PLAN](modules/M08-observability/PLAN.md) | T01/T02/V01 accepted; assembled M01/M02/M04/M05/M06/M07 producers linked |
 | M09 | Persistence and security | [PLAN](modules/M09-persistence-security/PLAN.md) | T01/T02/T03 executed; V01/V02 accepted |
 | M10 | Management API | [PLAN](modules/M10-management-api/PLAN.md) | Canonical 45-operation v1; T01–T04 executed; V01 accepted |
-| M11 | Web management UI | [PLAN](modules/M11-web-management-ui/PLAN.md) | E01/V02 accepted; T01–T04 executed; V01 automated pass with human visual/screen-reader gate pending |
+| M11 | Web management UI | [PLAN](modules/M11-web-management-ui/PLAN.md) | E01/V02 accepted; T01–T04 executed; 2026-07-18 redesign (Direction C) implemented with A–E automated pass; V01 human visual/screen-reader gate pending |
 | M12 | Local operations and maintenance | [PLAN](modules/M12-local-operations/PLAN.md) | Phase 4 R01–R16 and T01–T07/V01–V03 planned; T01 ready; no execution started |
 | M13 | Testing, compatibility, and release | [PLAN](modules/M13-testing-release/PLAN.md) | Phase 1/2 accepted; Phase 3 T04 executed and V05 automated pass/human-gated; Phase 4 T02/V03 planned |
 

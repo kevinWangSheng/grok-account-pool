@@ -1,0 +1,29 @@
+{
+  "measuredAt": "2026-07-18T17:19:50.741Z",
+  "initialLiveMs": 46,
+  "navigationP95Ms": 5.824165999999877,
+  "samples": [
+    5.824165999999877,
+    2.611708000000135,
+    2.5572500000000673,
+    1.5700419999998303,
+    1.7459999999998672,
+    0.9895420000002559,
+    0.9048339999999371,
+    1.1738749999999527,
+    1.212582999999995,
+    1.2145839999998316
+  ],
+  "thresholds": {
+    "initialLiveMs": 500,
+    "navigationP95Ms": 150,
+    "compressedAssetsBudget": "~65KB"
+  },
+  "assets": {
+    "index-BCvHtSoS.css": 4218,
+    "index-DXoytqCw.js": 33428,
+    "react-DieaS26h.js": 59002
+  },
+  "totalCompressedBytes": 96648,
+  "note": "initialLiveMs measured on warm server (assets cached); navigationP95Ms is response-complete → committed render, API time excluded."
+}

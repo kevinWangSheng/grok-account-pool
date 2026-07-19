@@ -1,7 +1,7 @@
 # M11 — Web management UI
 
-Status: M11-E01/V02 accepted; M11-T01–T04 executed; M11-V01 automated pass with human visual/screen-reader
-acceptance pending.
+Status: M11-E01/V02 accepted; M11-T01–T04 executed; 2026-07-18 Direction-C redesign implemented with A–E
+automated evidence (evidence/M11-REDESIGN); M11-V01 human visual/screen-reader acceptance pending.
 
 ## Goal
 

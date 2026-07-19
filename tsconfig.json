@@ -16,5 +16,5 @@
     "noEmit": true,
     "jsx": "react-jsx"
   },
-  "include": ["web/src", "vite.config.ts", "playwright.config.ts", "test/browser"]
+  "include": ["web/src", "vite.config.ts", "playwright.config.ts", "playwright.product.config.ts", "playwright.scale.config.ts", "test/browser", "test/product-browser", "test/scale-browser"]
 }

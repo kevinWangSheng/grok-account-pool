@@ -1,9 +1,11 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createManagementHandler } from '../src/management/transport.mjs';
+import { webContentSecurityPolicy } from '../src/management/web-assets.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const webRoot = path.join(root, 'dist', 'web');
@@ -20,14 +22,268 @@ const t01Handler = createManagementHandler({
 });
 const t01Paths = new Set(['/compatibility', '/protection', '/openapi.json', '/registry', '/transport/health']);
 
-const baseAccounts = [
-  { id: 'acct_northstar', label: 'Northstar', state: 'enabled', health: 'healthy', revision: 'rev-11', quota: { source: 'upstream', quality: 'authoritative', freshness: 'fresh', observedAt: '2026-07-17T12:55:00.000Z', value: 84 } },
-  { id: 'acct_lantern', label: 'Lantern', state: 'cooldown', health: 'degraded', revision: 'rev-04', quota: { source: 'derived-ledger', quality: 'derived', freshness: 'delayed', observedAt: '2026-07-17T12:48:00.000Z', value: 39 } },
-  { id: 'acct_waypoint', label: 'Waypoint', state: 'reauthorize', health: 'invalid', revision: 'rev-08', quota: { source: 'none', quality: 'unknown', freshness: 'missing', observedAt: null, value: null } },
-];
+/* ------------------------------------------------------------------ *
+ * Deterministic fixture pool (mirrors the approved visual baselines) *
+ * ------------------------------------------------------------------ */
 
-function json(response, status, body, contentType = 'application/json') {
-  response.writeHead(status, { 'content-type': `${contentType}; charset=utf-8`, 'cache-control': 'no-store', 'x-fixture-kind': 'simulated', 'x-content-type-options': 'nosniff' });
+const T0 = '2026-07-18T09:41:22.000Z';
+
+function baseAccounts() {
+  return [
+    {
+      id: 'acct-3f9a2c81d4e5b706', label: 'personal-main', state: 'enabled', authorization: 'authorized', health: 'healthy',
+      priority: 0, weight: 1.0, revision: 'revision-12', credentialPresent: true,
+      quota: { source: 'upstream', quality: 'authoritative', freshness: 'fresh', observedAt: T0 },
+      usage: { totals: { input: 986_000, output: 471_000, total: 1_457_000 }, observationCount: 1204, qualities: ['authoritative'], freshness: ['fresh'] },
+      capacity: { capacityClass: 'available', quality: 'authoritative', freshness: 'fresh', observedAt: T0, source: 'upstream' },
+      profile: { planClass: 'pro', profileSource: 'verified-id-token', planSource: 'provider', capabilities: ['chat', 'vision'], capabilitiesSource: 'provider', quality: 'authoritative', freshness: 'fresh', observedAt: T0, freshUntil: null, authorizedAt: '2026-07-02T14:20:00.000Z', refreshedAt: '2026-07-18T09:12:00.000Z', lastErrorClass: null },
+      scheduling: { eligible: true, reasons: ['eligible'], priority: 0, configuredWeight: 1.0, effectiveWeight: 1.0, capacityClass: 'available', capacityQuality: 'authoritative', capacityFreshness: 'fresh', capacityTreatment: 'available', active: 2, limit: 4, schedulerHealth: { state: 'healthy', cooldownUntil: null, probeInFlight: false } },
+      updatedAt: T0,
+    },
+    {
+      id: 'acct-8b16f0a9c2d3e415', label: 'backup-pro', state: 'enabled', authorization: 'authorized', health: 'healthy',
+      priority: 0, weight: 1.0, revision: 'revision-7', credentialPresent: true,
+      quota: { source: 'upstream', quality: 'authoritative', freshness: 'fresh', observedAt: T0 },
+      usage: { totals: { input: 238_000, output: 147_000, total: 385_000 }, observationCount: 2891, qualities: ['authoritative'], freshness: ['fresh'] },
+      capacity: { capacityClass: 'available', quality: 'authoritative', freshness: 'fresh', observedAt: T0, source: 'upstream' },
+      profile: { planClass: 'pro', profileSource: 'verified-id-token', planSource: 'provider', capabilities: ['chat'], capabilitiesSource: 'provider', quality: 'authoritative', freshness: 'fresh', observedAt: T0, freshUntil: null, authorizedAt: '2026-07-05T10:02:00.000Z', refreshedAt: '2026-07-18T08:31:00.000Z', lastErrorClass: null },
+      scheduling: { eligible: true, reasons: ['eligible'], priority: 0, configuredWeight: 1.0, effectiveWeight: 1.0, capacityClass: 'available', capacityQuality: 'authoritative', capacityFreshness: 'fresh', capacityTreatment: 'available', active: 1, limit: 4, schedulerHealth: { state: 'healthy', cooldownUntil: null, probeInFlight: false } },
+      updatedAt: T0,
+    },
+    {
+      id: 'acct-c47d19e6f8a2b530', label: 'work-alt', state: 'enabled', authorization: 'authorized', health: 'cooldown',
+      priority: 0, weight: 0.5, revision: 'revision-21', credentialPresent: true,
+      quota: { source: 'upstream', quality: 'authoritative', freshness: 'fresh', observedAt: T0 },
+      usage: { totals: { input: 96_000, output: 41_000, total: 137_000 }, observationCount: 640, qualities: ['authoritative'], freshness: ['fresh'] },
+      capacity: { capacityClass: 'quota-exhausted', quality: 'authoritative', freshness: 'fresh', observedAt: T0, source: 'upstream' },
+      profile: { planClass: 'free', profileSource: 'verified-id-token', planSource: 'provider', capabilities: ['chat'], capabilitiesSource: 'provider', quality: 'authoritative', freshness: 'fresh', observedAt: T0, freshUntil: null, authorizedAt: '2026-07-11T16:44:00.000Z', refreshedAt: '2026-07-18T09:02:00.000Z', lastErrorClass: null },
+      scheduling: { eligible: false, reasons: ['health-cooldown', 'capacity-quota-exhausted'], priority: 0, configuredWeight: 0.5, effectiveWeight: 0, capacityClass: 'quota-exhausted', capacityQuality: 'authoritative', capacityFreshness: 'fresh', capacityTreatment: 'quota-exhausted', active: 0, limit: 4, schedulerHealth: { state: 'cooldown', cooldownUntil: '2026-07-18T10:12:00.000Z', probeInFlight: false } },
+      updatedAt: T0,
+    },
+    {
+      id: 'acct-91e5d3b7a0c4f682', label: 'spare-01', state: 'enabled', authorization: 'reauthorization-required', health: 'unknown',
+      priority: 0, weight: 1.0, revision: 'revision-41', credentialPresent: true,
+      quota: { source: 'unobserved', quality: 'unknown', freshness: 'missing', observedAt: null },
+      usage: { totals: {}, observationCount: 0, qualities: ['unknown'], freshness: ['unknown'] },
+      capacity: { capacityClass: 'authorization-invalid', quality: 'unknown', freshness: 'missing', observedAt: null, source: 'unobserved' },
+      profile: { planClass: 'free', profileSource: 'derived', planSource: 'derived', capabilities: ['chat', 'vision'], capabilitiesSource: 'derived', quality: 'derived', freshness: 'stale', observedAt: '2026-07-12T08:00:00.000Z', freshUntil: null, authorizedAt: '2026-07-02T14:20:00.000Z', refreshedAt: '2026-07-17T22:04:00.000Z', lastErrorClass: 'refresh-rejected' },
+      scheduling: { eligible: false, reasons: ['authorization-reauthorization-required'], priority: 0, configuredWeight: 1.0, effectiveWeight: 0, capacityClass: 'authorization-invalid', capacityQuality: 'unknown', capacityFreshness: 'missing', capacityTreatment: 'unavailable', active: 0, limit: 4, schedulerHealth: null },
+      updatedAt: T0,
+    },
+    {
+      id: 'acct-6a0b8f24d9e1c753', label: 'spare-02', state: 'draining', authorization: 'authorized', health: 'healthy',
+      priority: 0, weight: 1.0, revision: 'revision-9', credentialPresent: true,
+      quota: { source: 'upstream', quality: 'authoritative', freshness: 'fresh', observedAt: T0 },
+      usage: { totals: { input: 12_000, output: 5_100, total: 17_100 }, observationCount: 88, qualities: ['authoritative'], freshness: ['fresh'] },
+      capacity: { capacityClass: 'available', quality: 'authoritative', freshness: 'fresh', observedAt: T0, source: 'upstream' },
+      profile: { planClass: 'pro', profileSource: 'verified-id-token', planSource: 'provider', capabilities: ['chat'], capabilitiesSource: 'provider', quality: 'authoritative', freshness: 'fresh', observedAt: T0, freshUntil: null, authorizedAt: '2026-07-06T11:11:00.000Z', refreshedAt: '2026-07-18T07:52:00.000Z', lastErrorClass: null },
+      scheduling: { eligible: false, reasons: ['administrative-draining'], priority: 0, configuredWeight: 1.0, effectiveWeight: 0, capacityClass: 'available', capacityQuality: 'authoritative', capacityFreshness: 'fresh', capacityTreatment: 'available', active: 1, limit: 4, schedulerHealth: { state: 'healthy', cooldownUntil: null, probeInFlight: false } },
+      updatedAt: T0,
+    },
+    {
+      id: 'acct-d2c7e491b5f0a368', label: 'retired-old', state: 'disabled', authorization: 'unknown', health: 'unknown',
+      priority: 0, weight: 1.0, revision: 'revision-3', credentialPresent: false,
+      quota: { source: 'unobserved', quality: 'unknown', freshness: 'missing', observedAt: null },
+      usage: { totals: {}, observationCount: 0, qualities: ['unknown'], freshness: ['unknown'] },
+      capacity: { capacityClass: 'unknown', quality: 'unknown', freshness: 'missing', observedAt: null, source: 'unobserved' },
+      profile: null,
+      scheduling: { eligible: false, reasons: ['administrative-disabled'], priority: 0, configuredWeight: 1.0, effectiveWeight: 0, capacityClass: 'unknown', capacityQuality: 'unknown', capacityFreshness: 'missing', capacityTreatment: 'unavailable', active: 0, limit: 4, schedulerHealth: null },
+      updatedAt: '2026-07-12T09:00:00.000Z',
+    },
+  ];
+}
+
+function baseRequests() {
+  return [
+    {
+      id: 'req-8f21c4a9b6e34d01', turnId: 'turn-01c4a9b6e34d0188', routeClass: 'model', state: 'completed', receivedAt: '2026-07-18T09:40:12.000Z',
+      attempts: [
+        { id: 'att-01', ordinal: 1, state: 'completed', account: 'acct-3f9a2c81d4e5b706', failureClass: null, outputBoundary: 'complete', sideEffectState: 'none', startedAt: '2026-07-18T09:40:12.000Z', completedAt: '2026-07-18T09:40:13.000Z' },
+      ],
+      timeline: [
+        { id: 'evt-0001', type: 'runtime.request.admitted', sequence: 1, occurredAt: '2026-07-18T09:40:12.000Z', causalEventId: null },
+        { id: 'evt-0002', type: 'scheduler.selection.made', sequence: 2, occurredAt: '2026-07-18T09:40:12.100Z', causalEventId: 'evt-0001' },
+        { id: 'evt-0003', type: 'runtime.request.completed', sequence: 3, occurredAt: '2026-07-18T09:40:13.000Z', causalEventId: 'evt-0002' },
+      ],
+      timelineCompleteness: 'complete',
+    },
+    {
+      id: 'req-3ac0d7b2e4f54821', turnId: 'turn-02d7b2e4f5482199', routeClass: 'model', state: 'failed', receivedAt: '2026-07-18T09:33:41.000Z',
+      attempts: [
+        { id: 'att-02', ordinal: 1, state: 'failed', account: 'acct-c47d19e6f8a2b530', failureClass: 'rate-limit', outputBoundary: 'no-output', sideEffectState: 'none', startedAt: '2026-07-18T09:33:41.000Z', completedAt: '2026-07-18T09:33:42.000Z' },
+        { id: 'att-03', ordinal: 2, state: 'failed', account: 'acct-91e5d3b7a0c4f682', failureClass: 'authorization', outputBoundary: 'partial-output', sideEffectState: 'possible', startedAt: '2026-07-18T09:33:43.000Z', completedAt: '2026-07-18T09:33:44.000Z' },
+      ],
+      timeline: [
+        { id: 'evt-0004', type: 'runtime.request.admitted', sequence: 1, occurredAt: '2026-07-18T09:33:41.000Z', causalEventId: null },
+        { id: 'evt-0005', type: 'scheduler.health.changed', sequence: 2, occurredAt: '2026-07-18T09:33:42.000Z', causalEventId: 'evt-0004' },
+        { id: 'evt-0006', type: 'recovery.decision.made', sequence: 3, occurredAt: '2026-07-18T09:33:44.500Z', causalEventId: 'evt-0005' },
+        { id: 'evt-0007', type: 'runtime.request.completed', sequence: 4, occurredAt: '2026-07-18T09:33:45.000Z', causalEventId: 'evt-0006' },
+      ],
+      timelineCompleteness: 'complete',
+    },
+    {
+      id: 'req-7d02e8c3f5a65932', turnId: 'turn-03e8c3f5a6593200', routeClass: 'model-auxiliary', state: 'running', receivedAt: '2026-07-18T09:41:02.000Z',
+      attempts: [
+        { id: 'att-04', ordinal: 1, state: 'running', account: 'acct-8b16f0a9c2d3e415', failureClass: null, outputBoundary: 'partial-output', sideEffectState: 'unknown', startedAt: '2026-07-18T09:41:02.000Z', completedAt: null },
+      ],
+      timeline: [
+        { id: 'evt-0008', type: 'runtime.request.admitted', sequence: 1, occurredAt: '2026-07-18T09:41:02.000Z', causalEventId: null },
+      ],
+      timelineCompleteness: 'retention-gap',
+    },
+    {
+      id: 'req-1be4f9d4a6b77043', turnId: 'turn-04f9d4a6b7704311', routeClass: 'management', state: 'cancelled', receivedAt: '2026-07-18T08:12:55.000Z',
+      attempts: [],
+      timeline: [
+        { id: 'evt-0009', type: 'runtime.request.admitted', sequence: 1, occurredAt: '2026-07-18T08:12:55.000Z', causalEventId: null },
+        { id: 'evt-0010', type: 'runtime.request.completed', sequence: 2, occurredAt: '2026-07-18T08:12:56.000Z', causalEventId: 'evt-0009' },
+      ],
+      timelineCompleteness: 'complete',
+    },
+  ];
+}
+
+function baseSessions() {
+  return [
+    { id: 'b2c4d6e8-1a2b-4c5d-8e9f-0a1b2c3d4e01', parentId: null, state: 'active', contextQuality: 'complete-cumulative-text-no-compaction', ownershipQuality: 'observed-account-bound', version: 14, updatedAt: '2026-07-18T09:40:12.000Z' },
+    { id: 'c3d5e7f9-2b3c-4d5e-9f0a-1b2c3d4e5f02', parentId: null, state: 'active', contextQuality: 'compacted', ownershipQuality: 'portable', version: 8, updatedAt: '2026-07-18T09:22:03.000Z' },
+    { id: 'd4e6f8a0-3c4d-4e5f-0a1b-2c3d4e5f6a03', parentId: 'b2c4d6e8-1a2b-4c5d-8e9f-0a1b2c3d4e01', state: 'completed', contextQuality: 'upstream-only', ownershipQuality: 'non-portable', version: 3, updatedAt: '2026-07-17T22:12:41.000Z' },
+  ];
+}
+
+function sessionDetail(id) {
+  const base = baseSessions().find(session => session.id === id);
+  if (!base) return null;
+  return {
+    ...base,
+    binding: base.state === 'active' ? { account: 'acct-3f9a2c81d4e5b706', state: 'active', version: 4 } : null,
+    turns: [
+      { id: 'turn-01c4a9b6e34d0188', operation: 'continue', state: 'completed', contextQuality: base.contextQuality, createdAt: '2026-07-18T09:39:00.000Z', updatedAt: '2026-07-18T09:40:13.000Z' },
+      { id: 'turn-00b3a8c5d24e0177', operation: base.parentId ? 'fork' : 'new', state: 'completed', contextQuality: base.contextQuality, createdAt: '2026-07-18T08:55:00.000Z', updatedAt: '2026-07-18T09:00:00.000Z' },
+    ],
+    recoveries: base.id.startsWith('c3d5') ? [{ turnId: 'turn-00b3a8c5d24e0177', previousState: 'interrupted', recoveredState: 'resumed', reason: 'process-restart', recoveredAt: '2026-07-18T09:05:00.000Z' }] : [],
+    usage: [{ observationId: 'use-0042', linkedAt: '2026-07-18T09:40:13.000Z' }],
+    migrations: base.id.startsWith('b2c4') ? [{ migrationId: 'mig-40ab12cd34ef5601', linkedAt: '2026-07-18T09:41:00.000Z' }] : [],
+  };
+}
+
+function baseMigrations() {
+  return [
+    {
+      id: 'mig-40ab12cd34ef5601', conversationId: 'b2c4d6e8-1a2b-4c5d-8e9f-0a1b2c3d4e01', turnId: 'turn-01c4a9b6e34d0188',
+      sourceAccount: 'acct-91e5d3b7a0c4f682', targetAccount: 'acct-3f9a2c81d4e5b706', state: 'committed', reason: 'authorization-invalid',
+      contextQuality: 'complete-cumulative-text-no-compaction', ownershipQuality: 'portable', attemptCount: 1, version: 6,
+      createdAt: '2026-07-18T09:36:00.000Z', updatedAt: '2026-07-18T09:41:00.000Z',
+      history: [
+        { from: '', to: 'proposed', reason: 'authorization-invalid', attemptCount: 0, sequence: 1, occurredAt: '2026-07-18T09:36:00.000Z' },
+        { from: 'proposed', to: 'eligible', reason: 'context-verified', attemptCount: 0, sequence: 2, occurredAt: '2026-07-18T09:36:30.000Z' },
+        { from: 'eligible', to: 'reconstructing', reason: 'replay-started', attemptCount: 1, sequence: 3, occurredAt: '2026-07-18T09:37:00.000Z' },
+        { from: 'reconstructing', to: 'ready', reason: 'replay-complete', attemptCount: 1, sequence: 4, occurredAt: '2026-07-18T09:39:00.000Z' },
+        { from: 'ready', to: 'committed', reason: 'binding-committed', attemptCount: 1, sequence: 5, occurredAt: '2026-07-18T09:41:00.000Z' },
+      ],
+    },
+    {
+      id: 'mig-12de34ab56cd7802', conversationId: 'c3d5e7f9-2b3c-4d5e-9f0a-1b2c3d4e5f02', turnId: 'turn-00b3a8c5d24e0177',
+      sourceAccount: 'acct-c47d19e6f8a2b530', targetAccount: null, state: 'manual-action', reason: 'partial-output-ambiguous',
+      contextQuality: 'compacted', ownershipQuality: 'portable', attemptCount: 2, version: 3,
+      createdAt: '2026-07-18T09:20:00.000Z', updatedAt: '2026-07-18T09:33:45.000Z',
+      history: [
+        { from: '', to: 'proposed', reason: 'quota-exhausted', attemptCount: 0, sequence: 1, occurredAt: '2026-07-18T09:20:00.000Z' },
+        { from: 'proposed', to: 'eligible', reason: 'context-verified', attemptCount: 0, sequence: 2, occurredAt: '2026-07-18T09:21:00.000Z' },
+        { from: 'eligible', to: 'reconstructing', reason: 'replay-started', attemptCount: 1, sequence: 3, occurredAt: '2026-07-18T09:22:00.000Z' },
+        { from: 'reconstructing', to: 'failed', reason: 'partial-output', attemptCount: 2, sequence: 4, occurredAt: '2026-07-18T09:33:44.000Z' },
+        { from: 'failed', to: 'manual-action', reason: 'side-effect-ambiguous', attemptCount: 2, sequence: 5, occurredAt: '2026-07-18T09:33:45.000Z' },
+      ],
+    },
+  ];
+}
+
+function analyticsFor(groupBy, unknown = false) {
+  const make = (dimensions, input, output, extra = {}) => ({
+    dimensions,
+    values: {
+      input: { value: unknown ? null : input, unit: 'tokens', knownCount: unknown ? 0 : 10, unknownCount: unknown ? 10 : 0, quality: unknown ? 'unknown' : 'authoritative', freshness: 'fresh' },
+      output: { value: unknown ? null : output, unit: 'tokens', knownCount: unknown ? 0 : 10, unknownCount: unknown ? 10 : 0, quality: unknown ? 'unknown' : 'authoritative', freshness: 'fresh' },
+      total: { value: unknown ? null : input + output, unit: 'tokens', knownCount: unknown ? 0 : 10, unknownCount: unknown ? 10 : 0, quality: unknown ? 'unknown' : 'authoritative', freshness: 'fresh' },
+      ...extra,
+    },
+  });
+  if (groupBy === 'account') {
+    return {
+      contractVersion: 'grok-pool-accounting-query/v1', groupBy: ['account'],
+      series: [
+        make({ account: 'acct-3f9a2c81d4e5b706' }, 986_000, 471_000),
+        make({ account: 'acct-8b16f0a9c2d3e415' }, 238_000, 147_000),
+        make({ account: 'acct-c47d19e6f8a2b530' }, 96_000, 41_000),
+      ],
+      observationCount: 4132, quality: unknown ? 'unknown' : 'authoritative', freshness: 'fresh',
+    };
+  }
+  if (groupBy === 'session') {
+    return {
+      contractVersion: 'grok-pool-accounting-query/v1', groupBy: ['session'],
+      series: [
+        make({ session: 'b2c4d6e8-1a2b-4c5d-8e9f-0a1b2c3d4e01' }, 640_000, 302_000),
+        make({ session: 'c3d5e7f9-2b3c-4d5e-9f0a-1b2c3d4e5f02' }, 581_000, 316_000),
+      ],
+      observationCount: 1839, quality: unknown ? 'unknown' : 'authoritative', freshness: 'fresh',
+    };
+  }
+  return {
+    contractVersion: 'grok-pool-accounting-query/v1', groupBy: ['model'],
+    series: [
+      { dimensions: { model: 'grok-4' }, values: { input: { value: 986_000, unit: 'tokens', knownCount: 1204, unknownCount: 0, quality: 'authoritative', freshness: 'fresh' }, output: { value: 471_000, unit: 'tokens', knownCount: 1204, unknownCount: 0, quality: 'authoritative', freshness: 'fresh' }, total: { value: 1_457_000, unit: 'tokens', knownCount: 1204, unknownCount: 0, quality: 'authoritative', freshness: 'fresh' } } },
+      { dimensions: { model: 'grok-4-mini' }, values: { input: { value: 238_000, unit: 'tokens', knownCount: 2891, unknownCount: 0, quality: 'authoritative', freshness: 'fresh' }, output: { value: 147_000, unit: 'tokens', knownCount: 2891, unknownCount: 0, quality: 'authoritative', freshness: 'fresh' }, total: { value: 385_000, unit: 'tokens', knownCount: 2891, unknownCount: 0, quality: 'authoritative', freshness: 'fresh' } } },
+      { dimensions: { model: null }, values: { input: { value: null, unit: 'tokens', knownCount: 0, unknownCount: 37, quality: 'unknown', freshness: 'fresh' }, output: { value: null, unit: 'tokens', knownCount: 0, unknownCount: 37, quality: 'unknown', freshness: 'fresh' }, total: { value: null, unit: 'tokens', knownCount: 0, unknownCount: 37, quality: 'unknown', freshness: 'fresh' } } },
+    ],
+    observationCount: 4132, quality: unknown ? 'unknown' : 'derived', freshness: 'fresh',
+  };
+}
+
+function quotaRows() {
+  return [
+    { id: 'quo-001', active: true, corrects: null, account: 'acct-3f9a2c81d4e5b706', sessionId: null, model: null, scope: 'account', metric: 'remaining-percent', value: 84, unit: 'percent', source: 'upstream', quality: 'authoritative', freshness: 'fresh', capacityClass: 'available', observedAt: T0, freshUntil: '2026-07-18T10:41:00.000Z', resetAt: null },
+    { id: 'quo-002', active: true, corrects: null, account: 'acct-c47d19e6f8a2b530', sessionId: null, model: null, scope: 'account', metric: 'remaining-percent', value: 0, unit: 'percent', source: 'upstream', quality: 'authoritative', freshness: 'fresh', capacityClass: 'quota-exhausted', observedAt: T0, freshUntil: '2026-07-18T10:41:00.000Z', resetAt: '2026-07-18T10:12:00.000Z' },
+    { id: 'quo-003', active: true, corrects: null, account: 'acct-8b16f0a9c2d3e415', sessionId: null, model: 'grok-4', scope: 'model', metric: 'rate-limit-remaining', value: 42, unit: 'requests', source: 'upstream', quality: 'derived', freshness: 'fresh', capacityClass: 'available', observedAt: T0, freshUntil: null, resetAt: null },
+  ];
+}
+
+function auditRows() {
+  return [
+    { auditId: 'aud-0001', actorType: 'operator', action: 'recovery.migration.changed', targetType: 'migration', targetPseudonym: 'mig-40ab12cd34ef5601', observedAt: '2026-07-18T09:41:00.000Z', detail: { newState: 'committed' } },
+    { auditId: 'aud-0002', actorType: 'operator', action: 'createBackup', targetType: 'maintenance', targetPseudonym: 'bak-20260718-0938', observedAt: '2026-07-18T09:38:00.000Z', detail: { status: 'succeeded', bytes: 2_200_000 } },
+    { auditId: 'aud-0003', actorType: 'operator', action: 'settings.update', targetType: 'settings', targetPseudonym: 'management-settings', observedAt: '2026-07-18T08:57:00.000Z', detail: { changedNames: ['management.rateLimit'], newRevision: 18 } },
+    { auditId: 'aud-0004', actorType: 'operator', action: 'account.authorization.changed', targetType: 'account', targetPseudonym: 'acct-8b16f0a9c2d3e415', observedAt: '2026-07-18T08:31:00.000Z', detail: { previousState: 'refreshing', newState: 'authorized' } },
+  ];
+}
+
+function backupsSeed() {
+  return [
+    { kind: 'backup', backupId: 'bak-20260718-0938', status: 'succeeded', createdAt: '2026-07-18T09:38:00.000Z', schemaVersion: '1.0.0', bytes: 2_200_000, protectedRecordCount: 6, download: { available: true, mediaType: 'application/x-directory', filename: 'grok-pool-backup-bak-20260718-0938.bundle' } },
+    { kind: 'backup', backupId: 'bak-20260717-2355', status: 'succeeded', createdAt: '2026-07-17T23:55:00.000Z', schemaVersion: '1.0.0', bytes: 2_100_000, protectedRecordCount: 6, download: { available: true, mediaType: 'application/x-directory', filename: 'grok-pool-backup-bak-20260717-2355.bundle' } },
+  ];
+}
+
+/* ---------------- mutable fixture state ---------------- */
+
+const fixtureState = {
+  accounts: baseAccounts(),
+  backups: backupsSeed(),
+  settings: {
+    revision: 18,
+    items: [
+      { name: 'management.pageSize', type: 'integer', source: 'default', restartRequired: false, writeOnly: false, value: 50 },
+      { name: 'management.rateLimit', type: 'integer', source: 'stored', restartRequired: false, writeOnly: false, value: 900 },
+      { name: 'runtime.requestTimeoutMs', type: 'integer', source: 'default', restartRequired: true, writeOnly: false, value: 120000 },
+      { name: 'oauth.clientSecret', type: 'string', source: 'default', restartRequired: true, writeOnly: true, configured: true },
+    ],
+  },
+  workflows: new Map(),
+  auditExtra: [],
+};
+
+function json(response, status, body, contentType = 'application/json', headers = {}) {
+  response.writeHead(status, { 'content-type': `${contentType}; charset=utf-8`, 'cache-control': 'no-store', 'x-fixture-kind': 'simulated', 'x-content-type-options': 'nosniff', ...headers });
   response.end(JSON.stringify(body));
 }
 
@@ -35,39 +291,340 @@ function problem(response, status, code, title, retryable = status >= 500) {
   json(response, status, { type: `https://grok-pool.local/problems/${code}`, title, status, code, correlationId: 'corr_simulated', retryable }, 'application/problem+json');
 }
 
-function fixtureState(request, url) { return request.headers['x-simulated-fixture'] ?? url.searchParams.get('fixture') ?? 'normal'; }
+function fixtureOf(request, url) { return request.headers['x-simulated-fixture'] ?? url.searchParams.get('fixture') ?? 'normal'; }
 
-function api(request, response, url) {
-  const state = fixtureState(request, url);
-  if (url.pathname.endsWith('/dashboard')) {
+function accountPage(url, state) {
+  const limit = Math.min(Number(url.searchParams.get('limit') ?? 100), 200);
+  const search = url.searchParams.get('search')?.toLowerCase() ?? '';
+  const stateFilter = url.searchParams.get('state');
+  const cursor = url.searchParams.get('cursor');
+  let items = state === 'empty' ? [] : fixtureState.accounts.slice();
+  if (search) items = items.filter(account => (account.label ?? '').toLowerCase().includes(search) || account.id.includes(search));
+  if (stateFilter) items = items.filter(account => account.state === stateFilter);
+  const total = items.length;
+  if (state === 'large') {
+    items = [];
+    for (let index = 0; index < 100; index += 1) {
+      const base = fixtureState.accounts[index % fixtureState.accounts.length];
+      items.push({ ...base, id: `acct-${String(index).padStart(16, '0')}`, label: `scale-${String(index).padStart(3, '0')}`, revision: 'revision-1' });
+    }
+  }
+  const start = cursor ? Number(cursor) : 0;
+  const slice = items.slice(start, start + limit);
+  const nextCursor = start + limit < items.length ? String(start + limit) : null;
+  return { contractVersion: 'fixture', items: slice, nextCursor, snapshotId: 'snap_fixture_0042', total: state === 'large' ? items.length : total, limit, sort: url.searchParams.get('sort') ?? 'label' };
+}
+
+function dashboardBody(state) {
+  const empty = state === 'empty';
+  const unknown = state === 'unknown';
+  const stale = state === 'stale';
+  const accounts = empty ? [] : fixtureState.accounts;
+  const states = {};
+  for (const account of accounts) states[account.state] = (states[account.state] ?? 0) + 1;
+  return {
+    contractVersion: 'fixture', snapshotId: 'snap_fixture_0042', observedAt: T0,
+    pool: { total: accounts.length, eligible: empty ? 0 : 2, excluded: empty ? 0 : 4, active: empty ? 0 : 4 },
+    accounts: { total: accounts.length, states, active: empty ? 0 : 1, attention: empty ? 0 : 5 },
+    usage: empty ? {} : { input: unknown ? null : 1_224_000, output: unknown ? null : 659_000, total: unknown ? null : 1_883_000 },
+    requests: { lastHour: empty || unknown ? null : 412, errorRate: empty || unknown ? null : 1.2, quality: unknown ? 'unknown' : 'authoritative' },
+    sessions: { active: empty || unknown ? null : 3, quality: unknown ? 'unknown' : 'authoritative' },
+    capacity: { source: stale ? 'derived-ledger' : unknown ? 'unobserved' : 'M04/M07', quality: stale ? 'estimated' : unknown ? 'unknown' : 'derived', freshness: stale ? 'stale' : unknown ? 'missing' : 'fresh', observedAt: unknown ? null : T0 },
+    runtime: null, operational: null,
+  };
+}
+
+function diagnosticsBody(state) {
+  const dependency = state === 'dependency';
+  return {
+    contractVersion: 'grok-pool-m10-t04-domain/v1', generatedAt: T0,
+    compatibility: { apiVersion: 'v1', schemaVersion: '1.0.0', productVersion: '0.1.0-fixture', protocolVersion: '2026-07-01', status: dependency ? 'conditional' : 'supported', conditional: [] },
+    health: { status: dependency ? 'blocked' : 'healthy', live: true, ready: !dependency, degraded: false, activeRequests: 2, dependencies: dependency ? [{ code: 'durable-store', status: 'degraded' }] : [] },
+    readiness: { ready: !dependency, status: dependency ? 'blocked' : 'ready', blockers: dependency ? [{ code: 'durable-store', status: 'degraded' }] : [] },
+    observability: { eventCount: 4182, earliestCursor: 1, latestCursor: 4182, retentionDeleted: 0, subscribers: 1, gaps: 0, live: { backlogSize: 0, subscribers: 1 } },
+    settingsRevision: fixtureState.settings.revision,
+  };
+}
+
+function newWorkflow(accountId = null) {
+  const workflowId = `oauth-${crypto.randomBytes(12).toString('hex')}`;
+  const workflow = { workflowId, status: 'pending', revision: 'revision-1', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 600_000).toISOString(), completedAt: null, launchUrl: `${origin}/api/management/v1/oauth/authorizations/${workflowId}/launch`, accountId };
+  fixtureState.workflows.set(workflowId, workflow);
+  return workflow;
+}
+
+async function readBody(request) {
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  if (!chunks.length) return {};
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return {}; }
+}
+
+/* ---------------- API router ---------------- */
+
+async function api(request, response, url) {
+  const state = fixtureOf(request, url);
+  const method = request.method;
+  const path = url.pathname;
+  const body = await readBody(request);
+
+  // dashboard-level failure fixtures (shared state matrix)
+  if (path.endsWith('/dashboard')) {
     if (state === 'error') return problem(response, 500, 'snapshot-failed', 'Dashboard snapshot failed', false);
-    if (state === 'conflict') return problem(response, 409, 'snapshot-conflict', 'Dashboard snapshot changed concurrently');
-    if (state === 'forbidden') return problem(response, 403, 'request-protection-rejected', 'Management request protection rejected access');
-    if (state === 'terminal') return problem(response, 410, 'terminal', 'Dashboard snapshot is no longer available');
+    if (state === 'conflict') return problem(response, 409, 'snapshot-conflict', 'Dashboard snapshot changed concurrently', false);
+    if (state === 'forbidden') return problem(response, 403, 'request-protection-rejected', 'Management request protection rejected access', false);
+    if (state === 'terminal') return problem(response, 410, 'terminal', 'Dashboard snapshot is no longer available', false);
     if (state === 'disconnected') return problem(response, 503, 'network-disconnected', 'Management transport disconnected');
     if (state === 'retrying') return problem(response, 503, 'dependency-unavailable', 'Dashboard dependency is retryable');
+    return json(response, 200, dashboardBody(state));
   }
-  if (url.pathname.endsWith('/compatibility')) return json(response, 200, { apiVersion: state === 'incompatible' ? 'v2' : 'v1', productVersion: '0.1.0-fixture', status: state === 'incompatible' ? 'incompatible' : 'supported' });
-  if (url.pathname.endsWith('/health')) return json(response, 200, { status: state === 'stale' ? 'degraded' : 'healthy', ready: state !== 'stale', dependencies: [{ name: 'fixture-store', status: state === 'stale' ? 'delayed' : 'healthy' }] });
-  if (url.pathname.endsWith('/dashboard')) return json(response, 200, { snapshotId: 'snap_fixture_0042', accounts: { total: state === 'empty' ? 0 : 3, active: state === 'empty' ? 0 : 1, attention: state === 'empty' ? 0 : 2 }, requests: { lastHour: state === 'empty' ? 0 : 286, errorRate: state === 'empty' ? 0 : 2.4 }, sessions: { active: state === 'empty' ? 0 : 17 }, capacity: { source: state === 'stale' ? 'derived-ledger' : state === 'unknown' ? 'none' : 'upstream', quality: state === 'stale' ? 'estimated' : state === 'unknown' ? 'unknown' : 'authoritative', freshness: state === 'stale' ? 'stale' : state === 'unknown' ? 'missing' : 'fresh', observedAt: state === 'unknown' ? null : '2026-07-17T12:55:00.000Z', value: state === 'empty' ? 0 : state === 'unknown' ? null : 68 } });
-  if (url.pathname.endsWith('/accounts')) {
-    if (state === 'partial') return problem(response, 503, 'partial-unavailable', 'Account collection is temporarily unavailable');
-    return json(response, 200, { items: state === 'empty' ? [] : baseAccounts, nextCursor: null, snapshotId: 'snap_fixture_0042' });
-  }
-  if (url.pathname.endsWith('/events')) {
+  if (path.endsWith('/compatibility')) return json(response, 200, { apiVersion: state === 'incompatible' ? 'v2' : 'v1', productVersion: '0.1.0-fixture', status: state === 'incompatible' ? 'incompatible' : 'supported' });
+  if (path.endsWith('/health')) return json(response, 200, { status: state === 'stale' ? 'degraded' : state === 'dependency' ? 'blocked' : 'healthy', live: true, ready: state !== 'stale' && state !== 'dependency', degraded: state === 'stale', activeRequests: 2, dependencies: state === 'dependency' ? [{ code: 'durable-store', status: 'degraded' }] : [] });
+  if (path.endsWith('/readiness')) return json(response, 200, { ready: state !== 'dependency', status: state === 'dependency' ? 'blocked' : 'ready', blockers: state === 'dependency' ? [{ code: 'durable-store', status: 'degraded' }] : [] });
+  if (path.endsWith('/pool')) return json(response, 200, { contractVersion: 'fixture', total: fixtureState.accounts.length, eligible: 2, excluded: 4, active: 4 });
+
+  if (path.endsWith('/events')) {
     response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-fixture-kind': 'simulated' });
     const cursor = url.searchParams.get('cursor');
-    const event = (sequence, type = 'snapshot.ready') => `data: {"version":"v1","cursor":"fixture-${sequence}","sequence":${sequence},"type":"${type}","occurredAt":"2026-07-17T12:55:00.000Z","resource":{"kind":"synthetic"}}\n\n`;
-    if (state === 'live-gap') { response.write(event(0)); response.write(event(2, 'stream.gap')); }
-    else if (state === 'live-duplicate') { response.write(event(0)); response.write(event(0)); response.write(event(1)); }
-    else if (state === 'live-overflow') { response.write(event(0)); response.write(event(1, 'stream.overflow')); }
-    else response.write(event(cursor ? Number(cursor.split('-').at(-1) ?? 0) + 1 : 0));
-    // Keep the normal subscription open like production. Repeatedly closing it makes
-    // EventSource reconnect in a tight loop and can starve unrelated WebKit actions.
+    const frame = (sequence, type, payload = {}) => `data: ${JSON.stringify({ version: 'v1', cursor: `fixture-${sequence}`, sequence, type, occurredAt: T0, resource: { kind: 'event', eventId: `evt-${String(sequence).padStart(4, '0')}`, correlation: payload.correlation ?? null, accountPseudonym: payload.accountPseudonym ?? null, data: payload.data ?? {} } })}\n\n`;
+    if (state === 'live-gap') { response.write(frame(0, 'runtime.request.completed')); response.write(frame(2, 'stream.gap')); }
+    else if (state === 'live-duplicate') { response.write(frame(0, 'runtime.request.completed')); response.write(frame(0, 'runtime.request.completed')); response.write(frame(1, 'account.authorization.changed', { accountPseudonym: 'acct-8b16f0a9c2d3e415', data: { previousState: 'refreshing', newState: 'authorized' } })); }
+    else if (state === 'live-overflow') { response.write(frame(0, 'runtime.request.completed')); response.write(frame(1, 'stream.overflow')); }
+    else {
+      const base = cursor ? Number(cursor.split('-').at(-1) ?? 0) + 1 : 0;
+      const events = [
+        ['recovery.migration.changed', { correlation: { conversationId: 'b2c4d6e8-1a2b-4c5d-8e9f-0a1b2c3d4e01' }, data: { previousState: 'ready', newState: 'committed' } }],
+        ['accounting.quota.observed', { accountPseudonym: 'acct-c47d19e6f8a2b530', data: { metric: 'remaining-percent', capacityClass: 'quota-exhausted' } }],
+        ['audit.mutation', { data: { action: 'createBackup', actorType: 'operator' } }],
+        ['audit.mutation', { data: { action: 'settings.update', actorType: 'operator' } }],
+        ['account.authorization.changed', { accountPseudonym: 'acct-8b16f0a9c2d3e415', data: { previousState: 'refreshing', newState: 'authorized' } }],
+      ];
+      events.forEach(([type, payload], index) => response.write(frame(base + index, type, payload)));
+      // Keep the stream live: a steady audit tick lets the audit page's
+      // "N new events" snapshot banner be exercised deterministically.
+      let sequence = base + events.length - 1;
+      const interval = setInterval(() => {
+        sequence += 1;
+        response.write(frame(sequence, 'audit.mutation', { data: { action: 'settings.update', actorType: 'operator' } }));
+      }, 2_000);
+      response.on('close', () => clearInterval(interval));
+    }
     if (state.startsWith('live-')) setTimeout(() => response.end(), 100);
     return;
   }
-  return problem(response, 404, 'route-not-found', 'Fixture route not found');
+
+  // accounts collection
+  if (path.endsWith('/accounts') && method === 'GET') {
+    if (state === 'partial') return problem(response, 503, 'partial-unavailable', 'Account collection is temporarily unavailable');
+    return json(response, 200, accountPage(url, state));
+  }
+  const accountMatch = /\/accounts\/(acct-[^/]+)(\/reauthorize|\/refresh)?$/.exec(path);
+  if (accountMatch) {
+    const account = fixtureState.accounts.find(candidate => candidate.id === accountMatch[1]);
+    if (!account) return problem(response, 404, 'account-not-found', 'account does not exist', false);
+    if (method === 'GET') return json(response, 200, account);
+    if (method === 'PATCH') {
+      const operation = body.operation ?? (body.label !== undefined ? 'set-label' : body.weight !== undefined ? 'set-weight' : body.priority !== undefined ? 'set-priority' : null);
+      if (operation === 'disable') account.state = 'disabled';
+      else if (operation === 'enable') account.state = 'enabled';
+      else if (operation === 'drain') account.state = 'draining';
+      else if (operation === 'set-label') account.label = body.label ?? null;
+      else if (operation === 'set-weight') account.weight = Number(body.weight);
+      else if (operation === 'set-priority') account.priority = Number(body.priority);
+      account.revision = `revision-${Number(account.revision.replace('revision-', '')) + 1}`;
+      account.updatedAt = new Date().toISOString();
+      return json(response, 200, account);
+    }
+    if (method === 'DELETE') {
+      fixtureState.accounts = fixtureState.accounts.filter(candidate => candidate.id !== account.id);
+      return json(response, 202, {
+        operation: 'remove', reasonCode: 'operator-remove', previousAdministrativeState: account.state, newAdministrativeState: 'removed',
+        schedulerAdmission: 'withdrawn', bindingEffect: 'none', vaultCleanupEffect: 'deleted', metadataChanged: true,
+        previousVersion: 1, newVersion: 2, operationId: 'removeAccount', status: 'succeeded', auditId: 'aud-simulated-remove',
+      });
+    }
+    if (accountMatch[2] === '/reauthorize') {
+      const workflow = newWorkflow(account.id);
+      return json(response, 201, { ...workflow, operationId: 'reauthorizeAccount', auditId: 'aud-simulated-reauthorize', replayed: false });
+    }
+    if (accountMatch[2] === '/refresh') {
+      account.authorization = 'authorized';
+      return json(response, 200, { account, operationId: 'refreshAccountAuthorization', status: 'succeeded', auditId: 'aud-simulated-refresh' });
+    }
+  }
+
+  // oauth
+  if (path.endsWith('/oauth/authorizations') && method === 'POST') {
+    const workflow = newWorkflow();
+    return json(response, 201, { ...workflow, operationId: 'startAuthorization', auditId: 'aud-simulated-oauth', replayed: false });
+  }
+  const authMatch = /\/oauth\/authorizations\/(oauth-[0-9a-f]{24})(\/launch)?$/.exec(path);
+  if (authMatch) {
+    const workflow = fixtureState.workflows.get(authMatch[1]) ?? { workflowId: authMatch[1], status: 'pending', revision: 'revision-1', createdAt: T0, expiresAt: new Date(Date.now() + 600_000).toISOString(), completedAt: null, launchUrl: `${origin}/api/management/v1/oauth/authorizations/${authMatch[1]}/launch` };
+    if (method === 'GET') return json(response, 200, workflow);
+    if (method === 'DELETE') { workflow.status = 'cancelled'; return json(response, 200, { workflowId: workflow.workflowId, status: 'cancelled', revision: 'revision-2', auditId: 'aud-simulated-cancel', domainStatus: 'cancelled' }); }
+    if (authMatch[2] === '/launch') {
+      response.writeHead(303, { location: `https://identity.invalid/authorize?state=${crypto.randomUUID()}`, 'cache-control': 'no-store' });
+      return response.end();
+    }
+  }
+  if (path.endsWith('/oauth/callback') && method === 'POST') {
+    const account = { ...baseAccounts()[0], id: `acct-${crypto.randomBytes(8).toString('hex')}`, label: 'New account' };
+    fixtureState.accounts.push(account);
+    return json(response, 200, { account, deduplicated: false, operationId: 'completeAuthorization', status: 'succeeded', auditId: 'aud-simulated-complete' });
+  }
+
+  // requests
+  if (path.endsWith('/requests/export')) {
+    const lines = baseRequests().map(request => JSON.stringify(request)).join('\n') + '\n';
+    response.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'content-disposition': 'attachment; filename="grok-pool-requests.jsonl"', 'x-fixture-kind': 'simulated', 'cache-control': 'no-store' });
+    return response.end(lines);
+  }
+  if (path.endsWith('/requests') && method === 'GET') {
+    if (state === 'empty') return json(response, 200, { contractVersion: 'fixture', items: [], nextCursor: null, snapshotId: 'snap_fixture_0042', total: 0, limit: 50, sort: '-receivedAt,id' });
+    const limit = Math.min(Number(url.searchParams.get('limit') ?? 50), 200);
+    let items = baseRequests();
+    const stateFilter = url.searchParams.get('state');
+    const routeFilter = url.searchParams.get('routeClass');
+    const search = url.searchParams.get('search')?.toLowerCase();
+    if (stateFilter) items = items.filter(item => item.state === stateFilter);
+    if (routeFilter) items = items.filter(item => item.routeClass === routeFilter);
+    if (search) items = items.filter(item => item.id.toLowerCase().includes(search));
+    if (state === 'large') {
+      items = [];
+      for (let index = 0; index < 120; index += 1) items.push({ id: `req-${String(index).padStart(12, '0')}`, turnId: `turn-${String(index).padStart(12, '0')}`, routeClass: index % 3 === 0 ? 'model' : 'model-auxiliary', state: index % 7 === 0 ? 'failed' : 'completed', receivedAt: T0 });
+    }
+    const start = url.searchParams.get('cursor') ? Number(url.searchParams.get('cursor')) : 0;
+    const slice = items.slice(start, start + limit).map(({ attempts, timeline, timelineCompleteness, ...item }) => item);
+    return json(response, 200, { contractVersion: 'fixture', items: slice, nextCursor: start + limit < items.length ? String(start + limit) : null, snapshotId: 'snap_fixture_0042', total: items.length, limit, sort: '-receivedAt,id' });
+  }
+  const requestMatch = /\/requests\/(req-[^/]+)(\/timeline)?$/.exec(path);
+  if (requestMatch) {
+    const request = baseRequests().find(candidate => candidate.id === requestMatch[1]) ?? (state === 'large' ? { id: requestMatch[1], turnId: 'turn-fixture', routeClass: 'model', state: 'completed', receivedAt: T0, attempts: [], timeline: [], timelineCompleteness: 'complete' } : null);
+    if (!request) return problem(response, 404, 'not-found', 'request does not exist', false);
+    if (requestMatch[2] === '/timeline') return json(response, 200, { requestId: request.id, items: request.timeline });
+    return json(response, 200, request);
+  }
+
+  // sessions
+  if (path.endsWith('/sessions') && method === 'GET') {
+    const items = state === 'empty' ? [] : baseSessions();
+    return json(response, 200, { contractVersion: 'fixture', items, nextCursor: null, snapshotId: 'snap_fixture_0042', total: items.length, limit: 50, sort: 'updatedAt,id' });
+  }
+  const sessionMatch = /\/sessions\/([^/]+)$/.exec(path);
+  if (sessionMatch && !path.endsWith('/sessions')) {
+    const detail = sessionDetail(decodeURIComponent(sessionMatch[1]));
+    if (!detail) return problem(response, 404, 'not-found', 'session does not exist', false);
+    return json(response, 200, detail);
+  }
+
+  // migrations
+  if (path.endsWith('/migrations') && method === 'GET') {
+    const items = state === 'empty' ? [] : baseMigrations().map(({ history, ...item }) => item);
+    return json(response, 200, { contractVersion: 'fixture', items, nextCursor: null, snapshotId: 'snap_fixture_0042', total: items.length, limit: 50, sort: 'updatedAt,id' });
+  }
+  const migrationMatch = /\/migrations\/(mig-[^/]+)(\/recover)?$/.exec(path);
+  if (migrationMatch) {
+    const migration = baseMigrations().find(candidate => candidate.id === migrationMatch[1]);
+    if (!migration) return problem(response, 404, 'not-found', 'migration does not exist', false);
+    if (migrationMatch[2] === '/recover') return json(response, 202, { replayed: false, operationId: 'recoverMigration', status: migration.state === 'manual-action' ? 'recoverable' : 'succeeded', auditId: 'aud-simulated-recover', migration });
+    return json(response, 200, migration);
+  }
+
+  // usage / quota
+  if (path.endsWith('/usage/analytics')) return json(response, 200, state === 'empty' ? { contractVersion: 'fixture', groupBy: ['model'], series: [], observationCount: 0, quality: 'unknown', freshness: 'fresh' } : analyticsFor(url.searchParams.get('groupBy') ?? 'model', state === 'unknown'));
+  if (path.endsWith('/quota/history')) {
+    const items = state === 'empty' ? [] : quotaRows();
+    return json(response, 200, { contractVersion: 'fixture', snapshotId: 'quota:fixture', items, limit: 50, nextCursor: null, quality: state === 'unknown' ? 'unknown' : 'authoritative', freshness: state === 'stale' ? 'stale' : 'fresh' });
+  }
+  if (path.endsWith('/usage')) {
+    const rows = state === 'empty' ? [] : [
+      { id: 'use-0042', active: true, corrects: null, account: 'acct-3f9a2c81d4e5b706', sessionId: 'b2c4d6e8-1a2b-4c5d-8e9f-0a1b2c3d4e01', requestId: 'req-8f21c4a9b6e34d01', attemptId: 'att-01', model: 'grok-4', category: 'total', value: 1842, unit: 'tokens', source: 'upstream', quality: 'authoritative', freshness: 'fresh', observedAt: T0 },
+      { id: 'use-0043', active: true, corrects: null, account: 'acct-8b16f0a9c2d3e415', sessionId: null, requestId: null, attemptId: null, model: 'grok-4-mini', category: 'total', value: 96, unit: 'tokens', source: 'upstream', quality: 'authoritative', freshness: 'fresh', observedAt: T0 },
+    ];
+    return json(response, 200, { contractVersion: 'fixture', snapshotId: 'usage:fixture', items: rows, limit: 50, nextCursor: null });
+  }
+
+  // audit
+  if (path.endsWith('/audit/export')) {
+    const lines = [...auditRows(), ...fixtureState.auditExtra].map(row => JSON.stringify(row)).join('\n') + '\n';
+    response.writeHead(200, { 'content-type': 'application/jsonl; charset=utf-8', 'content-disposition': 'attachment; filename="grok-pool-audit.jsonl"', 'x-fixture-kind': 'simulated', 'cache-control': 'no-store' });
+    return response.end(lines);
+  }
+  if (path.endsWith('/audit') && method === 'GET') {
+    let items = [...auditRows(), ...fixtureState.auditExtra];
+    const action = url.searchParams.get('action');
+    const targetType = url.searchParams.get('targetType');
+    if (action) items = items.filter(item => item.action.includes(action));
+    if (targetType) items = items.filter(item => item.targetType === targetType);
+    if (state === 'empty') items = [];
+    return json(response, 200, { contractVersion: 'fixture', items, nextCursor: null, snapshotId: 'audit:fixture' });
+  }
+
+  // settings
+  if (path.endsWith('/settings')) {
+    if (method === 'GET') return json(response, 200, { contractVersion: 'fixture', revision: fixtureState.settings.revision, items: fixtureState.settings.items });
+    if (method === 'PATCH') {
+      const restartRequired = [];
+      for (const [name, value] of Object.entries(body.changes ?? {})) {
+        const item = fixtureState.settings.items.find(candidate => candidate.name === name);
+        if (!item) return problem(response, 400, 'setting-unknown', 'setting is not supported', false);
+        if (item.writeOnly) { item.configured = true; item.source = 'stored'; }
+        else {
+          const rule = { 'management.pageSize': [1, 200], 'management.rateLimit': [1, 10000], 'runtime.requestTimeoutMs': [1000, 600000] }[name];
+          if (rule && (!Number.isSafeInteger(Number(value)) || Number(value) < rule[0] || Number(value) > rule[1])) return problem(response, 400, 'setting-invalid', 'setting value is invalid', false);
+          item.value = Number(value); item.source = 'stored';
+        }
+        if (item.restartRequired) restartRequired.push(name);
+      }
+      fixtureState.settings.revision += 1;
+      return json(response, 200, { replayed: false, auditId: 'aud-simulated-settings', restartRequired, revision: fixtureState.settings.revision, items: fixtureState.settings.items });
+    }
+  }
+
+  // backups / restores
+  if (path.endsWith('/backups') && method === 'GET') return json(response, 200, { items: state === 'empty' ? [] : fixtureState.backups });
+  if (path.endsWith('/backups') && method === 'POST') {
+    const backup = { kind: 'backup', backupId: `bak-${Date.now()}`, status: 'succeeded', createdAt: new Date().toISOString(), schemaVersion: '1.0.0', bytes: 2_240_000, protectedRecordCount: fixtureState.accounts.length, download: { available: true, mediaType: 'application/x-directory', filename: 'grok-pool-backup-fixture.bundle' }, auditId: 'aud-simulated-backup' };
+    fixtureState.backups.unshift(backup);
+    return json(response, 202, backup);
+  }
+  const backupMatch = /\/backups\/([^/]+)$/.exec(path);
+  if (backupMatch && method === 'GET') {
+    const backup = fixtureState.backups.find(candidate => candidate.backupId === backupMatch[1]);
+    if (!backup) return problem(response, 404, 'backup-not-found', 'backup does not exist', false);
+    return json(response, 200, backup);
+  }
+  if (path.endsWith('/restores/preflight') && method === 'POST') {
+    const backup = fixtureState.backups.find(candidate => candidate.backupId === body.backupId) ?? fixtureState.backups[0];
+    if (!backup) return problem(response, 404, 'backup-not-found', 'backup is not available', false);
+    return json(response, 200, {
+      kind: 'restore', restoreId: crypto.randomUUID(), backupId: backup.backupId, status: 'preflight-passed',
+      effect: 'replace-active-state', schemaVersion: backup.schemaVersion, createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(), confirmation: `fixture-signed.${crypto.randomBytes(12).toString('hex')}`, auditId: 'aud-simulated-preflight',
+    });
+  }
+  if (path.endsWith('/restores') && method === 'POST') {
+    return json(response, 202, {
+      replayed: false, kind: 'restore', restoreId: crypto.randomUUID(), backupId: 'bak-20260718-0938', status: state === 'dependency' ? 'blocked' : 'succeeded',
+      reasonCode: state === 'dependency' ? 'runtime-restart-orchestrator-required' : undefined, recovered: state !== 'dependency',
+      effect: 'replace-active-state', updatedAt: new Date().toISOString(), auditId: 'aud-simulated-restore',
+    });
+  }
+  const restoreMatch = /\/restores\/([^/]+)$/.exec(path);
+  if (restoreMatch && method === 'GET') {
+    return json(response, 200, { kind: 'restore', restoreId: restoreMatch[1], status: state === 'dependency' ? 'blocked' : 'succeeded', phase: 'completed', recovered: true, updatedAt: new Date().toISOString() });
+  }
+
+  // diagnostics
+  if (path.endsWith('/diagnostics/download')) {
+    const bodyText = JSON.stringify(diagnosticsBody(state), null, 2) + '\n';
+    response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'content-disposition': 'attachment; filename="grok-pool-diagnostics-2026-07-18.json"', 'x-fixture-kind': 'simulated', 'cache-control': 'no-store' });
+    return response.end(bodyText);
+  }
+  if (path.endsWith('/diagnostics')) return json(response, 200, diagnosticsBody(state));
+
+  return problem(response, 404, 'route-not-found', 'Fixture route not found', false);
 }
 
 const contentTypes = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml' };
@@ -81,7 +638,7 @@ function staticFile(response, pathname) {
   response.writeHead(200, {
     'content-type': contentTypes[extension] ?? 'application/octet-stream',
     'cache-control': extension === '.html' ? 'no-store' : 'public, max-age=31536000, immutable',
-    'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    'content-security-policy': webContentSecurityPolicy(webRoot),
     'referrer-policy': 'no-referrer',
     'x-content-type-options': 'nosniff',
     'x-frame-options': 'DENY',
@@ -94,12 +651,12 @@ export function createPhase3FixtureServer() {
     const url = new URL(request.url, 'http://fixture.local');
     if (url.pathname.startsWith('/api/management/v1/')) {
       const relative = url.pathname.slice('/api/management/v1'.length);
-      const state = fixtureState(request, url);
+      const state = fixtureOf(request, url);
       if (relative === '/compatibility' && state === 'incompatible') return json(response, 200, { apiVersion: 'v2', schemaVersion: '2.0.0', productVersion: '0.1.0-fixture', status: 'incompatible', namespace: '/api/management/v2', capabilities: { transport: 'executable', domainApis: 'pending' } });
       if (relative === '/openapi.json' && state === 'schema-mismatch') return json(response, 200, { openapi: '3.0.0', info: { version: '0.0.0' }, servers: [{ url: '/api/management/v0' }] });
-      if (relative === '/protection' && state === 'forbidden') return problem(response, 403, 'request-protection-rejected', 'Management request protection rejected access');
+      if (relative === '/protection' && state === 'forbidden') return problem(response, 403, 'request-protection-rejected', 'Management request protection rejected access', false);
       if (t01Paths.has(relative)) return void t01Handler(request, response);
-      return api(request, response, url);
+      return void api(request, response, url).catch(error => { console.error(error); if (!response.headersSent) problem(response, 500, 'fixture-error', String(error?.message ?? error)); });
     }
     return staticFile(response, url.pathname);
   });

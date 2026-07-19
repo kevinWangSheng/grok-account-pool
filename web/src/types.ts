@@ -1,14 +1,12 @@
 import type {
-  Account as ContractAccount,
   Compatibility,
   EndpointRegistry,
-  ManagementEvent,
   Problem,
   ProtectionToken,
   TransportHealth,
 } from './generated/management-client';
 
-export type { Compatibility, EndpointRegistry, ManagementEvent, Problem, ProtectionToken, TransportHealth };
+export type { Compatibility, EndpointRegistry, Problem, ProtectionToken, TransportHealth };
 
 export type Quality = 'authoritative' | 'derived' | 'estimated' | 'unknown';
 export type Freshness = 'fresh' | 'stale' | 'missing' | 'delayed' | 'contradictory';
@@ -18,101 +16,318 @@ export interface SourceQuality {
   quality: Quality;
   freshness: Freshness;
   observedAt: string | null;
-  value?: number | null;
 }
+
+/** The 13 shared data states from content-and-states.md (ready = nominal). */
+export type SurfaceState =
+  | 'loading' | 'ready' | 'empty' | 'partial' | 'stale' | 'unknown'
+  | 'error' | 'disconnected' | 'retrying' | 'permission-denied' | 'conflict'
+  | 'recovery' | 'destructive-confirmation' | 'terminal';
+
+export type LiveConnectionState = 'connecting' | 'live' | 'disconnected' | 'retrying' | 'gap' | 'overflow';
 
 export interface HealthView {
   status: 'healthy' | 'degraded' | 'blocked' | 'unavailable' | 'incompatible';
+  live?: boolean;
   ready: boolean;
-  dependencies: Array<{ name: string; status: string }>;
+  degraded?: boolean;
+  activeRequests?: number;
+  dependencies: Array<{ code: string; status: string }>;
+}
+
+export interface ReadinessView {
+  ready: boolean;
+  status: string;
+  blockers: Array<{ code: string; status: string }>;
 }
 
 export interface DashboardView {
   snapshotId: string;
-  accounts: { total: number; active: number; attention: number };
-  requests: { lastHour: number | null; errorRate: number | null };
-  sessions: { active: number | null };
+  observedAt: string | null;
+  pool: { total: number; eligible: number; excluded: number; active: number } | null;
+  accounts: { total: number; states: Record<string, number>; active: number; attention: number };
+  usage: Record<string, number | null>;
+  requests: { lastHour: number | null; errorRate: number | null; quality?: string };
+  sessions: { active: number | null; quality?: string };
   capacity: SourceQuality;
 }
 
-export interface AccountView extends ContractAccount {
-  quota: SourceQuality;
-}
-
-export interface AccountPageView {
-  items: AccountView[];
-  nextCursor: string | null;
-  snapshotId: string;
-}
-
-export type SharedStateKind =
-  | 'loading'
-  | 'ready'
-  | 'empty'
-  | 'partial'
-  | 'stale'
-  | 'unknown'
-  | 'error'
-  | 'conflict'
-  | 'disconnected'
-  | 'retrying'
-  | 'forbidden'
-  | 'terminal';
-
-export interface FoundationMetadata {
-  compatibility: Compatibility;
-  protection: Omit<ProtectionToken, 'token'> & { tokenPresent: true };
-  openapi: { openapi: '3.1.1'; version: '1.0.0'; namespace: '/api/management/v1' };
-  registry: EndpointRegistry;
-  transport: TransportHealth;
-}
-
-export interface FoundationSnapshot {
-  metadata: FoundationMetadata;
-  health: HealthView;
-  dashboard: DashboardView;
-  accounts: AccountPageView;
-  state: Exclude<SharedStateKind, 'loading' | 'error' | 'conflict' | 'disconnected' | 'retrying' | 'forbidden' | 'terminal'>;
-  unavailable: string[];
-  receivedAt: number;
-}
-
-export interface RouteDefinition {
-  path: string;
-  label: string;
-  owner: 'M11-T01' | 'M11-T02' | 'M11-T03' | 'M11-T04';
-  description: string;
-}
-
-export type LiveConnectionState = 'connecting' | 'live' | 'disconnected' | 'retrying' | 'gap' | 'overflow';
-
-export interface DomainItem {
-  id: string;
-  label: string;
-  state: string;
-  revision?: string;
-  detail: string;
-  meta: Array<{ label: string; value: string; quality?: Quality; freshness?: Freshness }>;
-}
-
-export interface DomainMetric {
-  label: string;
-  value: string;
-  detail: string;
-  quality?: Quality;
-  freshness?: Freshness;
-}
-
-export interface DomainView {
-  operationId: string;
-  simulated: boolean;
-  snapshotId: string;
-  state: Exclude<SharedStateKind, 'loading' | 'error' | 'conflict' | 'disconnected' | 'retrying' | 'forbidden' | 'terminal'>;
-  title: string;
-  summary: string;
-  items: DomainItem[];
-  metrics: DomainMetric[];
-  nextCursor: string | null;
+export interface AccountProfile {
+  planClass: string | null;
+  profileSource?: string | null;
+  planSource?: string | null;
+  capabilities: string[];
+  capabilitiesSource?: string | null;
+  quality: string;
+  freshness: string;
   observedAt: string | null;
+  freshUntil?: string | null;
+  authorizedAt: string | null;
+  refreshedAt: string | null;
+  lastErrorClass: string | null;
+}
+
+export interface AccountScheduling {
+  eligible: boolean;
+  reasons: string[];
+  priority: number;
+  configuredWeight: number;
+  effectiveWeight: number;
+  capacityClass: string;
+  capacityQuality: string;
+  capacityFreshness: string;
+  capacityTreatment: string;
+  active: number;
+  limit: number | null;
+  schedulerHealth: { state: string; cooldownUntil: string | null; probeInFlight: boolean } | null;
+}
+
+export interface AccountView {
+  id: string;
+  label: string | null;
+  state: string;
+  authorization: string;
+  health: string;
+  priority: number;
+  weight: number;
+  revision: string;
+  credentialPresent: boolean;
+  quota: SourceQuality;
+  usage: { totals: Record<string, number | null>; observationCount: number; qualities: string[]; freshness: string[] } | null;
+  capacity: { capacityClass: string; quality: string; freshness: string; observedAt: string | null; source: string } | null;
+  profile: AccountProfile | null;
+  scheduling: AccountScheduling | null;
+  updatedAt: string | null;
+}
+
+export interface Page<T> {
+  items: T[];
+  nextCursor: string | null;
+  snapshotId: string;
+  total?: number | null;
+}
+
+export interface RequestItem {
+  id: string;
+  turnId: string | null;
+  routeClass: string;
+  state: string;
+  receivedAt: string;
+}
+
+export interface AttemptView {
+  id: string;
+  ordinal: number;
+  state: string;
+  account: string | null;
+  failureClass: string | null;
+  outputBoundary: string;
+  sideEffectState: string;
+  startedAt: string | null;
+  completedAt: string | null;
+}
+
+export interface TimelineEventView {
+  id: string;
+  type: string;
+  sequence: number;
+  occurredAt: string;
+  causalEventId: string | null;
+}
+
+export interface RequestDetail extends RequestItem {
+  attempts: AttemptView[];
+  timeline: TimelineEventView[];
+  timelineCompleteness: 'complete' | 'retention-gap';
+}
+
+export interface SessionItem {
+  id: string;
+  parentId: string | null;
+  state: string;
+  contextQuality: string;
+  ownershipQuality: string;
+  version: number;
+  updatedAt: string;
+}
+
+export interface SessionDetail extends SessionItem {
+  binding: { account: string; state: string; version: number } | null;
+  turns: Array<{ id: string; operation: string; state: string; contextQuality: string; createdAt: string; updatedAt: string }>;
+  recoveries: Array<{ turnId: string; previousState: string; recoveredState: string; reason: string; recoveredAt: string }>;
+  usage: Array<{ observationId: string; linkedAt: string }>;
+  migrations: Array<{ migrationId: string; linkedAt: string }>;
+}
+
+export interface MigrationItem {
+  id: string;
+  conversationId: string | null;
+  turnId: string | null;
+  sourceAccount: string;
+  targetAccount: string | null;
+  state: string;
+  reason: string;
+  contextQuality: string;
+  ownershipQuality: string;
+  attemptCount: number;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MigrationDetail extends MigrationItem {
+  history: Array<{ from: string; to: string; reason: string; attemptCount: number; sequence: number; occurredAt: string }>;
+}
+
+export interface UsageSeriesValue {
+  value: number | null;
+  unit: string;
+  knownCount: number;
+  unknownCount: number;
+  quality: string;
+  freshness: string;
+}
+
+export interface UsageAnalytics {
+  groupBy: string[];
+  series: Array<{ dimensions: Record<string, string | null>; values: Record<string, UsageSeriesValue> }>;
+  observationCount: number;
+  quality: string;
+  freshness: string;
+}
+
+export interface UsageObservation {
+  id: string;
+  account: string;
+  sessionId: string | null;
+  requestId: string | null;
+  attemptId: string | null;
+  model: string | null;
+  category: string;
+  value: number | null;
+  unit: string;
   source: string;
+  quality: string;
+  freshness: string;
+  observedAt: string;
+}
+
+export interface QuotaObservation {
+  id: string;
+  account: string;
+  sessionId: string | null;
+  model: string | null;
+  scope: string;
+  metric: string;
+  value: number | null;
+  unit: string;
+  source: string;
+  quality: string;
+  freshness: string;
+  capacityClass: string;
+  observedAt: string;
+  freshUntil: string | null;
+  resetAt: string | null;
+}
+
+export interface QuotaHistoryPage extends Page<QuotaObservation> {
+  quality?: string;
+  freshness?: string;
+}
+
+export interface AuditItem {
+  auditId: string;
+  actorType: string;
+  action: string;
+  targetType: string;
+  targetPseudonym: string;
+  observedAt: string;
+  detail: Record<string, unknown>;
+}
+
+export interface SettingItem {
+  name: string;
+  type: string;
+  source: 'stored' | 'default';
+  restartRequired: boolean;
+  writeOnly: boolean;
+  value?: number | string | null;
+  configured?: boolean;
+}
+
+export interface SettingsView {
+  revision: number;
+  items: SettingItem[];
+}
+
+export interface BackupItem {
+  kind: 'backup';
+  backupId: string;
+  status: string;
+  createdAt: string;
+  schemaVersion: string;
+  bytes: number;
+  protectedRecordCount: number;
+  download: { available: boolean; mediaType: string; filename: string };
+}
+
+export interface RestoreView {
+  kind?: string;
+  restoreId: string;
+  backupId?: string;
+  status: string;
+  effect?: string;
+  schemaVersion?: string;
+  createdAt?: string;
+  expiresAt?: string;
+  updatedAt?: string;
+  phase?: string;
+  handoffId?: string;
+  reasonCode?: string;
+  recovered?: boolean;
+  confirmation?: string;
+  auditId?: string;
+}
+
+export interface DiagnosticsView {
+  contractVersion: string;
+  generatedAt: string;
+  compatibility: { apiVersion: string; schemaVersion: string; productVersion: string; protocolVersion?: string; status: string; conditional?: string[] };
+  health: HealthView;
+  readiness: ReadinessView;
+  observability: Record<string, unknown>;
+  settingsRevision: number;
+}
+
+export interface LiveEvent {
+  cursor: string;
+  sequence: number;
+  type: string;
+  occurredAt: string;
+  eventId: string | null;
+  accountPseudonym: string | null;
+  correlation: { requestId?: string | null; turnId?: string | null; attemptId?: string | null; conversationId?: string | null } | null;
+  data: Record<string, unknown>;
+}
+
+export interface OAuthWorkflow {
+  workflowId: string;
+  status: string;
+  launchUrl: string | null;
+  expiresAt: string | null;
+  accountId?: string | null;
+}
+
+export interface OperationResult {
+  operationId?: string;
+  status?: string;
+  domainStatus?: string;
+  auditId?: string;
+  replayed?: boolean;
+  [key: string]: unknown;
+}
+
+export interface FetchOutcome<T> {
+  data: T;
+  simulated: boolean;
 }

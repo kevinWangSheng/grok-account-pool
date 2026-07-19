@@ -137,6 +137,17 @@ thresholds. The real assembled large run additionally traverses exactly 1,000 ac
 100 rendered request cards used 2,073 DOM nodes. M11-V01 and M13-V05 are intentionally not accepted until the explicit human visual and
 screen-reader gate is completed.
 
+The M11 Web Management UI was reimplemented (2026-07-18) against the approved redesign package in
+`docs/wiki/modules/M11-web-management-ui/redesign/` (Direction C — Instrument, paired light/dark themes).
+The protocol layer (generated 45-operation client, protection-token/If-Match/idempotency/actor mutation
+guards, SSE LiveCoordinator, LRU+TTL snapshot cache) is preserved; the UI layer, the fixture harness, and
+all three Playwright suites were rewritten to the new information architecture (7 tabs, 10 routes, 13
+shared data states, `data-surface` anchors). Automated verification: Node 269/269, fixture suite 48/48,
+assembled product suite 18/18, scale suite 1/1; axe runs now cover both themes at two viewports; the A3
+assertion mapping table and the A–E evidence pack live in `redesign/test-migration-mapping.md` and
+`evidence/M11-REDESIGN/`. The F-group human visual/screen-reader gate (review-rubric.md) remains open for
+the product owner, so M11-V01 stays unaccepted.
+
 Phase 4 local-operations and final-release planning is now complete. [PHASE4.md](PHASE4.md),
 [PHASE4_TEST_PLAN.md](PHASE4_TEST_PLAN.md), and [PHASE4_READINESS.md](PHASE4_READINESS.md) define M12-R01–R16,
 M12-T01–T07, independent M12-V01–V03, and Phase 4 ownership of M13-T02/V03. M12-T01 is `ready` from the
@@ -163,7 +174,7 @@ packets pass. M13-V04 accepts Phase 2.
 | M08 Request logs and observability | Phase 2 accepted platform | 9 accepted | T01/T02/V01 accepted | assembled producers integrated locally |
 | M09 Persistence and security | Phase 2 local complete | 10 implemented | T01/T02/T03 executed; V01/V02 accepted | persistence/security verified |
 | M10 Management API | canonical 45-operation v1 accepted | 13 implemented | T01–T04 executed; V01 accepted | assembled protected API/SSE/restore runtime verified |
-| M11 Web management UI | Phase 3 architecture and implementation complete | 14 implemented | E01/V02 accepted; T01–T04 executed; V01 human-gated | automated Chromium/WebKit and assembled product verification passed |
+| M11 Web management UI | Redesigned UI implemented (Direction C); Phase 3 architecture accepted | 14 implemented | E01/V02 accepted; T01–T04 executed; redesign A–E automated self-check passed; V01 human-gated | automated Chromium/WebKit and assembled product verification passed |
 | M12 Local operations and maintenance | Phase 4 planning/readiness complete | R01–R16 reviewed | T01 ready; T02–T07/V01–V03 task-gated | no implementation or verification executed |
 | M13 Testing, compatibility, and release | Phase 1/2 accepted; Phase 3 human-gated; Phase 4 planned | R01–R09 reviewed | M13-T03/T04 executed; V04 accepted; V05 automated pass/human pending | final release work complete-RC gated |
 

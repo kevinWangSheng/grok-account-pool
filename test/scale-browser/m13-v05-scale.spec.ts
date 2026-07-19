@@ -48,21 +48,21 @@ test('M13-V05 assembled large fixture preserves exact counts, bounded pages, cur
   expect(await countCollection(request, '/api/management/v1/sessions')).toBe(1_000);
 
   await page.goto('/requests');
-  await expect(page.getByText('LIVE M10 DATA')).toBeVisible();
-  await expect(page.locator('.rail-foot')).toContainText('live', { timeout: 2_000 });
-  await expect(page.locator('.record-card')).toHaveCount(50);
-  await page.getByRole('button', { name: 'Load next bounded page' }).click();
-  await expect(page.locator('.record-card')).toHaveCount(100);
-  await expect(page.locator('.operation-notice')).toContainText('Loaded 50 records');
+  await expect(page.locator('[data-surface="requests"]')).toHaveAttribute('data-data-source', 'live');
+  await expect(page.locator('[data-live-state]')).toHaveAttribute('data-live-state', 'connected', { timeout: 2_000 });
+  await expect(page.locator('[data-surface="requests-list"] tbody tr')).toHaveCount(50);
+  await page.getByRole('button', { name: 'Load more' }).click();
+  await expect(page.locator('[data-surface="requests-list"] tbody tr')).toHaveCount(100);
+  await expect(page.locator('.pager')).toContainText('Showing 100');
   expect(await page.locator('*').count()).toBeLessThan(5_000);
 
   const latencySamples: number[] = [];
   for (let index = 0; index < 20; index += 1) latencySamples.push((await readPage(request, `/api/management/v1/requests?limit=50&search=${index.toString(16).padStart(2, '0')}`)).elapsedMs);
   const sorted = [...latencySamples].sort((a, b) => a - b);
-  const apiP95Ms = sorted[Math.ceil(sorted.length * .95) - 1];
+  const apiP95Ms = sorted[Math.ceil(sorted.length * 0.95) - 1];
   expect(apiP95Ms).toBeLessThanOrEqual(250);
   await testInfo.attach('assembled-scale-thresholds.json', {
-    body: Buffer.from(JSON.stringify({ fixture: { accounts: 1_000, requests: 10_000, sessions: 1_000, events: 10_000 }, apiP95Ms, latencySamples, pageBytes: { accounts: account.bytes, requests: requestFirst.bytes, sessions: session.bytes }, renderedRequestCards: 100, domNodes: await page.locator('*').count() }, null, 2)),
+    body: JSON.stringify({ fixture: { accounts: 1_000, requests: 10_000, sessions: 1_000, events: 10_000 }, apiP95Ms, latencySamples, pageBytes: { accounts: account.bytes, requests: requestFirst.bytes, sessions: session.bytes }, renderedRequestRows: 100, domNodes: await page.locator('*').count() }, null, 2),
     contentType: 'application/json',
   });
 });
