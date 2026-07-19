@@ -43,6 +43,17 @@ npm start           # = node scripts/production-server.mjs
   - 两条路径共用同一套 single-use / 过期 / PKCE 校验（手动路径从加密事务信封里恢复 `state`，不放宽任何校验）。
   - OAuth 诊断日志打到控制台（带时间戳，只记结构不记值）：回环命中（路径 + code/state 是否存在，绝不记值）、
     授权生命周期 `started/completed/failed/expired/denied`（workflowId 假名 + 错误码）、token 交换失败（仅 OAuth 错误码）。
+- **池化多个账号（不同浏览器/配置各登一个）**：进行中的授权卡片上点 **Copy sign-in link**，把链接
+  粘到另一个浏览器/配置里打开即可授权另一个账号。该链接是同源的 launch 端点，只带假名 workflowId
+  （**不含 OAuth state**），在授权未过期前可重复消费，打开后 303 跳到 `auth.x.ai`。
+- **账号识别（邮箱）**：授权完成后，账号 label 自动填为该账号邮箱（取自 id_token/userinfo 的 `email`，
+  没有则用 `name`）。label 是用户可编辑的展示字段，仅在**首次授权**时自动填，重新授权不会覆盖你改过的名字。
+  （运营者已批准：邮箱入 label 由运营者可控；已确认现有 DOM 隐私断言只查 `Bearer`/`refresh_token`/
+  `oauth_state`/`/Users/`，邮箱入 label 不触发违规，故未改断言。）
+- **档位与额度**：授权时经 OIDC `userinfo_endpoint`（发现得出）尽力拉取档位/额度，**只展示真实拿到的**，
+  按来源质量标注（`oidc-userinfo` → `authoritative`；仅能解 id_token 时 → `derived`）。x.ai 的标准 OIDC
+  claim 集不含订阅档位，故 `subscription_tier` 等只有 provider 真的返回时才显示，否则诚实地留 `unknown`，不编造。
+  账号详情的 Quota 行在有观测数据时附带 capacityClass 与 resetAt。
 - **让 Grok CLI 用这个池子**（模型代理网关，转发到真实 `cli-chat-proxy.grok.com`）：
   ```sh
   GROK_POOL_BASE_URL="http://127.0.0.1:4789/v1" node scripts/grok-pool-wrapper.mjs
@@ -64,7 +75,7 @@ npm start           # = node scripts/production-server.mjs
 | `GROK_POOL_OIDC_ISSUER` | `https://auth.x.ai` | OIDC 发现 issuer |
 | `GROK_POOL_OAUTH_CLIENT_ID` | `b1a00492-…828` | 公开 PKCE client（无需 secret） |
 | `GROK_POOL_UPSTREAM` | `https://cli-chat-proxy.grok.com/v1` | 真实上游 |
-| `GROK_POOL_AUTHORIZATION_ENDPOINT` / `GROK_POOL_TOKEN_ENDPOINT` / `GROK_POOL_JWKS_URI` | 由发现得出 | 显式覆盖端点（离线/自测） |
+| `GROK_POOL_AUTHORIZATION_ENDPOINT` / `GROK_POOL_TOKEN_ENDPOINT` / `GROK_POOL_USERINFO_ENDPOINT` / `GROK_POOL_JWKS_URI` | 由发现得出 | 显式覆盖端点（离线/自测） |
 | `GROK_POOL_WEB_ROOT` | `dist/web` | 网页 UI 构建产物目录 |
 
 授权端点在启动时通过 OIDC 发现自动获取（发现失败回退到已核实的 `auth.x.ai` 端点）。管理设置里的

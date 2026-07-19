@@ -568,7 +568,7 @@ export class Phase2Store {
     return this.#database.prepare('DELETE FROM account_authorization_metadata WHERE account_id=?').run(accountId.toLowerCase()).changes;
   }
 
-  commitOAuthAuthorization({ transactionId, expectedTransactionVersion, accountId, upstreamIdentityHash, expectedAccountVersion, preparedCredential, metadata, at }) {
+  commitOAuthAuthorization({ transactionId, expectedTransactionVersion, accountId, upstreamIdentityHash, expectedAccountVersion, preparedCredential, metadata, label = null, at }) {
     this.#writeGuard(); uuid(transactionId, 'oauthTransactionId'); uuid(accountId, 'accountId'); timestamp(at);
     if (!Number.isSafeInteger(expectedTransactionVersion) || expectedTransactionVersion < 1 || !Number.isSafeInteger(expectedAccountVersion) || expectedAccountVersion < 0) throw new StorageError('invalid-version', 'OAuth commit version is invalid');
     if (preparedCredential.accountId.toLowerCase() !== accountId.toLowerCase()) throw new StorageError('oauth-credential-account-mismatch', 'OAuth credential account does not match');
@@ -578,7 +578,10 @@ export class Phase2Store {
       let account;
       if (expectedAccountVersion === 0) {
         if (identityAccount) throw new StorageError('oauth-identity-race', 'OAuth identity was concurrently registered');
-        account = this.createAccount({ id: accountId, upstreamIdentityHash, authorizationState: 'authorized', healthState: 'healthy', at });
+        // Auto-populate the display label (e.g. the account email) on first
+        // authorization only; reauthorization takes the update branch and never
+        // overwrites an operator-set label.
+        account = this.createAccount({ id: accountId, upstreamIdentityHash, label: typeof label === 'string' && label.length > 0 && label.length <= 200 ? label : null, authorizationState: 'authorized', healthState: 'healthy', at });
       } else {
         if (!identityAccount || identityAccount.version !== expectedAccountVersion) throw new StorageError('compare-and-set-conflict', 'account version changed');
         account = this.updateAccount(accountId, expectedAccountVersion, { authorizationState: 'authorized', healthState: 'healthy' }, at);

@@ -297,7 +297,11 @@ function AccountDetail({ accountId, navigate, live, snapshotTick, fallback, onCh
         <KV rows={[
           ['Plan', <span key="p">{profile?.planClass ?? 'unknown'} {profile ? <span className="q">· {profile.quality}{profile.freshness === 'stale' ? ', stale' : ''}</span> : null}</span>],
           ['Capabilities', profile?.capabilities.length ? profile.capabilities.join(', ') : 'unknown'],
-          ['Quota', <span key="q">{account.quota.quality === 'unknown' ? 'unknown' : `${account.quota.quality} · ${account.quota.freshness}`} <a className="rowlink" href={`/usage?account=${encodeURIComponent(account.id)}`} onClick={event => { event.preventDefault(); navigate(`/usage?account=${encodeURIComponent(account.id)}`); }}>quota history →</a></span>],
+          ['Quota', <span key="q">{account.quota.quality === 'unknown' ? 'unknown' : `${account.quota.quality} · ${account.quota.freshness}`}{(() => {
+            const capClass = account.capacity?.capacityClass ?? account.scheduling?.capacityClass;
+            const resetAt = account.capacity?.resetAt;
+            return `${capClass && capClass !== 'unknown' ? ` · ${capacityLabel(capClass)}` : ''}${resetAt ? ` · resets ${fmtDateTime(resetAt)}` : ''}`;
+          })()} <a className="rowlink" href={`/usage?account=${encodeURIComponent(account.id)}`} onClick={event => { event.preventDefault(); navigate(`/usage?account=${encodeURIComponent(account.id)}`); }}>quota history →</a></span>],
         ]} />
       </div>
 

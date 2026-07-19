@@ -149,7 +149,7 @@ export class AccountingQueryService {
       contractVersion: accountingQueryContractVersion,
       quota: Object.freeze(quota),
       usage: Object.freeze({ totals: Object.freeze(totals), observationCount: usage.length, qualities: Object.freeze([...qualities].sort()), freshness: Object.freeze([...freshness].sort()) }),
-      capacity: Object.freeze({ capacityClass: capacity.capacityClass, quality: capacity.quality, freshness: capacity.freshness, observedAt: capacity.observedAt, source: capacity.source }),
+      capacity: Object.freeze({ capacityClass: capacity.capacityClass, quality: capacity.quality, freshness: capacity.freshness, observedAt: capacity.observedAt, source: capacity.source, resetAt: capacity.resetAt ?? null }),
     });
   }
 

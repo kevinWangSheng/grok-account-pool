@@ -44,6 +44,7 @@ const OAUTH_SCOPES = (process.env.GROK_POOL_OAUTH_SCOPES || [
 const FALLBACK_ENDPOINTS = Object.freeze({
   authorization_endpoint: 'https://auth.x.ai/oauth2/authorize',
   token_endpoint: 'https://auth.x.ai/oauth2/token',
+  userinfo_endpoint: 'https://auth.x.ai/oauth2/userinfo',
   jwks_uri: 'https://auth.x.ai/.well-known/jwks.json',
   issuer: 'https://auth.x.ai',
 });
@@ -71,6 +72,7 @@ async function discoverEndpoints() {
   const explicit = {
     authorization_endpoint: process.env.GROK_POOL_AUTHORIZATION_ENDPOINT,
     token_endpoint: process.env.GROK_POOL_TOKEN_ENDPOINT,
+    userinfo_endpoint: process.env.GROK_POOL_USERINFO_ENDPOINT,
     jwks_uri: process.env.GROK_POOL_JWKS_URI,
     issuer: OIDC_ISSUER,
   };
@@ -87,6 +89,7 @@ async function discoverEndpoints() {
     return Object.freeze({
       authorization_endpoint: explicit.authorization_endpoint || document.authorization_endpoint,
       token_endpoint: explicit.token_endpoint || document.token_endpoint,
+      userinfo_endpoint: explicit.userinfo_endpoint || document.userinfo_endpoint || FALLBACK_ENDPOINTS.userinfo_endpoint,
       jwks_uri: explicit.jwks_uri || document.jwks_uri || FALLBACK_ENDPOINTS.jwks_uri,
       issuer: document.issuer || OIDC_ISSUER,
     });
@@ -130,6 +133,20 @@ function decodeJwtClaims(token) {
   if (segments.length < 2) return {};
   try { const value = JSON.parse(Buffer.from(segments[1], 'base64url').toString('utf8')); return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; }
   catch { return {}; }
+}
+
+// Best-effort OIDC userinfo lookup. Returns the claims object the provider serves
+// (authoritative, since it is fetched with the access token over TLS), or null on
+// any failure. Never throws — authorization must not depend on it. Only the HTTP
+// status / error name is logged, never any profile value or token.
+async function fetchUserinfo(endpoint, accessToken) {
+  if (!endpoint || typeof accessToken !== 'string' || !accessToken) return null;
+  try {
+    const response = await fetch(endpoint, { headers: { authorization: `Bearer ${accessToken}`, accept: 'application/json' }, signal: AbortSignal.timeout(5_000) });
+    if (!response.ok) { logOAuth('userinfo-unavailable', `status=${response.status}`); return null; }
+    const body = await response.json();
+    return body && typeof body === 'object' && !Array.isArray(body) ? body : null;
+  } catch (error) { logOAuth('userinfo-unavailable', `error=${error?.name ?? 'fetch-failed'}`); return null; }
 }
 
 // Captured from the real CLI's login flow (grok login --debug): the authorize URL
@@ -186,13 +203,27 @@ function createRealOAuthServiceFactory({ endpoints, clientId, redirectUri, scope
   };
   const identityVerifier = async ({ tokens }) => {
     const claims = decodeJwtClaims(tokens?.idToken ?? tokens?.id_token ?? tokens?.accessToken);
-    const subject = typeof claims.sub === 'string' && claims.sub ? claims.sub : null;
+    // Enrich defensively from userinfo; where a claim exists in both, userinfo wins.
+    const userinfo = await fetchUserinfo(endpoints.userinfo_endpoint, tokens?.accessToken);
+    const merged = { ...claims, ...(userinfo ?? {}) };
+    const enriched = userinfo !== null;
+    const str = value => (typeof value === 'string' && value ? value : null);
+    const subject = str(merged.sub);
     if (!subject) throw new Error('OAuth identity is unavailable: token contains no subject claim');
+    // Account label defaults to the email (falls back to name) so the operator can
+    // tell pooled accounts apart. Label is the user-editable display field; the store
+    // applies it only on first authorization and never overwrites an operator label.
+    const label = str(merged.email) ?? str(merged.name) ?? null;
+    // Plan/subscription is not in the advertised OIDC claim set, so surface it only if
+    // the provider actually returns one. No fabrication — unknown stays unknown.
+    const planClass = [merged.subscription_tier, merged.subscriptionTier, merged.plan, merged.plan_class, merged.tier].find(value => typeof value === 'string' && value) ?? null;
     return Object.freeze({
-      issuer: typeof claims.iss === 'string' && claims.iss ? claims.iss : endpoints.issuer,
-      subject,
-      profileSource: 'derived-id-token', planClass: null, planSource: 'unknown',
-      capabilities: [], capabilitiesSource: 'unknown', quality: 'derived',
+      issuer: str(merged.iss) ?? endpoints.issuer,
+      subject, label,
+      profileSource: enriched ? 'oidc-userinfo' : 'derived-id-token',
+      planClass, planSource: planClass ? (enriched ? 'oidc-userinfo' : 'derived-id-token') : 'unknown',
+      capabilities: [], capabilitiesSource: 'unknown',
+      quality: enriched ? 'authoritative' : 'derived',
     });
   };
   return ({ store, vault, keyProvider }) => new GrokBuildOAuthLifecycleService({

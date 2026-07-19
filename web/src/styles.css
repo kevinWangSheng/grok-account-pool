@@ -88,6 +88,8 @@ input, select { font: inherit; color: var(--text); }
 .btn-danger:hover { background: var(--bad-soft); }
 .btn-danger-solid { background: var(--bad); border-color: var(--bad); color: var(--on-bad); }
 .btn-danger-solid:hover { filter: brightness(1.08); }
+/* opacity-based .btn:disabled leaves white-on-pale-red — restyle for readable text */
+.btn-danger-solid:disabled { opacity: 1; background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 45%, var(--border-strong)); color: var(--bad); }
 .btn-sm { padding: 2px 8px; font-size: 12px; }
 
 /* ---------- layout ---------- */
@@ -257,6 +259,7 @@ td.mono { font-family: var(--font-mono); font-size: 11.5px; }
 .oauth-card .oauth-manual-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .oauth-card .oauth-manual-row input { flex: 1; min-width: 220px; font: inherit; font-family: var(--mono, monospace); padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); }
 .oauth-card .oauth-manual-error { color: var(--bad); font-size: 12.5px; }
+.oauth-card .oauth-hint { color: var(--text-2); font-size: 12px; }
 
 /* ---------- timeline / trail ---------- */
 .trail { list-style: none; padding: 8px 16px 12px; }

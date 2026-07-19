@@ -83,6 +83,23 @@ test('completeWithCode enforces expiry and missing-code checks like the redirect
   fx.vault.close(); await fx.store.close();
 });
 
+test('authorization auto-populates the account label from identity on first authorization and preserves it on reauthorization', async t => {
+  const fx = await fixture(t, { identityVerifier: async ({ tokens }) => ({ issuer: 'https://issuer.example.test', subject: 'labeled-subject', label: tokens.idToken === 'identity-first' ? 'user@example.test' : 'renamed@example.test' }) });
+  const first = await callback(fx.service, 'first');
+  assert.equal(first.account.label, 'user@example.test');
+  assert.equal(first.deduplicated, false);
+  const second = await callback(fx.service, 'second');
+  assert.equal(second.deduplicated, true);
+  assert.equal(second.account.label, 'user@example.test'); // reauthorization must not overwrite the existing label
+  fx.vault.close(); await fx.store.close();
+});
+
+test('authorization leaves the label null when identity provides none', async t => {
+  const fx = await fixture(t); const authorized = await callback(fx.service);
+  assert.equal(authorized.account.label, null);
+  fx.vault.close(); await fx.store.close();
+});
+
 test('authorization verifies identity, deduplicates reauthorization, rotates credentials and records freshness', async t => {
   const fx = await fixture(t); const first = await callback(fx.service); const second = await callback(fx.service);
   assert.equal(first.account.id, second.account.id); assert.equal(first.deduplicated, false); assert.equal(second.deduplicated, true); assert.equal(fx.store.listAccounts().length, 1); assert.equal(fx.vault.metadata(first.account.id).generation, 2);

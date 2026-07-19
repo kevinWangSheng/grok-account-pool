@@ -381,6 +381,17 @@ function OAuthCard({ workflow, onCancel, onDismiss, onStartOver, onComplete }: {
   const [code, setCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // "Copy sign-in link": the same-origin launch URL carries only the pseudonymous
+  // workflowId (never the OAuth state), stays re-consumable while the workflow is
+  // pending, and 303-redirects to x.ai — so it can be opened in a different browser
+  // profile to authorize a different pooled account.
+  const [copied, setCopied] = useState(false);
+  const [revealLink, setRevealLink] = useState<string | null>(null);
+  const copyLink = async () => {
+    const shareUrl = new URL(launch, location.origin).href;
+    try { await navigator.clipboard.writeText(shareUrl); setCopied(true); setRevealLink(null); window.setTimeout(() => setCopied(false), 2000); }
+    catch { setRevealLink(shareUrl); }
+  };
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const value = code.trim();
@@ -409,6 +420,7 @@ function OAuthCard({ workflow, onCancel, onDismiss, onStartOver, onComplete }: {
         {active ? (
           <>
             <a className="btn btn-primary" href={launch} target="_blank" rel="noopener noreferrer" data-action="launchAuthorization">Continue sign-in</a>
+            <button type="button" className="btn" data-action="copySignInLink" onClick={() => void copyLink()}>{copied ? 'Copied ✓' : 'Copy sign-in link'}</button>
             <button type="button" className="btn" data-action="cancelAuthorization" onClick={onCancel}>Cancel</button>
           </>
         ) : succeeded ? (
@@ -430,6 +442,12 @@ function OAuthCard({ workflow, onCancel, onDismiss, onStartOver, onComplete }: {
             <button type="submit" className="btn btn-primary" data-action="completeAuthorization" disabled={submitting || !code.trim()}>{submitting ? 'Verifying…' : 'Complete sign-in'}</button>
           </div>
           {error ? <p id="oauth-code-error" className="oauth-manual-error" role="alert">{error}</p> : null}
+          <p className="oauth-hint">Pooling multiple accounts? Use <b>Copy sign-in link</b> and open it in another browser or profile to authorize a different account.</p>
+          {revealLink ? (
+            <label className="oauth-manual-row">Sign-in link
+              <input type="text" readOnly value={revealLink} onFocus={event => event.currentTarget.select()} aria-label="Sign-in link to copy" />
+            </label>
+          ) : null}
         </form>
       ) : null}
     </section>

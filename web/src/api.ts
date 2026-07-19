@@ -176,6 +176,7 @@ export function normalizeAccount(value: unknown): AccountView {
     capacity: capacity ? {
       capacityClass: str(capacity.capacityClass) ?? 'unknown', quality: str(capacity.quality) ?? 'unknown',
       freshness: str(capacity.freshness) ?? 'unknown', observedAt: str(capacity.observedAt), source: str(capacity.source) ?? 'unobserved',
+      resetAt: str(capacity.resetAt),
     } : null,
     profile: profile ? {
       planClass: str(profile.planClass), profileSource: str(profile.profileSource), planSource: str(profile.planSource),

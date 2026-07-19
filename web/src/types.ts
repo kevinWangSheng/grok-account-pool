@@ -94,7 +94,7 @@ export interface AccountView {
   credentialPresent: boolean;
   quota: SourceQuality;
   usage: { totals: Record<string, number | null>; observationCount: number; qualities: string[]; freshness: string[] } | null;
-  capacity: { capacityClass: string; quality: string; freshness: string; observedAt: string | null; source: string } | null;
+  capacity: { capacityClass: string; quality: string; freshness: string; observedAt: string | null; source: string; resetAt: string | null } | null;
   profile: AccountProfile | null;
   scheduling: AccountScheduling | null;
   updatedAt: string | null;
