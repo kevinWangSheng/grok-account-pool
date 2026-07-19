@@ -173,13 +173,39 @@ function createRealOAuthServiceFactory({ endpoints, clientId, redirectUri, scope
 async function startCallbackForwarder({ redirectUri, managementOrigin }) {
   const target = new URL(redirectUri);
   if (`${target.protocol}//${target.host}` === managementOrigin) return null;
+  // Consume the code server-side, like the real CLI's loopback listener does. The
+  // provider may deliver the code via a background fetch rather than a navigation,
+  // in which case a plain 302 into the SPA never executes any completion logic.
+  const completeDirectly = async search => {
+    const params = new URLSearchParams(search);
+    const state = params.get('state'); const code = params.get('code'); const error = params.get('error');
+    if (!state || (!code && !error)) return false;
+    const api = `${managementOrigin}/api/management/v1`;
+    const protection = await (await fetch(`${api}/protection`)).json();
+    const response = await fetch(`${api}/oauth/callback`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json', origin: managementOrigin,
+        'x-management-request-token': protection.token, 'if-match': '"*"',
+        'idempotency-key': `oauth-cb-${crypto.randomUUID()}`, 'x-management-actor': 'oauth-loopback',
+      },
+      body: JSON.stringify({ state, code, error }),
+    });
+    logInfo(`OAuth loopback completion ${response.ok ? 'succeeded' : `failed (${response.status})`}`);
+    return response.ok;
+  };
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, `http://${target.host}`);
     if (request.method === 'GET' && url.pathname === target.pathname) {
-      response.writeHead(302, {
-        location: `${managementOrigin}/oauth/callback${url.search}`,
-        'cache-control': 'no-store', 'referrer-policy': 'no-referrer',
-      }).end();
+      logInfo(`OAuth loopback hit: params ${['code', 'state', 'error'].filter(k => url.searchParams.has(k)).join('+') || 'none'}`);
+      completeDirectly(url.search)
+        .catch(error => { logWarn(`OAuth loopback completion error: ${error.message}`); return false; })
+        .then(ok => {
+          response.writeHead(302, {
+            location: ok ? `${managementOrigin}/accounts` : `${managementOrigin}/oauth/callback${url.search}`,
+            'cache-control': 'no-store', 'referrer-policy': 'no-referrer',
+          }).end();
+        });
       return;
     }
     response.writeHead(404, { 'cache-control': 'no-store' }).end();
