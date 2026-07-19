@@ -8,9 +8,12 @@
 // - Distinguishes accounts by the forwarded Authorization bearer token.
 // - Injects HTTP 429 with a `subscription:free-usage-exhausted` body for chosen
 //   accounts via /_control (drives the cooldown/migration journey, J6).
+// - Emits an authoritative token `usage` payload on the terminal event so the
+//   gateway's accounting ledger records per-account usage observations (J9 asserts
+//   these diverge on Activity › Usage; J6 rides the same successful-stream path).
 //
-// SSE completion semantics mirror the existing mock upstream; the exact grok event
-// schema for usage accounting is to be confirmed when J6/J9 are implemented.
+// SSE completion semantics mirror the existing mock upstream and the token-usage
+// shape the protocol transport parses (`response.usage.{input,output,total}_tokens`).
 
 import http from 'node:http';
 
@@ -51,10 +54,12 @@ const server = http.createServer(async (request, response) => {
   }
 
   // Minimal successful SSE stream. The trailing bearer tail lets a journey assert
-  // which account served the request without exposing the full token.
+  // which account served the request without exposing the full token. The terminal
+  // event carries a token-usage payload so the gateway records a usage observation
+  // attributed to the serving account.
   response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
-  response.write(`data: ${JSON.stringify({ type: 'delta', text: `echo:${bearer.slice(-6)}` })}\n\n`);
-  response.write(`data: ${JSON.stringify({ type: 'response.completed' })}\n\n`);
+  response.write(`data: ${JSON.stringify({ type: 'output_text.delta', text: `echo:${bearer.slice(-6)}` })}\n\n`);
+  response.write(`data: ${JSON.stringify({ type: 'response.completed', response: { usage: { input_tokens: 12, output_tokens: 8, total_tokens: 20 } } })}\n\n`);
   response.write('data: [DONE]\n\n');
   response.end();
 });
