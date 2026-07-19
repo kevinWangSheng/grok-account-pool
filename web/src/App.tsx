@@ -376,8 +376,11 @@ function OAuthCard({ workflow, onCancel, onDismiss, onStartOver, onComplete }: {
   const expires = workflow.expiresAt ? Math.max(0, Math.round((Date.parse(workflow.expiresAt) - now) / 1000)) : null;
   const countdown = expires === null ? null : `${String(Math.floor(expires / 60)).padStart(2, '0')}:${String(expires % 60).padStart(2, '0')}`;
   const launch = workflow.launchUrl ?? `/api/management/v1/oauth/authorizations/${workflow.workflowId}/launch`;
-  const active = workflow.status === 'pending' || workflow.status === 'exchanging';
-  const succeeded = ['consumed', 'completed'].includes(workflow.status);
+  // The countdown reaching zero flips the card to expired immediately; the
+  // server-side status poll and sweep confirm it shortly after.
+  const status = (workflow.status === 'pending' || workflow.status === 'exchanging') && expires === 0 ? 'expired' : workflow.status;
+  const active = status === 'pending' || status === 'exchanging';
+  const succeeded = ['consumed', 'completed'].includes(status);
   const [code, setCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -409,11 +412,11 @@ function OAuthCard({ workflow, onCancel, onDismiss, onStartOver, onComplete }: {
     failed: 'The provider handoff failed.',
   };
   return (
-    <section className={`oauth-card ${active ? '' : succeeded ? 'done' : 'failed'}`} data-surface="oauth-workflow" data-surface-state={active || succeeded ? 'ready' : 'recovery'} data-oauth-workflow={workflow.workflowId} aria-label={`Authorization ${workflow.status}`}>
+    <section className={`oauth-card ${active ? '' : succeeded ? 'done' : 'failed'}`} data-surface="oauth-workflow" data-surface-state={active || succeeded ? 'ready' : 'recovery'} data-oauth-workflow={workflow.workflowId} aria-label={`Authorization ${status}`}>
       <span aria-hidden="true">{active ? '⏳' : succeeded ? '⚡' : '⛔'}</span>
       <div className="txt">
-        <strong>{active ? `Authorization in progress${countdown ? ` · expires in ${countdown}` : ''}` : succeeded ? 'Authorization completed' : `Authorization ${workflow.status}`}</strong>
-        <p>{active ? 'Approve the sign-in in the provider tab. It normally completes automatically once you authorize. If x.ai shows a code instead, paste it below to finish — the account joins the pool only after sign-in is verified.' : succeeded ? 'The account is signed in and joins the pool rotation.' : statusCopy[workflow.status] ?? 'This authorization is no longer active.'}</p>
+        <strong>{active ? `Authorization in progress${countdown ? ` · expires in ${countdown}` : ''}` : succeeded ? 'Authorization completed' : `Authorization ${status}`}</strong>
+        <p>{active ? 'Approve the sign-in in the provider tab. It normally completes automatically once you authorize. If x.ai shows a code instead, paste it below to finish — the account joins the pool only after sign-in is verified.' : succeeded ? 'The account is signed in and joins the pool rotation.' : statusCopy[status] ?? 'This authorization is no longer active.'}</p>
         <p className="mono id">{workflow.workflowId}</p>
       </div>
       <div className="acts">

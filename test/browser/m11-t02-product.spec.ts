@@ -35,14 +35,13 @@ test('account workspace exposes filters, OAuth, controls, rollback-safe confirma
   await page.getByRole('button', { name: 'Drain' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toContainText('updateAccount');
 
-  // destructive confirmation: phrase unlocks the action, cancel restores focus
+  // destructive confirmation: one explicit click confirms, no typed phrase
   await page.locator('[data-account-id="acct-d2c7e491b5f0a368"]').click();
   await page.getByRole('button', { name: 'Remove…' }).click();
   const dialog = page.getByRole('alertdialog');
   await expect(dialog).toContainText('Remove “retired-old” from the pool?');
   await expect(dialog).toContainText('Deleted from the vault');
-  await expect(dialog.getByRole('button', { name: 'Remove account' })).toBeDisabled();
-  await dialog.getByRole('textbox').fill('remove retired-old');
+  await expect(dialog.getByRole('button', { name: 'Remove account' })).toBeEnabled();
   await dialog.getByRole('button', { name: 'Remove account' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Removed' })).toContainText('retired-old');
   await expect(page.locator('[data-surface="accounts-list"] tbody tr')).toHaveCount(5);

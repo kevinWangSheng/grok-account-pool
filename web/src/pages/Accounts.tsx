@@ -248,7 +248,6 @@ function AccountDetail({ accountId, navigate, live, snapshotTick, fallback, onCh
   const whyCopies = scheduling && !eligible
     ? scheduling.reasons.map(reason => reasonCopy(reason, { cooldownUntil: scheduling.schedulerHealth?.cooldownUntil })).filter(Boolean) as string[]
     : [];
-  const phrase = `remove ${account.label ?? account.id}`;
   const boundSessions = scheduling?.active ?? 0;
 
   return (
@@ -351,7 +350,6 @@ function AccountDetail({ accountId, navigate, live, snapshotTick, fallback, onCh
           title={`Remove “${account.label ?? account.id}” from the pool?`}
           tag="permanent"
           who={`${account.id} · ${account.state}${boundSessions === 0 ? ' · 0 bound sessions' : ` · ${boundSessions} bound session${boundSessions === 1 ? '' : 's'}`}`}
-          phrase={phrase}
           confirmLabel="Remove account"
           audit="audit: operator · removeAccount"
           busy={removeBusy}

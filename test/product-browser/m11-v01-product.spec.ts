@@ -136,8 +136,6 @@ test('M11-V01 completes, inspects, cancels, reauthorizes, and refreshes real OAu
   await expect(page.getByRole('status').filter({ hasText: 'updateAccount' })).toBeVisible();
   await page.getByRole('button', { name: 'Remove…' }).click();
   const removeDialog = page.getByRole('alertdialog');
-  const phrase = (await removeDialog.locator('code').first().innerText()).trim();
-  await removeDialog.getByRole('textbox').fill(phrase);
   await removeDialog.getByRole('button', { name: 'Remove account' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Removed' })).toBeVisible();
 });
@@ -173,7 +171,7 @@ test('M11-V01 applies complete account controls and traps/restores destructive-d
   const dialog = page.getByRole('alertdialog');
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await page.keyboard.press('Shift+Tab');
-  await expect(dialog.getByRole('textbox')).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Remove account' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(trigger).toBeFocused();

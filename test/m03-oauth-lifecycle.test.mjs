@@ -94,6 +94,16 @@ test('authorization auto-populates the account label from identity on first auth
   fx.vault.close(); await fx.store.close();
 });
 
+test('reauthorization backfills a missing label without touching an operator-set one', async t => {
+  const fx = await fixture(t, { identityVerifier: async ({ tokens }) => ({ issuer: 'https://issuer.example.test', subject: 'backfill-subject', label: tokens.idToken === 'identity-first' ? null : 'late@example.test' }) });
+  const first = await callback(fx.service, 'first');
+  assert.equal(first.account.label, null); // account predates the email-label feature
+  const second = await callback(fx.service, 'second');
+  assert.equal(second.deduplicated, true);
+  assert.equal(second.account.label, 'late@example.test'); // reauthorization fills the gap
+  fx.vault.close(); await fx.store.close();
+});
+
 test('authorization leaves the label null when identity provides none', async t => {
   const fx = await fixture(t); const authorized = await callback(fx.service);
   assert.equal(authorized.account.label, null);

@@ -96,7 +96,10 @@ export class AccountManagementService {
     } else {
       const normalizedSearch = search?.trim().toLocaleLowerCase() || null;
       let items = this.#allAccounts().map(account => this.#accountView(account));
+      // Removed accounts are soft-deleted for history; they only surface when the
+      // caller explicitly filters for them.
       if (state) items = items.filter(item => item.state === state || item.authorization === state || item.health === state);
+      else items = items.filter(item => item.state !== 'removed');
       if (normalizedSearch) items = items.filter(item => item.label?.toLocaleLowerCase().includes(normalizedSearch) || item.id.includes(normalizedSearch));
       const compare = sort === 'label' ? (a, b) => (a.label ?? '').localeCompare(b.label ?? '') || a.id.localeCompare(b.id)
         : sort === 'state' ? (a, b) => a.state.localeCompare(b.state) || a.id.localeCompare(b.id)
@@ -158,7 +161,10 @@ export class AccountManagementService {
   authorizationStatus(workflowId) {
     const transaction = this.#resolveWorkflow(workflowId);
     const cancelled = this.cancelledWorkflows.has(transaction.id) || (transaction.status === 'denied' && this.accountService.store.hasAuditActionForTarget({ action: 'oauth.authorization-cancel', targetType: 'oauth', targetPseudonym: workflowId }));
-    const status = cancelled ? 'cancelled' : transaction.status;
+    // A pending transaction past its deadline reads as expired even before the
+    // store sweep flips the row — pollers must never see a stale "pending".
+    const lapsed = transaction.status === 'pending' && Date.parse(transaction.expiresAt) <= this.now().getTime();
+    const status = cancelled ? 'cancelled' : lapsed ? 'expired' : transaction.status;
     return freeze({ workflowId, status, revision: transaction.version, createdAt: transaction.createdAt, expiresAt: transaction.expiresAt, completedAt: transaction.consumedAt });
   }
 

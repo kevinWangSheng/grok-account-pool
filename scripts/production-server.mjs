@@ -338,10 +338,14 @@ export async function startProductionServer({ argv = process.argv.slice(2), env 
   } catch (error) {
     throw new Error(`cannot listen on OAuth redirect ${redirectUri} (${error.code ?? error.message}); free the port or set GROK_POOL_OAUTH_REDIRECT_URI`);
   }
-  const oauthServiceFactory = createRealOAuthServiceFactory({
+  const realOAuthServiceFactory = createRealOAuthServiceFactory({
     endpoints, clientId: CLIENT_ID, redirectUri, scopes: OAUTH_SCOPES,
     readClientSecret: () => secretStore.read(), now: () => new Date(),
   });
+  // Capture the store the supervisor hands to the factory so the expiry sweep
+  // below can harden lapsed pending transactions without a second store handle.
+  const oauthStoreRef = { current: null };
+  const oauthServiceFactory = context => { oauthStoreRef.current = context.store; return realOAuthServiceFactory(context); };
 
   const webRoot = path.resolve(env.GROK_POOL_WEB_ROOT || 'dist/web');
   const supervisor = await startManagedPhase2Application({
@@ -364,7 +368,17 @@ export async function startProductionServer({ argv = process.argv.slice(2), env 
   logInfo(`point the Grok CLI at it with: GROK_CLI_CHAT_PROXY_BASE_URL=${modelOrigin}/v1`);
   if (!fsSync.existsSync(path.join(webRoot, 'index.html'))) logWarn(`web UI assets not found at ${webRoot}; run "npm run web:build" (management UI will return 503)`);
 
-  return Object.freeze({ supervisor, callbackForwarder, config: loaded, endpoints, managementOrigin: supervisor.application.managementOrigin() ?? managementOrigin, modelOrigin });
+  // Status reads already derive "expired" lazily; this sweep persists the
+  // transition so restarts and transaction listings agree with what pollers saw.
+  const oauthExpiryTimer = setInterval(() => {
+    try {
+      const expired = oauthStoreRef.current?.expireOAuthTransactions() ?? 0;
+      if (expired > 0) logOAuth('expired-sweep', `count=${expired}`);
+    } catch { /* best-effort; next tick retries */ }
+  }, 60_000);
+  oauthExpiryTimer.unref?.();
+
+  return Object.freeze({ supervisor, callbackForwarder, config: loaded, endpoints, managementOrigin: supervisor.application.managementOrigin() ?? managementOrigin, modelOrigin, stopOAuthExpirySweep: () => clearInterval(oauthExpiryTimer) });
 }
 
 const invokedDirectly = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname);
@@ -375,6 +389,7 @@ if (invokedDirectly) {
   const shutdown = async signal => {
     if (closing) return; closing = true;
     logInfo(`received ${signal}, shutting down`);
+    try { started.stopOAuthExpirySweep?.(); } catch { /* best effort */ }
     try { started.callbackForwarder?.close(); } catch { /* best effort */ }
     try { await started.supervisor.shutdown(); } catch (error) { logWarn(`shutdown error: ${error.message}`); }
     process.exit(0);

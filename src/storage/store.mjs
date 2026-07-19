@@ -584,7 +584,10 @@ export class Phase2Store {
         account = this.createAccount({ id: accountId, upstreamIdentityHash, label: typeof label === 'string' && label.length > 0 && label.length <= 200 ? label : null, authorizationState: 'authorized', healthState: 'healthy', at });
       } else {
         if (!identityAccount || identityAccount.version !== expectedAccountVersion) throw new StorageError('compare-and-set-conflict', 'account version changed');
-        account = this.updateAccount(accountId, expectedAccountVersion, { authorizationState: 'authorized', healthState: 'healthy' }, at);
+        // Reauthorization backfills a missing label (accounts added before the
+        // email-label feature) but never overwrites an operator-set label.
+        const backfillLabel = identityAccount.label === null && typeof label === 'string' && label.length > 0 && label.length <= 200;
+        account = this.updateAccount(accountId, expectedAccountVersion, { authorizationState: 'authorized', healthState: 'healthy', ...(backfillLabel ? { label } : {}) }, at);
       }
       const normalized = accountId.toLowerCase(); const expectedGeneration = preparedCredential.expectedGeneration; const nextGeneration = expectedGeneration + 1;
       const existingEnvelope = this.#database.prepare('SELECT generation FROM credential_envelopes WHERE account_id=?').get(normalized);

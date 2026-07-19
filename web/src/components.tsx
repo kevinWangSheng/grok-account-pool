@@ -165,7 +165,8 @@ export function ConfirmModal({ title, tag, who, children, phrase, confirmLabel, 
   tag?: string;
   who?: string;
   children: ReactNode;
-  phrase: string;
+  /** When set, the confirm button unlocks only after the phrase is typed. Omit for one-click confirm. */
+  phrase?: string;
   confirmLabel: string;
   audit?: string;
   busy?: boolean;
@@ -218,14 +219,18 @@ export function ConfirmModal({ title, tag, who, children, phrase, confirmLabel, 
         {who ? <div className="who">{who}</div> : null}
         <div className="m-body">
           {children}
-          <label htmlFor="confirm-phrase">Type <code>{phrase}</code> to confirm</label>
-          <input id="confirm-phrase" type="text" autoComplete="off" spellCheck={false} placeholder={phrase} value={typed} onChange={event => setTyped(event.target.value)} />
+          {phrase ? (
+            <>
+              <label htmlFor="confirm-phrase">Type <code>{phrase}</code> to confirm</label>
+              <input id="confirm-phrase" type="text" autoComplete="off" spellCheck={false} placeholder={phrase} value={typed} onChange={event => setTyped(event.target.value)} />
+            </>
+          ) : null}
         </div>
         <div className="m-foot">
           {audit ? <span className="audit">{audit}</span> : null}
           <span className="end">
             <button ref={cancelRef} type="button" className="btn" onClick={onCancel}>Cancel</button>
-            <button type="button" className={`btn ${plain ? 'btn-primary' : 'btn-danger-solid'}`} disabled={typed.trim() !== phrase || busy} onClick={onConfirm}>{busy ? 'Working…' : confirmLabel}</button>
+            <button type="button" className={`btn ${plain ? 'btn-primary' : 'btn-danger-solid'}`} disabled={(phrase !== undefined && typed.trim() !== phrase) || busy} onClick={onConfirm}>{busy ? 'Working…' : confirmLabel}</button>
           </span>
         </div>
       </section>
