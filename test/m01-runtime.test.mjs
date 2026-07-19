@@ -191,6 +191,26 @@ test('model and management routes retain separate protection and limit profiles'
   assert.throws(() => classifyRuntimeRoute('/unknown'), error => error.code === 'route-not-found');
 });
 
+test('grok 0.2.103 /v1-prefixed auxiliary routes classify as stateless model-auxiliary', async () => {
+  for (const pathname of [
+    '/v1/user', '/v1/settings', '/v1/feedback/config', '/v1/models', '/v1/traces',
+    '/v1/bundle/archive', '/v1/subagents/bundle',
+    '/user', '/settings', '/feedback/config', '/models', '/traces', '/bundle/archive', '/subagents/bundle',
+  ]) {
+    const route = classifyRuntimeRoute(pathname);
+    assert.equal(route.routeClass, 'model-auxiliary', pathname);
+    assert.equal(route.auxScope, 'stateless', pathname);
+  }
+  // Turn-scoped auxiliary (session signals/turn-deltas) stays turn-scoped, not stateless.
+  for (const pathname of ['/v1/sessions/abc/signals', '/v1/sessions/abc/turn-deltas']) {
+    const scoped = classifyRuntimeRoute(pathname);
+    assert.equal(scoped.routeClass, 'model-auxiliary', pathname);
+    assert.equal(scoped.auxScope, 'turn-scoped', pathname);
+  }
+  // The model route carries no auxScope.
+  assert.equal(classifyRuntimeRoute('/v1/responses').auxScope, undefined);
+});
+
 test('runtime diagnostics redact untyped errors and retain typed non-secret details', () => {
   assert.deepEqual(safeError(new Error('credential-canary')), { code: 'runtime-failure', message: 'runtime operation failed', details: {} });
   assert.deepEqual(safeError(new RuntimeError('known', 'safe', { phase: 'startup' })), { code: 'known', message: 'safe', details: { phase: 'startup' } });

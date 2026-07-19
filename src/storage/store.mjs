@@ -9,7 +9,14 @@ import { currentSchemaVersion, domainSchemaContractVersion, schemaSql } from './
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const FORBIDDEN_KEY = /(authorization|credential|password|secret|refresh.?token|access.?token|api.?key|prompt|response.?body|tool.?argument|tool.?result|email|user.?id|account.?id|upstream.?identity)/i;
-const FORBIDDEN_VALUE = /(bearer\s+[a-z0-9._-]+|xai-[a-z0-9_-]+|refresh[_-]?token)/i;
+// Credential-VALUE guard (applied to string values in persisted records). The xai-token
+// alternative requires a left value-boundary so it still catches a standalone xai credential
+// (start of string, or after a space/quote/delimiter) but not the same token embedded inside a
+// longer hyphenated identifier such as the header NAME "x-xai-token-auth" — which grok 0.2.103
+// sends as a request header and the protocol adapter lists (by name) in an observability event's
+// removedHeaders. Header names are metadata, not secrets; the precise assertNoSecrets scanner
+// already treats them as safe, and this keeps the two guards consistent.
+const FORBIDDEN_VALUE = /(bearer\s+[a-z0-9._-]+|(?<![\w-])xai-[a-z0-9._-]+|refresh[_-]?token)/i;
 
 export class StorageError extends Error {
   constructor(code, message, details = {}) {

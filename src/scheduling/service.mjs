@@ -55,6 +55,19 @@ export class SchedulerService {
     return Object.freeze({ ...claimed, decision: Object.freeze({ ...decision, selectedAccountId: claimed.admission.account_id, reasonCode: binding ? 'durable-affinity' : decision.reasonCode }) });
   }
 
+  // Stateless account selection for pre-flight auxiliary GETs (/models, /settings, /user,
+  // /feedback/config). Reuses the same weighted policy the model path uses, but claims no
+  // admission slot and creates no binding — the request is not part of any conversation turn,
+  // so it must not pin the conversation to an account. The in-memory policy service counter that
+  // #select touches is transient (overwritten from persisted state on the next #select), so this
+  // leaves no durable scheduler state.
+  selectStateless({ inputs, requiredCapabilities = [] }) {
+    this.store.recoverElapsedSchedulerCooldowns(this.now().toISOString(), null);
+    const decision = this.#select(inputs, { requiredCapabilities });
+    if (!decision.selectedAccountId) throw new SchedulerRuntimeError('no-eligible-account', 'no account is eligible', { exclusions: decision.exclusions.map(item => ({ accountId: item.accountId, reasons: item.reasons })) });
+    return Object.freeze({ accountId: decision.selectedAccountId, decision });
+  }
+
   #select(inputs, { requiredCapabilities = [], manualAccountId = null, recovery = false } = {}) {
     this.policy.restore(this.store.listSchedulerServiceState().map(row => ({ accountId: row.account_id, serviceCount: row.service_count })));
     return this.policy.select(this.#policyInputs(inputs), { requiredCapabilities, manualAccountId, recovery, allowQueue: true });

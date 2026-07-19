@@ -172,6 +172,48 @@ test('no eligible account and unsupported client fail closed with typed redacted
   assert.equal(incompatible.status, 400); assert.equal((await incompatible.json()).error.code, 'protocol-incompatible');
 });
 
+test('stateless auxiliary GETs pass through with swapped credentials and no turn, binding, or admission', async t => {
+  const observed = [];
+  const fx = await fixture(t, { upstreamHandler: (request, response) => {
+    observed.push({ method: request.method, path: request.url, authorization: request.headers.authorization, tokenAuth: request.headers['x-xai-token-auth'] });
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ ok: true, path: request.url, subscription: { tier: 'grok-pro' } }));
+  } });
+  const identity = { clientId: crypto.randomUUID(), conversationId: crypto.randomUUID(), turnId: crypto.randomUUID(), operation: 'new' };
+  // grok 0.2.103 issues these as pre-flight GETs before any /responses turn exists.
+  for (const auxPath of ['/v1/models', '/v1/settings', '/v1/feedback/config', '/v1/user?include=subscription']) {
+    const headers = wrapperHeaders(identity); headers['x-grok-pool-client-version'] = '0.2.103';
+    const response = await fetch(`${fx.proxyUrl}${auxPath}`, { method: 'GET', headers });
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.equal(payload.ok, true);
+  }
+  // /v1/user?include=subscription returns the selected account's real subscription via swap.
+  const userCall = observed.find(entry => entry.path.startsWith('/user'));
+  assert.ok(userCall, 'user endpoint reached upstream with /v1 stripped');
+  assert.equal(userCall.path, '/user?include=subscription');
+  // Credentials were swapped to the selected account on every stateless auxiliary call.
+  assert.equal(observed.length, 4);
+  assert.equal(observed.every(entry => entry.authorization === 'Bearer synthetic-access-0'), true);
+  assert.equal(observed.every(entry => entry.tokenAuth === 'xai-grok-cli'), true);
+  // No conversation turn, binding, request, attempt, or scheduler admission was created.
+  assert.equal(fx.store.rawForVerification('SELECT count(*) AS count FROM turns')[0].count, 0);
+  assert.equal(fx.store.rawForVerification('SELECT count(*) AS count FROM bindings')[0].count, 0);
+  assert.equal(fx.store.rawForVerification('SELECT count(*) AS count FROM requests')[0].count, 0);
+  assert.equal(fx.store.rawForVerification('SELECT count(*) AS count FROM attempts')[0].count, 0);
+  assert.equal(fx.store.rawForVerification('SELECT count(*) AS count FROM scheduler_admissions')[0].count, 0);
+});
+
+test('turn-scoped auxiliary still requires an accepted turn', async t => {
+  let upstreamCalls = 0;
+  const fx = await fixture(t, { upstreamHandler: (_request, response) => { upstreamCalls += 1; response.writeHead(200, { 'content-type': 'application/json' }); response.end('{}'); } });
+  const identity = { clientId: crypto.randomUUID(), conversationId: crypto.randomUUID(), turnId: crypto.randomUUID(), operation: 'new' };
+  const response = await fetch(`${fx.proxyUrl}/v1/sessions/${crypto.randomUUID()}/signals`, { method: 'POST', headers: wrapperHeaders(identity), body: '{}' });
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error.code, 'conversation-not-found');
+  assert.equal(upstreamCalls, 0);
+});
+
 test('assembled admission queues FIFO and rejects bounded overload without leaking work', async t => {
   let releaseFirst; const firstGate = new Promise(resolve => { releaseFirst = resolve; }); let upstreamCalls = 0;
   const fx = await fixture(t, { schedulerConfig: { perAccountLimit: 1, globalLimit: 1, maxQueued: 1, queueTimeoutMs: 500 }, upstreamHandler: async (_request, response) => {

@@ -68,8 +68,29 @@ test('adapter rejects unknown routes, route mismatch, credentials, unsafe extens
 
 test('adapter classifies every accepted model and auxiliary route', () => {
   assert.deepEqual(classifyProtocolRoute('/responses'), { group: 'model', routeClass: 'model' });
-  for (const route of ['/models', '/settings', '/feedback/config', '/bundle/archive', '/traces', '/sessions/id/signals', '/sessions/id/turn-deltas']) {
+  for (const route of ['/models', '/settings', '/user', '/feedback/config', '/bundle/archive', '/subagents/bundle', '/traces', '/sessions/id/signals', '/sessions/id/turn-deltas']) {
     assert.deepEqual(classifyProtocolRoute(route), { group: 'auxiliary', routeClass: 'model-auxiliary' });
+  }
+  // grok 0.2.103 keeps the /v1 API prefix; classification normalizes it away.
+  for (const route of ['/v1/responses']) assert.deepEqual(classifyProtocolRoute(route), { group: 'model', routeClass: 'model' });
+  for (const route of ['/v1/models', '/v1/settings', '/v1/user', '/v1/user?include=subscription', '/v1/feedback/config']) {
+    assert.deepEqual(classifyProtocolRoute(route), { group: 'auxiliary', routeClass: 'model-auxiliary' });
+  }
+});
+
+test('supported client set accepts 0.2.103 and is env-extensible', () => {
+  assert.equal(compatibilityForClient('0.2.93').action, 'allow');
+  assert.equal(compatibilityForClient('0.2.103').action, 'allow');
+  assert.equal(compatibilityForClient('99.0.0').action, 'reject');
+  const previous = process.env.GROK_POOL_SUPPORTED_CLIENTS;
+  process.env.GROK_POOL_SUPPORTED_CLIENTS = '0.3.0, 0.3.1';
+  try {
+    assert.equal(compatibilityForClient('0.3.0').action, 'allow');
+    assert.equal(compatibilityForClient('0.3.1').action, 'allow');
+    assert.equal(compatibilityForClient('0.2.103').action, 'allow');
+  } finally {
+    if (previous === undefined) delete process.env.GROK_POOL_SUPPORTED_CLIENTS;
+    else process.env.GROK_POOL_SUPPORTED_CLIENTS = previous;
   }
 });
 

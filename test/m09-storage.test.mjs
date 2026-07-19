@@ -224,6 +224,11 @@ test('events are content-free idempotent causally ordered and bounded', async t 
   assert.equal(store.listEvents({ requestId: ids.request, limit: 1 }).length, 1);
   assert.throws(() => store.ingestEvent({ ...event, eventId: crypto.randomUUID(), sequence: 1, payload: { refreshToken: 'canary' } }), error => error.code === 'forbidden-field');
   assert.throws(() => store.ingestEvent({ ...event, eventId: crypto.randomUUID(), sequence: 1, payload: { value: 'Bearer canary-value' } }), error => error.code === 'forbidden-value');
+  // A standalone xai credential value is still rejected...
+  assert.throws(() => store.ingestEvent({ ...event, eventId: crypto.randomUUID(), sequence: 1, payload: { value: 'xai-realcredential0value' } }), error => error.code === 'forbidden-value');
+  // ...but a stripped-header NAME (metadata, not a secret) that merely contains the xai- token as
+  // a substring is allowed — grok 0.2.103 sends x-xai-token-auth, which the adapter lists by name.
+  assert.equal(store.ingestEvent({ ...event, eventId: crypto.randomUUID(), sequence: 1, payload: { removedHeaders: ['authorization', 'x-xai-token-auth', 'x-grok-user-id'] } }).inserted, true);
   assert.throws(() => store.listEvents({ requestId: ids.request, limit: 0 }), error => error.code === 'invalid-limit');
 });
 

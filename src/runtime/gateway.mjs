@@ -138,6 +138,58 @@ export class AssembledRequestGateway {
     this.maxFrameBytes = maxFrameBytes;
   }
 
+  // Stateless auxiliary passthrough (/models, /settings, /user, /feedback/config). These are
+  // pre-flight config/user GETs that precede any /responses turn, so they cannot be attached to a
+  // conversation turn. We select an eligible account through the scheduler policy WITHOUT claiming
+  // an admission slot or creating a binding, swap the two credential headers, and stream the real
+  // upstream response straight back. Because no request/turn/attempt rows exist, protocol events
+  // are not ingested (they would violate the events table's foreign keys) — this path is
+  // deliberately observability-light. Scheduler health is still recorded so a bad credential on
+  // an account cools it off just as the model path would.
+  async #handleStatelessAuxiliary({ request, response, conversation, body, path, runtimeAdmission, limits, started }) {
+    const selection = this.scheduler.selectStateless({
+      inputs: await this.schedulerInputs({ context: conversation.context, identity: conversation.identity }),
+    });
+    const attemptId = crypto.randomUUID();
+    let result;
+    await this.vault.withAccessToken(selection.accountId, async accessToken => {
+      let adapted;
+      try {
+        adapted = adaptProtocolRequest({
+          context: conversation.context, attemptId, method: request.method, url: path,
+          headers: request.headers, body,
+          selectedCredential: { authorization: `Bearer ${accessToken}`, tokenAuth: this.tokenAuth },
+          now: () => this.now().toISOString(),
+        });
+      } catch {
+        throw new GatewayError('protocol-incompatible', 'protocol request is incompatible', { status: 400 });
+      }
+      result = await transportProtocolResponse({
+        target: `${this.upstreamBaseUrl}${adapted.wire.pathAndQuery}`,
+        method: adapted.wire.method,
+        headers: adapted.wire.headers,
+        body: adapted.wire.body,
+        downstream: response,
+        clientRequest: request,
+        requestSignal: runtimeAdmission.signal,
+        fetchImpl: this.fetchImpl,
+        requestTimeoutMs: limits.requestTimeoutMs,
+        idleTimeoutMs: this.config.idleStreamTimeoutMs,
+        maxFrameBytes: this.maxFrameBytes,
+        now: () => this.now().toISOString(),
+      });
+    });
+    const failed = Boolean(result.outcome || result.status >= 400 || result.malformed);
+    try {
+      if (!failed) this.scheduler.recordSuccess(selection.accountId);
+      else {
+        const classification = failureClass(result);
+        if (['authorization', 'rate-limit-or-exhaustion', 'upstream-server', 'network', 'timeout'].includes(classification)) this.scheduler.recordFailure(selection.accountId, classification);
+      }
+    } catch {}
+    return Object.freeze({ contractVersion: assembledGatewayContractVersion, requestId: conversation.context.requestId, attemptId, accountId: selection.accountId, result, durationMs: this.now().getTime() - started });
+  }
+
   handle = async (request, response) => {
     const started = this.now().getTime();
     const requestController = new AbortController();
@@ -169,6 +221,12 @@ export class AssembledRequestGateway {
         throw new GatewayError(error?.message === 'unsupported-client-version' ? 'protocol-incompatible' : 'invalid-conversation-identity', 'wrapper conversation identity is invalid', { status: 400 });
       }
       const path = protocolPath(request.url);
+      if (route.auxScope === 'stateless') {
+        // Stateless auxiliary passthrough: select an account, swap credentials, forward. No
+        // conversation turn is begun, no binding pinned, and nothing is persisted — so these
+        // pre-flight GETs need no accepted turn (unlike turn-scoped auxiliary below).
+        return await this.#handleStatelessAuxiliary({ request, response, conversation, body, path, runtimeAdmission, limits, started });
+      }
       const existing = this.sessions.history(conversation.identity.conversationId);
       if (route.routeClass === 'model') {
         this.sessions.begin({
@@ -217,7 +275,10 @@ export class AssembledRequestGateway {
       };
       emitOperational({ eventType: 'runtime.request.admitted', producer: 'M01', sourceObservationId: `gateway-admitted:${conversation.context.requestId}`, account: false, data: { routeClass: route.routeClass, deadlineAt: conversation.context.deadlineAt, clientVersion: conversation.context.clientVersion.value } });
       const lifecycle = this.sessions.history(conversation.identity.conversationId).conversation;
-      emitOperational({ eventType: 'conversation.lifecycle.changed', producer: 'M05', sourceObservationId: `gateway-conversation:${conversation.identity.turnId}`, account: false, data: { operation: conversation.identity.operation, previousState: existing?.conversation.lifecycle_state ?? null, newState: lifecycle.lifecycle_state, contextQuality: lifecycle.context_quality, ownershipQuality: lifecycle.ownership_quality, version: lifecycle.version } });
+      // Keyed on the request, not the turn: grok 0.2.103's agent loop makes several requests
+      // (multiple /responses plus turn-scoped auxiliary) under one wrapper turn id, and each
+      // observes the lifecycle. A turn-keyed observation id would collide on the second request.
+      emitOperational({ eventType: 'conversation.lifecycle.changed', producer: 'M05', sourceObservationId: `gateway-conversation:${conversation.context.requestId}`, account: false, data: { operation: conversation.identity.operation, previousState: existing?.conversation.lifecycle_state ?? null, newState: lifecycle.lifecycle_state, contextQuality: lifecycle.context_quality, ownershipQuality: lifecycle.ownership_quality, version: lifecycle.version } });
       emitOperational({ eventType: 'scheduler.candidates.built', producer: 'M04', sourceObservationId: `gateway-candidates:${schedulerAdmission.admission.id}`, data: { candidateCount: schedulerAdmission.decision.candidates.length, excludedCount: schedulerAdmission.decision.exclusions.length, policyVersion: schedulerAdmission.decision.policyVersion } });
       emitOperational({ eventType: 'scheduler.selection.made', producer: 'M04', sourceObservationId: `gateway-selection:${schedulerAdmission.admission.id}`, data: { reasonCode: schedulerAdmission.decision.reasonCode, policyVersion: schedulerAdmission.decision.policyVersion, candidateCount: schedulerAdmission.decision.candidates.length } });
       const binding = this.store.getBinding(conversation.identity.conversationId);

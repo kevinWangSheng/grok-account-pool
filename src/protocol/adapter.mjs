@@ -4,10 +4,23 @@ import { assertNoSecrets } from '../evidence/redaction.mjs';
 import { validateRequestContext } from '../runtime/request-context.mjs';
 
 export const protocolContractVersion = 'grok-cli-pool-protocol/v1';
-const SUPPORTED_CLIENTS = new Set(['0.2.93']);
+// grok CLI builds whose wire protocol has been verified end-to-end against the pool. The set
+// is env-extensible (GROK_POOL_SUPPORTED_CLIENTS, comma-separated) so a newly shipped CLI can
+// be accepted without a code change once its protocol is confirmed. Resolved per call so tests
+// and operators can set the env var after this module is imported.
+const BASE_SUPPORTED_CLIENTS = ['0.2.93', '0.2.103'];
+function supportedClients() {
+  const extra = (process.env.GROK_POOL_SUPPORTED_CLIENTS ?? '')
+    .split(',').map(value => value.trim()).filter(Boolean);
+  return new Set([...BASE_SUPPORTED_CLIENTS, ...extra]);
+}
 const REQUEST_CREDENTIALS = new Set([
   'authorization', 'cookie', 'proxy-authorization', 'x-xai-token-auth',
-  'x-email', 'x-userid', 'x-teamid',
+  // Caller-identity headers. The pool replaces the account by swapping authorization +
+  // x-xai-token-auth, so upstream must derive identity from the swapped token — the caller's
+  // own identity headers are stripped. grok 0.2.103 adds x-grok-user-id alongside the older
+  // x-userid; both are the caller's identity and are stripped for the same reason.
+  'x-email', 'x-userid', 'x-teamid', 'x-grok-user-id',
 ]);
 const OWNED_IDENTITY = new Set([
   'x-grok-pool-client-id', 'x-grok-pool-conversation-id',
@@ -22,6 +35,11 @@ const KNOWN_SAFE_REQUEST = new Set([
   'x-grok-model-override', 'x-request-id',
   'x-compaction-at', 'x-grok-agent-id', 'x-grok-client-identifier', 'x-grok-client-version',
   'x-grok-conv-id', 'x-grok-req-id', 'x-grok-session-id', 'x-grok-turn-idx',
+  // grok 0.2.103 additions. x-grok-client-mode is a client hint (e.g. "headless").
+  // x-authenticateresponse is a per-request client value the CLI attaches for response
+  // authentication; it is not a pool-owned credential, so it is forwarded verbatim like the
+  // other correlation headers (listed here so it is not caught by the credential-like guard).
+  'x-grok-client-mode', 'x-authenticateresponse',
 ]);
 const CREDENTIAL_LIKE = /(?:auth|cookie|credential|secret|token|api[-_]?key|private[-_]?key)/i;
 const EVENT_TYPES = new Set([
@@ -50,9 +68,12 @@ function lowerHeaders(headers = {}) {
 
 export function classifyProtocolRoute(rawUrl) {
   const url = new URL(rawUrl, 'http://protocol.local');
-  if (url.pathname === '/responses') return { group: 'model', routeClass: 'model' };
-  if (/^\/(?:models|settings|feedback\/config|bundle\/archive|traces)$/.test(url.pathname)
-    || /^\/sessions\/[^/]+\/(?:signals|turn-deltas)$/.test(url.pathname)) {
+  let pathname = url.pathname;
+  if (pathname === '/v1' || pathname.startsWith('/v1/')) pathname = pathname.slice(3) || '/';
+  if (pathname === '/responses') return { group: 'model', routeClass: 'model' };
+  if (/^\/(?:models|settings|user|feedback\/config|traces)$/.test(pathname)
+    || pathname.startsWith('/bundle/') || pathname.startsWith('/subagents/')
+    || /^\/sessions\/[^/]+\/(?:signals|turn-deltas)$/.test(pathname)) {
     return { group: 'auxiliary', routeClass: 'model-auxiliary' };
   }
   throw new Error('unsupported-protocol-route');
@@ -62,7 +83,7 @@ export function compatibilityForClient(version) {
   if (version == null || version === 'unknown') {
     return Object.freeze({ status: 'unknown', action: 'warn-undetectable', reason: 'client-version-undetectable' });
   }
-  if (SUPPORTED_CLIENTS.has(version)) {
+  if (supportedClients().has(version)) {
     return Object.freeze({ status: 'conditional', action: 'allow', reason: 'accepted-version-row' });
   }
   return Object.freeze({ status: 'unsupported', action: 'reject', reason: 'client-version-unverified' });
