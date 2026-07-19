@@ -16,6 +16,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 
 import { OAuthLifecycleService } from '../src/accounts/oauth-lifecycle.mjs';
@@ -151,6 +152,32 @@ function createRealOAuthServiceFactory({ endpoints, clientId, redirectUri, scope
   });
 }
 
+// The provider validates redirect_uri against the client registration. The only
+// redirect shape known from the reverse-engineered CLI client (pool.mjs) is
+// http://127.0.0.1:8787/callback, so we default to exactly that and run a tiny
+// loopback forwarder on it that 302s into the SPA's /oauth/callback route.
+// Returns null when the redirect already lives on the management origin.
+async function startCallbackForwarder({ redirectUri, managementOrigin }) {
+  const target = new URL(redirectUri);
+  if (`${target.protocol}//${target.host}` === managementOrigin) return null;
+  const server = http.createServer((request, response) => {
+    const url = new URL(request.url, `http://${target.host}`);
+    if (request.method === 'GET' && url.pathname === target.pathname) {
+      response.writeHead(302, {
+        location: `${managementOrigin}/oauth/callback${url.search}`,
+        'cache-control': 'no-store', 'referrer-policy': 'no-referrer',
+      }).end();
+      return;
+    }
+    response.writeHead(404, { 'cache-control': 'no-store' }).end();
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(Number(target.port) || 80, target.hostname, resolve);
+  });
+  return server;
+}
+
 async function loadRuntimeSecrets(dataDir) {
   const secretsPath = path.join(dataDir, 'runtime-secrets.json');
   try {
@@ -195,7 +222,16 @@ export async function startProductionServer({ argv = process.argv.slice(2), env 
   const endpoints = await discoverEndpoints();
 
   const managementOrigin = `http://${hostForUrl(config.host)}:${config.managementPort}`;
-  const redirectUri = `${managementOrigin}/oauth/callback`;
+  // Loopback port is operator-flexible (the legacy prototype exposed it via env),
+  // but the /callback path shape matches the reverse-engineered client. 8788 avoids
+  // colliding with unrelated local services commonly found on 8787.
+  const redirectUri = env.GROK_POOL_OAUTH_REDIRECT_URI || 'http://127.0.0.1:8788/callback';
+  let callbackForwarder = null;
+  try {
+    callbackForwarder = await startCallbackForwarder({ redirectUri, managementOrigin });
+  } catch (error) {
+    throw new Error(`cannot listen on OAuth redirect ${redirectUri} (${error.code ?? error.message}); free the port or set GROK_POOL_OAUTH_REDIRECT_URI`);
+  }
   const oauthServiceFactory = createRealOAuthServiceFactory({
     endpoints, clientId: CLIENT_ID, redirectUri, scopes: OAUTH_SCOPES,
     readClientSecret: () => secretStore.read(), now: () => new Date(),
@@ -216,12 +252,13 @@ export async function startProductionServer({ argv = process.argv.slice(2), env 
 
   const modelOrigin = `http://${hostForUrl(config.host)}:${supervisor.application.address()?.port ?? config.modelPort}`;
   logInfo(`data directory: ${config.dataDir}`);
+  if (callbackForwarder) logInfo(`OAuth redirect: ${redirectUri} (forwarding to ${managementOrigin}/oauth/callback)`);
   logInfo(`management + web UI: ${supervisor.application.managementOrigin() ?? managementOrigin}`);
   logInfo(`grok CLI upstream (proxy): ${modelOrigin}/v1  →  ${UPSTREAM_BASE_URL}`);
   logInfo(`point the Grok CLI at it with: GROK_CLI_CHAT_PROXY_BASE_URL=${modelOrigin}/v1`);
   if (!fsSync.existsSync(path.join(webRoot, 'index.html'))) logWarn(`web UI assets not found at ${webRoot}; run "npm run web:build" (management UI will return 503)`);
 
-  return Object.freeze({ supervisor, config: loaded, endpoints, managementOrigin: supervisor.application.managementOrigin() ?? managementOrigin, modelOrigin });
+  return Object.freeze({ supervisor, callbackForwarder, config: loaded, endpoints, managementOrigin: supervisor.application.managementOrigin() ?? managementOrigin, modelOrigin });
 }
 
 const invokedDirectly = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname);
@@ -232,6 +269,7 @@ if (invokedDirectly) {
   const shutdown = async signal => {
     if (closing) return; closing = true;
     logInfo(`received ${signal}, shutting down`);
+    try { started.callbackForwarder?.close(); } catch { /* best effort */ }
     try { await started.supervisor.shutdown(); } catch (error) { logWarn(`shutdown error: ${error.message}`); }
     process.exit(0);
   };
