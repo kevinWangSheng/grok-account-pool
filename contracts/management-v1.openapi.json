@@ -32,6 +32,9 @@
     "/dashboard": {
       "get": { "operationId": "getDashboard", "tags": ["system"], "x-implementation-task": "M10-T02", "x-backend-owner": ["M01", "M03", "M04", "M07", "M08"], "x-m11-consumer": ["M11-T02"], "responses": { "200": { "$ref": "#/components/responses/Dashboard" }, "default": { "$ref": "#/components/responses/Error" } } }
     },
+    "/cli-connection": {
+      "get": { "operationId": "getCliConnection", "tags": ["system"], "x-implementation-task": "M10-T02", "x-backend-owner": ["M01", "M02"], "x-m11-consumer": ["M11-T01", "M11-T02"], "responses": { "200": { "$ref": "#/components/responses/CliConnection" }, "default": { "$ref": "#/components/responses/Error" } } }
+    },
     "/pool": {
       "get": { "operationId": "getPool", "tags": ["accounts"], "x-implementation-task": "M10-T02", "x-backend-owner": ["M03", "M04", "M07"], "x-m11-consumer": ["M11-T02"], "responses": { "200": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } }
     },
@@ -190,6 +193,7 @@
       "TransportHealth": { "description": "Management transport lifecycle status", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TransportHealth" } } } },
       "Health": { "description": "Health and readiness", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Health" } } } },
       "Dashboard": { "description": "Consistent dashboard snapshot", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Dashboard" } } } },
+      "CliConnection": { "description": "grok CLI chat-proxy connection guidance", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CliConnection" } } } },
       "Account": { "description": "Redacted account", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Account" } } } },
       "AccountPage": { "description": "Stable account page", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AccountPage" } } } },
       "GenericPage": { "description": "Stable resource page", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GenericPage" } } } },
@@ -207,6 +211,7 @@
       "PageMetadata": { "type": "object", "additionalProperties": false, "required": ["snapshotId", "nextCursor", "limit", "sort"], "properties": { "snapshotId": { "type": "string", "minLength": 1 }, "nextCursor": { "type": ["string", "null"], "maxLength": 2048 }, "limit": { "type": "integer", "minimum": 1, "maximum": 200 }, "sort": { "type": "string", "minLength": 1 }, "total": { "type": ["integer", "null"], "minimum": 0 } } },
       "Health": { "type": "object", "required": ["status", "ready", "dependencies"], "properties": { "status": { "enum": ["healthy", "degraded", "blocked", "unavailable", "incompatible"] }, "ready": { "type": "boolean" }, "dependencies": { "type": "array", "items": { "type": "object" } } } },
       "Dashboard": { "type": "object", "required": ["snapshotId", "accounts", "requests", "sessions", "capacity"], "properties": { "snapshotId": { "type": "string" }, "accounts": { "type": "object" }, "requests": { "type": "object" }, "sessions": { "type": "object" }, "capacity": { "$ref": "#/components/schemas/SourceQuality" } } },
+      "CliConnection": { "type": "object", "required": ["contractVersion", "modelGateway", "recommendedEnv"], "properties": { "contractVersion": { "type": "string" }, "modelGateway": { "type": "object", "required": ["available", "origin", "chatCompletionsBaseUrl"], "properties": { "available": { "type": "boolean" }, "origin": { "type": ["string", "null"] }, "chatCompletionsBaseUrl": { "type": ["string", "null"] } } }, "recommendedEnv": { "type": "object", "required": ["name", "value", "line"], "properties": { "name": { "const": "GROK_CLI_CHAT_PROXY_BASE_URL" }, "value": { "type": ["string", "null"] }, "line": { "type": ["string", "null"] } } } } },
       "Account": { "type": "object", "required": ["id", "label", "state", "health", "quota", "revision"], "properties": { "id": { "type": "string" }, "label": { "type": ["string", "null"] }, "state": { "type": "string" }, "health": { "type": "string" }, "quota": { "$ref": "#/components/schemas/SourceQuality" }, "revision": { "type": "string" } } },
       "AccountPage": { "type": "object", "required": ["items", "snapshotId"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/Account" } }, "nextCursor": { "type": ["string", "null"] }, "snapshotId": { "type": "string" } } },
       "GenericPage": { "type": "object", "required": ["items", "snapshotId"], "properties": { "items": { "type": "array", "items": {} }, "nextCursor": { "type": ["string", "null"] }, "snapshotId": { "type": "string" } } },

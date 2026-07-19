@@ -121,11 +121,72 @@ export class AccountManagementService {
     return freeze({ replayed: result.replayed, auditId: result.auditId ?? null, account: this.get(handle), result: result.result });
   }
 
+  // One-click removal. removeAccount succeeds from ANY non-removed state: the service
+  // orchestrates disable (if the account still admits traffic) → force-unbind lingering
+  // sessions → removeWithCleanup, re-reading the account revision after each mutating
+  // sub-step (the version chain increments) and leaving a distinct audit record per step.
+  // The caller's expectedVersion gates the FIRST mutating sub-step (409 conflict semantics
+  // preserved); later sub-steps gate on the re-read revision. On failure the raised error
+  // names the sub-step that failed and preserves the underlying code's HTTP status class.
   remove(handle, { expectedVersion, idempotencyKey, actor = 'operator', reasonCode = 'management.account.remove' } = {}) {
     if (!this.oauthService) throw new AccountManagementError('oauth-service-unavailable', 'OAuth service is unavailable');
-    const account = this.#resolveAccount(handle);
-    const result = this.accountService.removeWithCleanup({ accountId: account.id, expectedVersion, idempotencyKey, actorType: actor, reasonCode, cleanup: () => this.oauthService.removeCredentials(account.id) });
+    const accountId = this.#resolveAccount(handle).id;
+    const store = this.accountService.store;
+
+    let account = store.getAccount(accountId);
+    if (!account) throw new AccountManagementError('account-not-found', 'account does not exist');
+    let expected = expectedVersion;
+
+    // Step 1 — pre-disable: an enabled/draining account must stop admitting before removal.
+    if (['enabled', 'draining'].includes(account.administrative_state)) {
+      this.#removeStep('pre-disable', () => this.accountService.control({
+        accountId, operation: 'disable', expectedVersion: expected,
+        idempotencyKey: this.#removeStepKey(idempotencyKey, 'pre-disable'),
+        actorType: actor, reasonCode: 'management.account.remove-pre-disable',
+      }));
+      account = store.getAccount(accountId); expected = account.version; // re-read revision
+    }
+
+    // Step 2 — force-unbind: release any lingering session bindings so removal's
+    // zero-binding invariant holds. Conversations rebind on their next request, matching
+    // the 429-cooldown release semantics. Idempotent: already-released bindings are skipped.
+    this.#removeStep('unbind-sessions', () => this.#releaseAccountBindings({ accountId, idempotencyKey, actor }));
+    account = store.getAccount(accountId); expected = account.version;
+
+    // Step 3 — terminal removal + owning credential cleanup.
+    const result = this.#removeStep('remove', () => this.accountService.removeWithCleanup({
+      accountId, expectedVersion: expected, idempotencyKey, actorType: actor, reasonCode,
+      cleanup: () => this.oauthService.removeCredentials(accountId),
+    }));
     return freeze({ replayed: result.replayed, auditId: result.auditId ?? null, account: this.get(handle), result: result.result });
+  }
+
+  #removeStepKey(idempotencyKey, step) { return `${idempotencyKey}:${step}`; }
+
+  #removeStep(step, fn) {
+    try { return fn(); }
+    catch (error) {
+      if (error instanceof AccountManagementError) throw error;
+      // Preserve the underlying code so its HTTP status class (e.g. compare-and-set-conflict
+      // → 409) is unchanged, while naming the failing sub-step in message and details.
+      const code = typeof error?.code === 'string' ? error.code : 'account-remove-step-failed';
+      throw new AccountManagementError(code, `account removal failed during ${step}: ${error?.message ?? 'unknown error'}`, { step, cause: code });
+    }
+  }
+
+  #releaseAccountBindings({ accountId, idempotencyKey, actor }) {
+    const store = this.accountService.store;
+    const bindings = store.listUnreleasedBindings(accountId);
+    if (!bindings.length) return { released: 0 };
+    const at = this.now().toISOString();
+    // Release + audit atomically: a committed audit implies zero remaining bindings, so a
+    // retry short-circuits above and the stable audit id can never collide.
+    store.transaction(() => {
+      for (const binding of bindings) store.bindConversation({ conversationId: binding.conversation_id, accountId, expectedVersion: binding.version, state: 'released', at });
+      const auditId = uuidFrom(crypto.createHmac('sha256', this.handleKey).update(`account-unbind\0${accountId}\0${idempotencyKey}`).digest('hex'));
+      store.appendAudit({ auditId, actorType: actor, action: 'account.sessions-unbound', targetType: 'account', targetPseudonym: this.accountHandle(accountId), observedAt: at, payload: freeze({ reasonCode: 'management.account.remove-force-unbind', releasedBindings: bindings.length }) });
+    });
+    return { released: bindings.length };
   }
 
   #oauthAudit({ action, target = 'oauth-workflow', payload, actor = 'operator', idempotencyKey = null }) {

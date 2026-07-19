@@ -153,6 +153,20 @@
     },
     {
       "method": "GET",
+      "route": "/cli-connection",
+      "operationId": "getCliConnection",
+      "backendOwners": [
+        "M01",
+        "M02"
+      ],
+      "m11Consumers": [
+        "M11-T01",
+        "M11-T02"
+      ],
+      "implementationTask": "M10-T02"
+    },
+    {
+      "method": "GET",
       "route": "/compatibility",
       "operationId": "getCompatibility",
       "backendOwners": [

@@ -360,7 +360,7 @@ function AccountDetail({ accountId, navigate, live, snapshotTick, fallback, onCh
           <p>This permanently deletes the stored credential and takes the account out of the pool. Exactly what happens:</p>
           <div className="impact">
             <div className="impact-row"><span className="k">credential</span><p><b>Deleted from the vault.</b> You would need to sign in again to re-add this account.</p></div>
-            <div className="impact-row"><span className="k">scheduling</span><p><b>{boundSessions === 0 && account.state !== 'enabled' ? 'No impact.' : 'Sessions are migrated first.'}</b> {boundSessions === 0 && account.state !== 'enabled' ? `Account is ${account.state} with 0 bound sessions — no conversation is interrupted.` : `${boundSessions} bound session${boundSessions === 1 ? '' : 's'} will move to other accounts before removal completes.`}</p></div>
+            <div className="impact-row"><span className="k">scheduling</span><p><b>{boundSessions === 0 ? 'No sessions to move.' : 'Sessions are released first.'}</b> {boundSessions === 0 ? `${account.state === 'enabled' ? 'The account is disabled, then removed' : `Account is ${account.state}`} — no conversation is interrupted.` : `${boundSessions} bound session${boundSessions === 1 ? '' : 's'} unbind and rebind to another account on the next request before removal completes.`}</p></div>
             <div className="impact-row"><span className="k">history</span><p><b>Kept.</b> Past requests, usage and audit records remain under its anonymous id.</p></div>
           </div>
           <div className="recover"><b>Recovery:</b> removal cannot be undone. To use this account again later, add it as a new account and authorize it (about a minute).</div>

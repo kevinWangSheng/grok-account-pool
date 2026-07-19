@@ -1,3 +1,5 @@
+import { accountManagementContractVersion } from '../../accounts/management-service.mjs';
+
 function version(value) {
   const match = /^revision-(\d+)$/.exec(String(value ?? ''));
   if (!match) { const error = new Error('account revision precondition is invalid'); error.code = 'invalid-precondition'; throw error; }
@@ -30,8 +32,12 @@ function operation(name, result, status = 'succeeded') {
   return { ...result, ...(result.status && result.status !== status ? { domainStatus: result.status } : {}), operationId: name, status, auditId: result.auditId };
 }
 
-export function createT02Handlers({ accountManagement, runtime = null, operationalQuery = null } = {}) {
+export function createT02Handlers({ accountManagement, runtime = null, operationalQuery = null, modelOrigin = null } = {}) {
   if (!accountManagement) throw new TypeError('account management service is required');
+  const resolveModelOrigin = () => {
+    const origin = typeof modelOrigin === 'function' ? modelOrigin() : modelOrigin;
+    return typeof origin === 'string' && origin ? origin : null;
+  };
   return Object.freeze({
     getDashboard: async () => {
       const dashboard = accountManagement.dashboard({ runtimeHealth: await runtime?.checkHealth?.() ?? runtime?.status?.() ?? null, operational: await operationalQuery?.summary?.() ?? null });
@@ -45,6 +51,15 @@ export function createT02Handlers({ accountManagement, runtime = null, operation
       } };
     },
     getPool: async () => ({ status: 200, body: accountManagement.dashboard({ runtimeHealth: await runtime?.checkHealth?.() ?? null }).pool }),
+    getCliConnection: async () => {
+      const origin = resolveModelOrigin();
+      const chatCompletionsBaseUrl = origin ? `${origin}/v1` : null;
+      return { status: 200, body: {
+        contractVersion: accountManagementContractVersion,
+        modelGateway: { available: Boolean(origin), origin, chatCompletionsBaseUrl },
+        recommendedEnv: { name: 'GROK_CLI_CHAT_PROXY_BASE_URL', value: chatCompletionsBaseUrl, line: chatCompletionsBaseUrl ? `GROK_CLI_CHAT_PROXY_BASE_URL=${chatCompletionsBaseUrl}` : null },
+      } };
+    },
     listAccounts: async context => {
       const page = accountManagement.list({
         cursor: context.url.searchParams.get('cursor'), limit: Number(context.url.searchParams.get('limit') ?? 100),
@@ -93,7 +108,7 @@ export function createT02Handlers({ accountManagement, runtime = null, operation
 }
 
 export const t02OperationIds = Object.freeze([
-  'getDashboard', 'getPool', 'listAccounts', 'getAccount', 'updateAccount', 'removeAccount',
+  'getDashboard', 'getCliConnection', 'getPool', 'listAccounts', 'getAccount', 'updateAccount', 'removeAccount',
   'startAuthorization', 'getAuthorizationStatus', 'launchAuthorization', 'completeAuthorization',
   'cancelAuthorization', 'reauthorizeAccount', 'refreshAccountAuthorization',
 ]);

@@ -1004,6 +1004,11 @@ export class Phase2Store {
     return this.#database.prepare("SELECT count(*) AS count FROM bindings WHERE account_id=? AND state<>'released'").get(accountId.toLowerCase()).count;
   }
 
+  listUnreleasedBindings(accountId) {
+    uuid(accountId, 'accountId');
+    return Object.freeze(this.#database.prepare("SELECT * FROM bindings WHERE account_id=? AND state<>'released' ORDER BY bound_at,conversation_id").all(accountId.toLowerCase()).map(mapRow));
+  }
+
   setSetting(key, value, { expectedVersion = null, at = this.now().toISOString() } = {}) {
     this.#writeGuard();
     if (typeof key !== 'string' || !/^[a-z][a-z0-9.-]{0,127}$/.test(key) || FORBIDDEN_KEY.test(key)) throw new StorageError('invalid-setting-key', 'setting key is invalid');

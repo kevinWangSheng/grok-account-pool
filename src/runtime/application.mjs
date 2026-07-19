@@ -75,12 +75,19 @@ export async function startPhase2Application({
         const liveHub = new LiveEventHub({ latestCursor: store.eventDiagnostics().latestCursor });
         const derivedKey = label => crypto.createHmac('sha256', managementProtectionKey).update(label).digest();
         const activeOAuthService = oauthServiceFactory ? await oauthServiceFactory({ store, vault, keyProvider, now }) : oauthService;
+        // Lazily resolved so it reflects the actually-bound model port even when
+        // config.modelPort is 0; the model server binds below before any request lands.
+        const modelOrigin = () => {
+          const address = server?.address();
+          if (!address || typeof address !== 'object') return null;
+          return `http://${config.host === '::1' ? '[::1]' : config.host}:${address.port}`;
+        };
         management = createManagementRuntimeServices({
           store, vault, keyProvider, runtime, config, pseudonymizer, pseudonymKey, schedulerService, sessionService: sessions,
           oauthService: activeOAuthService, liveHub, cursorKey: derivedKey('cursor'), handleKey: derivedKey('handle'),
           confirmationKey: derivedKey('restore-confirmation'), restoreExecutor: managementRestoreExecutor,
           restoreOrchestrator: managementRestoreOrchestrator, secretWriter: managementSecretWriter,
-          secretConfigured: managementSecretConfigured, now,
+          secretConfigured: managementSecretConfigured, modelOrigin, now,
         });
         gateway = new AssembledRequestGateway({
           runtime, store, sessionService: sessions, schedulerService, credentialVault: vault,

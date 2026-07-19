@@ -27,6 +27,7 @@ export function createManagementRuntimeServices({
   oauthService = null, liveHub = null, cursorKey, handleKey, confirmationKey,
   backupRoot = null, restoreExecutor = null,
   restoreOrchestrator = null, secretWriter = async () => {}, secretConfigured = () => false,
+  modelOrigin = null,
   now = () => new Date(),
 } = {}) {
   if (!store || !vault || !keyProvider || !runtime || !config || !pseudonymizer || !sessionService) throw new TypeError('management runtime dependencies are required');
@@ -46,7 +47,7 @@ export function createManagementRuntimeServices({
   const settings = new ManagementSettingsService({ store, secretWriter, secretConfigured, now });
   const maintenance = new ManagementMaintenanceService({ store, keyProvider, backupRoot: backupRoot ?? `${path.resolve(config.dataDir)}.backups`, confirmationKey: confirmations, restoreExecutor, now });
   const t04 = new M10T04DomainService({ settings, maintenance, observability, runtime, restoreOrchestrator, now });
-  const t02 = createT02Handlers({ accountManagement, runtime });
+  const t02 = createT02Handlers({ accountManagement, runtime, modelOrigin });
   const migrationActions = {
     recover: ({ migrationId, expectedRevision, idempotencyKey, actor, correlationId }) => store.transaction(() => {
       const operationType = `migration.recover:${migrationId}:${expectedRevision}`;

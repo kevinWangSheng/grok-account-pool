@@ -74,7 +74,7 @@ function seed(application) {
 
 test('M10-V01 independently binds every canonical operation to an executable handler task', async t => {
   const { application } = await fixture(t); const registry = createEndpointRegistry(loadManagementContract());
-  assert.equal(registry.endpoints.length, 45);
+  assert.equal(registry.endpoints.length, 46);
   assert.ok(registry.endpoints.every(endpoint => /^M10-T0[1-4]$/.test(endpoint.implementationTask)));
   const foundation = new Set(['getCompatibility', 'getProtection', 'getOpenApi', 'getEndpointRegistry', 'getTransportHealth']);
   const executable = new Set([...foundation, ...Object.keys(application.management.handlers)]);
@@ -83,11 +83,16 @@ test('M10-V01 independently binds every canonical operation to an executable han
 
 test('M10-V01 exercises assembled dashboard account request session usage and system reads over HTTP', async t => {
   const { application, base } = await fixture(t); seed(application);
-  for (const route of ['/compatibility', '/health', '/readiness', '/dashboard', '/pool', '/accounts', `/requests/${ids.request}`, `/requests/${ids.request}/timeline`, '/requests', '/sessions', `/sessions/${ids.conversation}`, '/migrations', '/usage', '/usage/analytics', '/quota/history', '/settings', '/backups', '/audit', '/diagnostics']) {
+  for (const route of ['/compatibility', '/health', '/readiness', '/dashboard', '/cli-connection', '/pool', '/accounts', `/requests/${ids.request}`, `/requests/${ids.request}/timeline`, '/requests', '/sessions', `/sessions/${ids.conversation}`, '/migrations', '/usage', '/usage/analytics', '/quota/history', '/settings', '/backups', '/audit', '/diagnostics']) {
     const response = await fetch(`${base}${route}`); const payload = await body(response);
     assert.equal(response.status, 200, `${route}: ${JSON.stringify(payload)}`);
     assert.equal(JSON.stringify(payload).includes(ids.account), false, `${route} exposed a raw account identifier`);
   }
+  const cli = await body(await fetch(`${base}/cli-connection`));
+  assert.equal(cli.recommendedEnv.name, 'GROK_CLI_CHAT_PROXY_BASE_URL');
+  assert.equal(cli.modelGateway.available, true);
+  assert.match(cli.modelGateway.chatCompletionsBaseUrl, /\/v1$/);
+  assert.equal(cli.recommendedEnv.line, `GROK_CLI_CHAT_PROXY_BASE_URL=${cli.modelGateway.chatCompletionsBaseUrl}`);
   const accounts = await body(await fetch(`${base}/accounts`)); assert.equal(accounts.items.length, 1);
   const account = await body(await fetch(`${base}/accounts/${accounts.items[0].id}`));
   assert.equal(account.label, 'Verifier account'); assert.match(account.id, /^acct-[0-9a-f]{16}$/);

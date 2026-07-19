@@ -15,6 +15,8 @@ export type Health = { "status": "healthy" | "degraded" | "blocked" | "unavailab
 
 export type Dashboard = { "snapshotId": string; "accounts": {  }; "requests": {  }; "sessions": {  }; "capacity": SourceQuality };
 
+export type CliConnection = { "contractVersion": string; "modelGateway": { "available": boolean; "origin": string | null; "chatCompletionsBaseUrl": string | null }; "recommendedEnv": { "name": "GROK_CLI_CHAT_PROXY_BASE_URL"; "value": string | null; "line": string | null } };
+
 export type Account = { "id": string; "label": string | null; "state": string; "health": string; "quota": SourceQuality; "revision": string };
 
 export type AccountPage = { "items": ReadonlyArray<Account>; "nextCursor"?: string | null; "snapshotId": string };
@@ -39,6 +41,7 @@ export interface ManagementOperationMap {
   "listBackups": { response: {  }; body: never };
   "createBackup": { response: {  }; body: {  } };
   "getBackupStatus": { response: {  }; body: never };
+  "getCliConnection": { response: CliConnection; body: never };
   "getCompatibility": { response: Compatibility; body: never };
   "getDashboard": { response: Dashboard; body: never };
   "getDiagnostics": { response: {  }; body: never };
@@ -96,6 +99,7 @@ const operations = {
   "listBackups": { method: "GET", route: "/backups" },
   "createBackup": { method: "POST", route: "/backups" },
   "getBackupStatus": { method: "GET", route: "/backups/{backupId}" },
+  "getCliConnection": { method: "GET", route: "/cli-connection" },
   "getCompatibility": { method: "GET", route: "/compatibility" },
   "getDashboard": { method: "GET", route: "/dashboard" },
   "getDiagnostics": { method: "GET", route: "/diagnostics" },

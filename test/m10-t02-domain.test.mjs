@@ -120,6 +120,53 @@ test('OAuth management workflows expose only opaque handles, support status/canc
   assert.equal(fx.management.authorizationStatus(cancellable.workflowId).status, 'cancelled');
 });
 
+function auditTrail(fx, handle) {
+  return fx.store.listAudit({ targetType: 'account', targetPseudonym: handle, limit: 100 })
+    .map(row => ({ action: row.action, reasonCode: (() => { try { return JSON.parse(row.payload_json).reasonCode ?? null; } catch { return null; } })() }));
+}
+
+test('L0 one-click remove: already-disabled account removes with no pre-disable sub-step', async t => {
+  const fx = await fixture(t); register(fx.accounts, 1, { authorizationState: 'authorized' }); const handle = fx.management.accountHandle(accountId(1));
+  fx.management.control(handle, { operation: 'disable', expectedVersion: 1, idempotencyKey: 'l0-disabled-pre', reasonCode: 'management.account.disable' });
+  const removed = fx.management.remove(handle, { expectedVersion: 2, idempotencyKey: 'l0-disabled-remove' });
+  assert.equal(removed.replayed, false); assert.equal(removed.account.state, 'removed');
+  const trail = auditTrail(fx, handle);
+  assert.deepEqual([...trail.map(entry => entry.action)].sort(), ['account.disable', 'account.register', 'account.remove']);
+  assert.equal(trail.some(entry => entry.reasonCode === 'management.account.remove-pre-disable'), false);
+  assert.equal(trail.some(entry => entry.action === 'account.sessions-unbound'), false);
+  // Idempotent replay returns the same terminal result without a second audit.
+  const replay = fx.management.remove(handle, { expectedVersion: 2, idempotencyKey: 'l0-disabled-remove' });
+  assert.equal(replay.replayed, true); assert.equal(replay.account.state, 'removed');
+  assert.equal(auditTrail(fx, handle).length, trail.length);
+});
+
+test('L0 one-click remove: enabled account is disabled in-band then removed, audit carries the pre-disable step', async t => {
+  const fx = await fixture(t); register(fx.accounts, 1, { authorizationState: 'authorized' }); const handle = fx.management.accountHandle(accountId(1));
+  assert.equal(fx.management.get(handle).state, 'enabled');
+  const removed = fx.management.remove(handle, { expectedVersion: 1, idempotencyKey: 'l0-enabled-remove' });
+  assert.equal(removed.replayed, false); assert.equal(removed.account.state, 'removed');
+  const trail = auditTrail(fx, handle);
+  assert.deepEqual([...trail.map(entry => entry.action)].sort(), ['account.disable', 'account.register', 'account.remove']);
+  const preDisable = trail.find(entry => entry.action === 'account.disable');
+  assert.equal(preDisable.reasonCode, 'management.account.remove-pre-disable');
+  // Stale precondition against the original enabled revision now conflicts (409 preserved).
+  register(fx.accounts, 2, { authorizationState: 'authorized' }); const other = fx.management.accountHandle(accountId(2));
+  assert.throws(() => fx.management.remove(other, { expectedVersion: 99, idempotencyKey: 'l0-enabled-stale' }), error => error.code === 'compare-and-set-conflict');
+});
+
+test('L0 one-click remove: enabled account with bound sessions force-unbinds before removal', async t => {
+  const fx = await fixture(t); register(fx.accounts, 1, { authorizationState: 'authorized' }); const handle = fx.management.accountHandle(accountId(1));
+  const conversationId = accountId(500); fx.store.createConversation({ id: conversationId, clientId: accountId(501), at });
+  fx.store.bindConversation({ conversationId, accountId: accountId(1), at });
+  assert.equal(fx.store.countUnreleasedBindings(accountId(1)), 1);
+  const removed = fx.management.remove(handle, { expectedVersion: 1, idempotencyKey: 'l0-bound-remove' });
+  assert.equal(removed.account.state, 'removed');
+  assert.equal(fx.store.countUnreleasedBindings(accountId(1)), 0);
+  const trail = auditTrail(fx, handle);
+  assert.deepEqual([...trail.map(entry => entry.action)].sort(), ['account.disable', 'account.register', 'account.remove', 'account.sessions-unbound']);
+  assert.equal(trail.find(entry => entry.action === 'account.sessions-unbound').reasonCode, 'management.account.remove-force-unbind');
+});
+
 test('T02 handlers export current and missing canonical operationIds and preserve owner DTOs', async t => {
   const fx = await fixture(t); register(fx.accounts, 1); const handle = fx.management.accountHandle(accountId(1));
   const handlers = createT02Handlers({ accountManagement: fx.management, runtime: { async checkHealth() { return { live: true, ready: true, degraded: false }; } } });

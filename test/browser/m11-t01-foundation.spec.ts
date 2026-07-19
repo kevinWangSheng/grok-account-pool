@@ -13,7 +13,7 @@ test('generated client integrates with executable T01 schema, protection, regist
     expect(response.headers()['x-fixture-kind']).toBeUndefined();
   }
   expect((await openapi.json()).openapi).toBe('3.1.1');
-  expect((await registry.json()).endpoints).toHaveLength(45);
+  expect((await registry.json()).endpoints).toHaveLength(46);
   expect(await transport.json()).toMatchObject({ transport: 'ready', ready: true });
   const protectionBody = await protection.json();
   expect(protectionBody.origin).toBe(testInfo.project.use.baseURL);

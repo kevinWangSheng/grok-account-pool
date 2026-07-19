@@ -8,7 +8,7 @@ import { seededAccounts } from './phase2-harness.mjs';
 
 const REQUIRED_OPERATIONS = Object.freeze([
   'getCompatibility', 'getProtection', 'getOpenApi', 'getEndpointRegistry', 'getTransportHealth',
-  'getHealth', 'getDashboard', 'listAccounts', 'getAccount', 'updateAccount',
+  'getHealth', 'getDashboard', 'getCliConnection', 'listAccounts', 'getAccount', 'updateAccount',
   'getPool', 'removeAccount', 'startAuthorization', 'getAuthorizationStatus', 'launchAuthorization',
   'completeAuthorization', 'cancelAuthorization', 'reauthorizeAccount', 'refreshAccountAuthorization',
   'listRequests', 'getRequest', 'getRequestTimeline', 'exportRequests', 'listSessions', 'getSession',
@@ -59,6 +59,7 @@ const COVERAGE_DESCRIPTORS = Object.freeze({
   getTransportHealth: { requirements: ['M10-R01', 'M10-R03', 'M10-R12', 'M11-R01', 'M11-R02'], surface: 'global-shell', page: 'Application shell', workflow: 'inspect management transport health independently from model routing', states: ['loading', 'stale', 'dependency-failure', 'terminal'] },
   getHealth: { requirements: ['M10-R12', 'M11-R02', 'M11-R12'], surface: 'health-readiness', page: 'Health/readiness', workflow: 'inspect readiness and dependency health', states: ['loading', 'partial', 'stale', 'dependency-failure', 'terminal'] },
   getDashboard: { requirements: ['M10-R05', 'M11-R04'], surface: 'dashboard', page: 'Dashboard', workflow: 'inspect reconciled pool summary', states: ['loading', 'empty', 'partial', 'stale', 'unknown'] },
+  getCliConnection: { requirements: ['M10-R01', 'M11-R01'], surface: 'global-shell', page: 'Connect the CLI', workflow: 'read the model gateway origin and recommended grok CLI proxy env line', states: ['loading', 'stale', 'unknown', 'terminal'] },
   getPool: { requirements: ['M10-R05', 'M10-R06', 'M11-R04', 'M11-R05'], surface: 'dashboard', page: 'Pool', workflow: 'inspect owner-derived eligibility and capacity reasons', states: ['loading', 'empty', 'partial', 'stale', 'unknown'] },
   listAccounts: { requirements: ['M10-R04', 'M10-R06', 'M11-R05'], surface: 'accounts', page: 'Accounts', workflow: 'filter and page arbitrary account collections', states: ['loading', 'empty', 'partial', 'stale', 'unknown'] },
   getAccount: { requirements: ['M10-R06', 'M11-R05'], surface: 'accounts', page: 'Account detail', workflow: 'inspect account capability, quota, binding, and selection reasons', states: ['loading', 'partial', 'stale', 'unknown', 'terminal'] },
