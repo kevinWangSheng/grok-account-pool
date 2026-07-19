@@ -3,13 +3,20 @@
 // read-only node:sqlite connection to the production data directory (WAL mode allows
 // concurrent reads while the server holds the writer lease).
 
-import { type APIRequestContext, type BrowserContext, type Page, expect } from '@playwright/test';
+import { type APIRequestContext, type BrowserContext, type Page, expect, test } from '@playwright/test';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 
 export const IDP = 'http://127.0.0.1:4260';
 export const UPSTREAM = 'http://127.0.0.1:4261';
-const DB_PATH = path.resolve('.local/e2e/data/phase2.sqlite');
+
+// Each project runs its own production server with its own data dir; resolve the
+// sqlite path for the currently-running project so on-disk reads hit the right pool.
+const DATA_DIR_BY_PROJECT: Record<string, string> = { 'chromium-e2e': '.local/e2e/chromium', 'webkit-e2e': '.local/e2e/webkit' };
+function dbPath(): string {
+  const project = test.info().project.name;
+  return path.resolve(DATA_DIR_BY_PROJECT[project] ?? '.local/e2e/chromium', 'phase2.sqlite');
+}
 
 export async function resetIdp(request: APIRequestContext): Promise<void> {
   await request.post(`${IDP}/_reset`);
@@ -27,7 +34,7 @@ export async function listAccounts(request: APIRequestContext): Promise<{ total:
 }
 
 export function readDb<T>(fn: (db: DatabaseSync) => T): T {
-  const db = new DatabaseSync(DB_PATH, { readOnly: true });
+  const db = new DatabaseSync(dbPath(), { readOnly: true });
   try { return fn(db); } finally { db.close(); }
 }
 
