@@ -77,18 +77,8 @@ test('J6 sticky session, 429 → cooldown recorded + surfaced, new traffic avoid
   expect(convo).toBeTruthy();
 });
 
-// J6 (intended behaviour per PRODUCT_TEST_PLAN J6 / REDESIGN_V2 §3.1C) — the three product
-// bugs this journey found (W3 report) are now fixed by W4:
-//   BUG-J6-A (STATUS "Cooling down"): the management account view derives health='cooldown'
-//             from the live scheduler-health row (src/accounts/management-service.mjs), so the
-//             amber self-healing status resolves even though M03 health_state stays healthy.
-//   BUG-J6-B (session migration): SchedulerService.admit() detects a cooling bound account and
-//             releases the sticky binding (leaving a released tombstone) then re-selects a
-//             different healthy account; claimSchedulerAdmission serves via the fresh account.
-//   BUG-J6-C (auto-recovery): store.recoverElapsedSchedulerCooldowns returns an account to
-//             healthy once its cooldown window elapses, driven from the scheduler admit path
-//             and the management read path (the Pool page's periodic refresh), so an idle
-//             cooled account returns to Serving without operator action.
+// J6 (intended behaviour per PRODUCT_TEST_PLAN J6 / REDESIGN_V2 §3.1C). The three product
+// bugs this journey found (BUG-J6-A/B/C) are fixed by W4 — see commit 03a4372.
 test('J6 intended: Cooling-down STATUS, session migrates to the other account, returns to Serving after cooldown', async ({ page, context, request }) => {
   const { convo, clientId, served, cooledLabel } = await stickAndExhaust(page, context, request);
 
