@@ -47,6 +47,20 @@ test('account workspace exposes filters, OAuth, controls, rollback-safe confirma
   await expect(page.locator('[data-surface="accounts-list"] tbody tr')).toHaveCount(5);
 });
 
+test('authorization card flips to expired the moment the countdown reaches zero', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('/accounts?fixture=normal');
+  await page.locator('[data-account-id="acct-91e5d3b7a0c4f682"]').click();
+  await page.getByRole('button', { name: 'Reauthorize' }).click();
+  await expect(page.locator('[data-oauth-workflow]')).toContainText('Authorization in progress');
+  // Fixture workflows expire in 600s; the server keeps reporting pending, so this
+  // proves the card expires locally instead of showing "expires in 00:00" forever.
+  await page.clock.fastForward(601_000);
+  await expect(page.locator('[data-oauth-workflow]')).toContainText('Authorization expired');
+  await expect(page.locator('[data-oauth-workflow]')).toContainText('expired before sign-in completed');
+  await expect(page.locator('[data-oauth-workflow]').getByRole('button', { name: 'Start over' })).toBeVisible();
+});
+
 test('account state surfaces preserve empty, unknown, stale, partial, cursor, and conflict semantics', async ({ page }) => {
   await page.goto('/accounts?fixture=empty');
   await expect(page.locator('[data-surface="accounts-list"]')).toHaveAttribute('data-surface-state', 'empty');
