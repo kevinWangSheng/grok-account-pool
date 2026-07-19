@@ -215,6 +215,14 @@ export class OAuthLifecycleService {
     })));
   }
 
+  // Write-through expiry for a lapsed pending transaction (read-path driven; the
+  // background sweep remains a fallback). Returns the new row version.
+  expireTransaction(transactionId, expectedVersion) {
+    const at = this.now().toISOString();
+    const row = this.store.transitionOAuthTransaction({ id: transactionId, expectedVersion, fromStatus: 'pending', toStatus: 'expired', at });
+    return row.version;
+  }
+
   cancelAuthorization(transactionId) {
     const row = this.listAuthorizationTransactions().find(item => item.id === transactionId);
     if (!row) throw new OAuthLifecycleError('oauth-transaction-not-found', 'OAuth authorization does not exist');

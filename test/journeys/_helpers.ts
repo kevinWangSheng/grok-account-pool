@@ -148,10 +148,13 @@ export function dbAttemptCountsByLabel(): Record<string, number> {
   ).all()) as Array<{ label: string | null; n: number }>;
   return Object.fromEntries(rows.map(row => [row.label ?? 'unlabeled', row.n]));
 }
-export function dbBindingStateByLabel(label: string): string | undefined {
+// Conversation-scoped on purpose: both J6 tests reuse the same accounts (identity dedup on
+// fixed emails), so an account can carry bindings from earlier tests. Querying by label +
+// updated_at DESC was ambiguous whenever two bindings landed in the same second.
+export function dbBindingState(conversationId: string, label: string): string | undefined {
   const row = readDb(db => db.prepare(
-    'SELECT b.state AS state FROM bindings b JOIN accounts a ON a.id = b.account_id WHERE a.label = ? ORDER BY b.updated_at DESC LIMIT 1',
-  ).get(label)) as { state: string } | undefined;
+    'SELECT b.state AS state FROM bindings b JOIN accounts a ON a.id = b.account_id WHERE b.conversation_id = ? AND a.label = ?',
+  ).get(conversationId, label)) as { state: string } | undefined;
   return row?.state;
 }
 

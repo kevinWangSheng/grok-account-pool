@@ -29,6 +29,9 @@ const productionEnv = (dataDir: string, managementPort: string, modelPort: strin
   GROK_POOL_UPSTREAM: `http://127.0.0.1:${UPSTREAM_PORT}/v1`,
   GROK_POOL_OAUTH_TRANSACTION_TTL_MS: '60000',
   GROK_POOL_OAUTH_EXPIRY_SWEEP_MS: '3000',
+  // J6 asserts the intermediate "Cooling down" state before recovery; under full-suite
+  // load the default 4s window can lapse before the assertions reach it.
+  GROK_POOL_SCHEDULER_BASE_COOLDOWN_MS: '15000',
 });
 
 export default defineConfig({

@@ -1,8 +1,10 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import {
   resetIdp, resetUpstream, addAccountViaRedirect, listAccounts, sendModelRequest,
-  upstreamSeen, exhaustUpstream, dbSchedulerHealthByLabel, dbCooledLabels, dbBindingStateByLabel, uuid,
+  upstreamSeen, exhaustUpstream, dbSchedulerHealthByLabel, dbCooledLabels, dbBindingState, uuid,
 } from './_helpers';
+
+const isJ6Label = (label: string) => ['j6a@example.test', 'j6b@example.test'].includes(label);
 
 // Drive two accounts into the pool and establish a sticky session on `convo`, then
 // exhaust (429 free-usage-exhausted) whichever account is serving it. The pool may hold
@@ -14,6 +16,10 @@ async function stickAndExhaust(page: import('@playwright/test').Page, context: i
   await page.goto('/accounts');
   await addAccountViaRedirect(page, context, request, { email: 'j6a@example.test', sub: 'sub-j6a' });
   await addAccountViaRedirect(page, context, request, { email: 'j6b@example.test', sub: 'sub-j6b' });
+  // Both tests reuse these two identities and the cooldown window outlives the gap between
+  // them; re-authorization clears a lingering cooldown, but asynchronously — wait for the
+  // clean slate before exhausting, or the "exactly one cooled" checks below see residue.
+  await expect.poll(() => dbCooledLabels().filter(isJ6Label).length, { timeout: 10_000 }).toBe(0);
 
   const clientId = uuid();
   const convo = uuid();
@@ -30,15 +36,18 @@ async function stickAndExhaust(page: import('@playwright/test').Page, context: i
   expect(servingBearer, 'serving bearer identified').toBeTruthy();
   await exhaustUpstream(request, [servingBearer!]);
 
+  // The sticky conversation may be served by ANY pooled account (incl. ones from earlier
+  // journeys), and earlier journeys can leave their own cooldowns behind — so identify the
+  // exhausted account as the DELTA: the one account that newly enters cooldown after r3.
+  const cooledBefore = new Set(dbCooledLabels());
+
   // One request on the bound conversation now hits the exhausted account → 429 → cooldown.
   const r3 = await sendModelRequest(request, { conversationId: convo, clientId, operation: 'resume' });
   expect(r3.status, 'bound account is now exhausted').toBe(429);
 
-  // The just-exhausted account is the one now in cooldown (J6 is the only journey that
-  // cools an account, so there is exactly one). The gateway records the cooldown just after
-  // it streams the 429 response, so poll briefly for the write to land.
-  await expect.poll(() => dbCooledLabels().length, { timeout: 5_000 }).toBe(1);
-  const cooled = dbCooledLabels();
+  // The gateway records the cooldown just after it streams the 429 — poll for the write.
+  await expect.poll(() => dbCooledLabels().filter(label => !cooledBefore.has(label)).length, { timeout: 5_000 }).toBe(1);
+  const cooled = dbCooledLabels().filter(label => !cooledBefore.has(label));
   return { clientId, convo, served, cooledLabel: cooled[0] };
 }
 
@@ -73,7 +82,7 @@ test('J6 sticky session, 429 → cooldown recorded + surfaced, new traffic avoid
 
   // The still-bound original conversation remains bound to the cooled account (documents
   // the current no-migration behaviour asserted against in the fixme case below).
-  expect(dbBindingStateByLabel(cooledLabel)).toBe('active');
+  expect(dbBindingState(convo, cooledLabel)).toBe('active');
   expect(convo).toBeTruthy();
 });
 
@@ -93,10 +102,13 @@ test('J6 intended: Cooling-down STATUS, session migrates to the other account, r
   const migrated = await sendModelRequest(request, { conversationId: convo, clientId, operation: 'resume' });
   expect(migrated.status).toBe(200);
   expect(migrated.servedTail).not.toBe(served);
-  expect(dbBindingStateByLabel(cooledLabel)).toBe('released');
+  // The release commits just after the migrated response streams — poll, don't race it.
+  await expect.poll(() => dbBindingState(convo, cooledLabel), { timeout: 5_000 }).toBe('released');
 
   // BUG-J6-C — after the cooldown window elapses the account returns to Serving.
-  await expect.poll(() => dbSchedulerHealthByLabel(cooledLabel)?.state, { timeout: 10_000 }).toBe('healthy');
+  // The e2e config sets a 15s cooldown (see playwright.e2e.config.ts) so the intermediate
+  // assertions above can't lose the race; the recovery poll must outlast that window.
+  await expect.poll(() => dbSchedulerHealthByLabel(cooledLabel)?.state, { timeout: 25_000 }).toBe('healthy');
   await page.goto('/');
   await expect(page.locator(`[data-account-id="${cooledId}"] td`).nth(1)).toContainText('Serving');
 });

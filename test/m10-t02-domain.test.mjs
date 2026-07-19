@@ -120,6 +120,17 @@ test('OAuth management workflows expose only opaque handles, support status/canc
   assert.equal(fx.management.authorizationStatus(cancellable.workflowId).status, 'cancelled');
 });
 
+test('a lapsed pending authorization reads as expired AND persists the transition (write-through, no sweep dependence)', async t => {
+  const fx = await fixture(t);
+  const started = await fx.management.startAuthorization({ idempotencyKey: 'm10-t02-oauth-expire-1' });
+  fx.clock.value = Date.parse(started.expiresAt) + 1;
+  assert.equal(fx.management.authorizationStatus(started.workflowId).status, 'expired');
+  // The read must have hardened the row on disk — not merely derived the status.
+  assert.equal(fx.store.rawForVerification("SELECT status FROM oauth_transactions")[0].status, 'expired');
+  // Idempotent on the next poll.
+  assert.equal(fx.management.authorizationStatus(started.workflowId).status, 'expired');
+});
+
 function auditTrail(fx, handle) {
   return fx.store.listAudit({ targetType: 'account', targetPseudonym: handle, limit: 100 })
     .map(row => ({ action: row.action, reasonCode: (() => { try { return JSON.parse(row.payload_json).reasonCode ?? null; } catch { return null; } })() }));

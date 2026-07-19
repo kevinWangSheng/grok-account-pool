@@ -230,11 +230,18 @@ export class AccountManagementService {
   authorizationStatus(workflowId) {
     const transaction = this.#resolveWorkflow(workflowId);
     const cancelled = this.cancelledWorkflows.has(transaction.id) || (transaction.status === 'denied' && this.accountService.store.hasAuditActionForTarget({ action: 'oauth.authorization-cancel', targetType: 'oauth', targetPseudonym: workflowId }));
-    // A pending transaction past its deadline reads as expired even before the
-    // store sweep flips the row — pollers must never see a stale "pending".
-    const lapsed = transaction.status === 'pending' && Date.parse(transaction.expiresAt) <= this.now().getTime();
+    // A pending transaction past its deadline is expired. Persist the transition on this
+    // read path (write-through) rather than relying on the background sweep — under load
+    // the sweep's setInterval can be starved by concurrent sqlite readers (the same
+    // starvation the scheduler recovery avoids by being read-driven).
+    const lapsed = !cancelled && transaction.status === 'pending' && Date.parse(transaction.expiresAt) <= this.now().getTime();
+    let revision = transaction.version;
+    if (lapsed) {
+      try { revision = this.oauthService.expireTransaction?.(transaction.id, transaction.version) ?? revision; }
+      catch { /* concurrent transition — the derived status below is still correct */ }
+    }
     const status = cancelled ? 'cancelled' : lapsed ? 'expired' : transaction.status;
-    return freeze({ workflowId, status, revision: transaction.version, createdAt: transaction.createdAt, expiresAt: transaction.expiresAt, completedAt: transaction.consumedAt });
+    return freeze({ workflowId, status, revision, createdAt: transaction.createdAt, expiresAt: transaction.expiresAt, completedAt: transaction.consumedAt });
   }
 
   async callback({ state, code = null, error = null, workflowId = null, actor = 'oauth-provider' } = {}) {
