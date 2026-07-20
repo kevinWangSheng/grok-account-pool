@@ -9,7 +9,7 @@ import {
 const args = process.argv.slice(2);
 const cwd = process.cwd();
 const stateFile = path.resolve(process.env.GROK_POOL_WRAPPER_STATE ?? '.local/wrapper-sessions.json');
-const targetBaseUrl = process.env.GROK_POOL_BASE_URL ?? 'http://127.0.0.1:8787/v1';
+const targetBaseUrl = process.env.GROK_POOL_BASE_URL ?? 'http://127.0.0.1:4789/v1';
 const executable = process.env.GROK_POOL_GROK_BIN ?? 'grok';
 const clientId = loadOrCreateWrapperClientId(`${stateFile}.client-id`);
 const versionOutput = spawnSync(executable, ['--version'], { encoding: 'utf8' });

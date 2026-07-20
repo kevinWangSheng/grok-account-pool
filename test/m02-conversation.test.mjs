@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  correlateAuxiliaryConversationSignal, createConversationRequest, parseWrapperConversationIdentity,
+  correlateAuxiliaryConversationSignal, createConversationRequest, deriveUuid,
+  parseNativeConversationIdentity, parseWrapperConversationIdentity,
 } from '../src/protocol/conversation.mjs';
 
 const ids = {
@@ -63,4 +64,48 @@ test('auxiliary signal correlates only through validated context and has no bind
   assert.equal(event.data.bindingAuthority, false);
   assert.equal(event.conversationId, ids.conversation);
   assert.throws(() => correlateAuxiliaryConversationSignal({ context, path: '/responses' }), /unsupported-auxiliary/);
+});
+
+const nativeHeaders = (extra = {}) => ({
+  'x-grok-client-version': '0.2.106',
+  'x-grok-client-identifier': 'grok-shell',
+  'x-grok-user-id': ids.client,
+  'x-grok-conv-id': ids.conversation,
+  'x-grok-session-id': ids.conversation,
+  ...extra,
+});
+
+test('native identity derives conversation affinity from the CLI headers with a stable client id', () => {
+  const first = parseNativeConversationIdentity(nativeHeaders(), { turnId: ids.turn });
+  assert.equal(first.conversationId, ids.conversation);
+  assert.equal(first.turnId, ids.turn);
+  assert.equal(first.clientVersion, '0.2.106');
+  assert.equal(first.operation, 'new');
+  assert.equal(first.ephemeral, false);
+  assert.equal(first.source, 'native');
+  const second = parseNativeConversationIdentity(nativeHeaders(), { hasConversation: id => id === ids.conversation });
+  assert.equal(second.operation, 'continue');
+  assert.equal(second.clientId, first.clientId);
+  assert.match(first.clientId, /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(deriveUuid('same-seed'), deriveUuid('same-seed'));
+  assert.notEqual(deriveUuid('seed-a'), deriveUuid('seed-b'));
+});
+
+test('native identity without a conversation id is ephemeral; malformed ids and versions fail closed', () => {
+  const warmup = parseNativeConversationIdentity(nativeHeaders({ 'x-grok-conv-id': '', 'x-grok-session-id': '' }));
+  assert.equal(warmup.ephemeral, true);
+  assert.equal(warmup.operation, 'new');
+  assert.throws(() => parseNativeConversationIdentity(nativeHeaders({ 'x-grok-conv-id': 'not-a-uuid' })), /invalid-wrapper-conversation-id/);
+  assert.throws(() => createConversationRequest({ headers: nativeHeaders({ 'x-grok-client-version': '9.9.9' }), requestId: ids.request, routeClass: 'model' }), /unsupported-client-version/);
+  const { identity, context } = createConversationRequest({ headers: nativeHeaders(), requestId: ids.request, routeClass: 'model' });
+  assert.equal(identity.source, 'native');
+  assert.equal(context.clientVersion.source, 'request-header');
+});
+
+test('wrapper headers take precedence over native headers in createConversationRequest', () => {
+  const combined = { ...nativeHeaders({ 'x-grok-conv-id': ids.upstream, 'x-grok-session-id': ids.upstream }), ...headers('resume') };
+  const { identity } = createConversationRequest({ headers: combined, requestId: ids.request, routeClass: 'model' });
+  assert.equal(identity.source, 'wrapper');
+  assert.equal(identity.conversationId, ids.conversation);
+  assert.equal(identity.operation, 'resume');
 });

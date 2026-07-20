@@ -64,16 +64,16 @@ test('J6 sticky session, 429 → cooldown recorded + surfaced, new traffic avoid
   expect(cooled.cooldown_until).toBeTruthy();
   expect(cooled.consecutive_failures).toBeGreaterThanOrEqual(1);
 
-  // UI truth: the cooled account's WHAT-TO-DO says it is cooling down, and the detail
-  // carries the cooldown-until row.
-  // The Pool row keys on the pseudonymous handle — resolve it via the API.
+  // UI truth: the cooled account's resolved STATUS is "limited" (cooling down), and the
+  // detail carries the cooldown-until row.
+  // The Accounts row keys on the pseudonymous handle — resolve it via the API.
   const cooledId = (await listAccounts(request)).items.find(item => item.label === cooledLabel)!.id;
-  await page.goto('/');
+  await page.goto('/accounts');
   const cooledRow = page.locator(`[data-account-id="${cooledId}"]`);
-  await expect(cooledRow.locator('td.whatdo')).toContainText('Cooling down', { timeout: 15_000 });
+  await expect(cooledRow.locator('[data-status="limited"]')).toBeVisible({ timeout: 15_000 });
   await cooledRow.click();
   const detail = page.locator('[data-surface="account-detail"]');
-  await expect(detail.locator('.d-section:has(h3:text-is("Scheduling"))')).toContainText('Cooldown until');
+  await expect(detail.locator('section:has(h3:text-is("Scheduling"))')).toContainText('Cooldown until');
 
   // New conversations avoid the cooled account and are served by the other one.
   const r5 = await sendModelRequest(request, { conversationId: uuid(), clientId, operation: 'new' });
@@ -94,9 +94,9 @@ test('J6 intended: Cooling-down STATUS, session migrates to the other account, r
   const accounts = (await listAccounts(request)).items;
   const cooledId = accounts.find(item => item.label === cooledLabel)!.id;
 
-  // BUG-J6-A — the Pool STATUS should resolve to "Cooling down" (amber self-healing).
-  await page.goto('/');
-  await expect(page.locator(`[data-account-id="${cooledId}"] td`).nth(1)).toContainText('Cooling down');
+  // BUG-J6-A — the resolved STATUS should be "limited" (cooling down, amber self-healing).
+  await page.goto('/accounts');
+  await expect(page.locator(`[data-account-id="${cooledId}"] [data-status="limited"]`)).toBeVisible();
 
   // BUG-J6-B — the bound conversation should migrate off the cooled account and proceed.
   const migrated = await sendModelRequest(request, { conversationId: convo, clientId, operation: 'resume' });
@@ -109,6 +109,6 @@ test('J6 intended: Cooling-down STATUS, session migrates to the other account, r
   // The e2e config sets a 15s cooldown (see playwright.e2e.config.ts) so the intermediate
   // assertions above can't lose the race; the recovery poll must outlast that window.
   await expect.poll(() => dbSchedulerHealthByLabel(cooledLabel)?.state, { timeout: 25_000 }).toBe('healthy');
-  await page.goto('/');
-  await expect(page.locator(`[data-account-id="${cooledId}"] td`).nth(1)).toContainText('Serving');
+  await page.goto('/accounts');
+  await expect(page.locator(`[data-account-id="${cooledId}"] [data-status="active"]`)).toBeVisible();
 });

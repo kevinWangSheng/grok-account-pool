@@ -1,6 +1,7 @@
 # M11 product design — Poolhouse
 
-Status: redesign baseline for the Phase 3 M11 implementation
+Status: historical Phase 3 redesign baseline; information architecture superseded by
+`../../CODEXLB_FULL_PRODUCT_PARITY.md`
 Date: 2026-07-18
 
 ## Product definition
@@ -32,6 +33,11 @@ use M11 in three contexts:
   backup, or restore state with clear scope, preconditions, audit identity, and recovery expectations.
 
 ## Information architecture
+
+Historical note: the Operate/Investigate/Maintain grouping below documents the implemented Phase 3 design.
+It is not the execution target for the planned six-destination full-product parity extension. Current IA,
+route compatibility and human-gate decisions are owned by
+[CODEXLB_FULL_PRODUCT_PARITY.md](../../CODEXLB_FULL_PRODUCT_PARITY.md).
 
 Navigation is grouped by operator intent rather than backend ownership:
 

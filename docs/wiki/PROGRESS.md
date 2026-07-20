@@ -1,11 +1,59 @@
 # Progress
 
-Last updated: 2026-07-17
+Last updated: 2026-07-19
 
 ## Current execution state
 
 The complete product scope and 13 major modules in `SYSTEM_PLAN.md` have been accepted as the top-level
 planning baseline.
+
+The codex-lb parity correction is now planned as a complete-product extension rather than a Dashboard-only
+redesign. [CODEXLB_FULL_PRODUCT_PARITY.md](CODEXLB_FULL_PRODUCT_PARITY.md) records the checked source/current
+surface mapping and exclusions; [FULL_PRODUCT_EXECUTION_PACKET.md](FULL_PRODUCT_EXECUTION_PACKET.md) adds
+M04-T03, M08-T04/T05, M10-T06–T09, M11-T06–T09 and M13-T06/V07; and
+[FULL_PRODUCT_TEST_PLAN.md](FULL_PRODUCT_TEST_PLAN.md) fixes the non-Dashboard/cross-product fixtures,
+`PRD-*` cases, browser journeys, 72-image visual-candidate matrix, M12 operational consumption and final
+acceptance rule. These artifacts are planning only: no extension implementation, test, service, browser,
+real-account, installation, visual-baseline or release action has run.
+
+The independent planning eval's 16 findings and eight contradictions were reconciled in
+[FULL_PRODUCT_EVAL_REMEDIATION.md](FULL_PRODUCT_EVAL_REMEDIATION.md). That correction removed the M13-V07
+self-verification cycle, normalized readiness/status/dependency language, separated V07 parity acceptance
+from V03 release acceptance, fixed metric/live-event ownership and recorded the exact 76 Dashboard/72
+full-product test-ID counts. This is documentation validation, not execution evidence.
+
+### Parity-extension task status
+
+These are individual task states, not compressed module completion claims:
+
+| Slice | Task | Status |
+|---|---|---|
+| Dashboard | M07-E02 | draft; explicit real-account authorization is a readiness gate |
+| Dashboard | M07-T03 | draft |
+| Dashboard | M08-T03 | ready |
+| Dashboard | M10-T05 | draft |
+| Dashboard | M11-T05 | draft |
+| Dashboard | M13-T05 | ready |
+| Dashboard | M13-V06 | draft |
+| Full product | M04-T03 | ready |
+| Full product | M08-T04 | draft |
+| Full product | M08-T05 | ready |
+| Full product | M10-T06 | ready |
+| Full product | M10-T07 | draft |
+| Full product | M10-T08 | draft |
+| Full product | M10-T09 | draft |
+| Full product | M11-T06 | draft |
+| Full product | M11-T07 | draft |
+| Full product | M11-T08 | draft |
+| Full product | M11-T09 | draft |
+| Full product | M13-T06 | ready |
+| Full product | M13-V07 | draft |
+
+Current code also contains an unaccepted UI spike/transition state: `web/spike.html` and `web/src/spike/`
+form a second Vite entry; shadcn/Radix/Tailwind-v4 components exist under `web/src/components/`; and the
+legacy `Accounts.tsx`, `System.tsx`, `Pool.tsx`, `Requests.tsx` and `Sessions.tsx` page files are not imported
+by the current `web/src/App.tsx`. These facts do not prove parity completion and must be reconciled or removed
+only by an authorized implementation task; this planning pass does neither.
 
 Phase 1 execution and M13-V01 verification are complete. M13-T01/V02, M02-E03, M07-E01, and M13-V01 are
 accepted. M02-E01, M02-E02, M03-E01, M05-E01, and M06-E01 were initially executed to their declared
@@ -167,16 +215,16 @@ packets pass. M13-V04 accepts Phase 2.
 | M01 Backend foundation and request gateway | Phase 2 local complete | 9 implemented | T01/T02 executed; V01 accepted | assembled production gateway verified |
 | M02 Grok protocol and client integration | production adapter accepted | 11 requirements | E03/E04/E05/V02 and T01/T02/T03/V01 accepted | accepted wrapper flows; M13-V04 accepted |
 | M03 Account and OAuth management | Phase 2 accepted module | local and destructive real lifecycle accepted | T01/T02 and V01/V02 accepted | account/OAuth production path verified |
-| M04 Multi-account pool and scheduling | Phase 2 local complete | 9 implemented | T01/T02 executed; V01 accepted | policy and durable runtime verified |
+| M04 Multi-account pool and scheduling | Phase 2 accepted plus full-product extension planned | 9 accepted requirements | T01/T02 executed; V01 accepted; T03 ready | existing runtime verified; configurable Pool not started |
 | M05 Session and conversation continuity | Phase 2 accepted module | lifecycle/recovery and conditional D04 text portability accepted | E01/E02/T01/T02 executed or accepted; V01/V02 accepted | production state verified |
 | M06 Failure handling and account migration | Phase 2 accepted module | bounded matrix and conditional real text portability accepted | T01/T02 executed; V01 accepted | production decision/migration path verified |
 | M07 Quota, usage, and token accounting | Phase 2 accepted module | R01-R08 accepted within D07 boundary | E01/T01/T02/V01 accepted | assembled usage linkage executed |
-| M08 Request logs and observability | Phase 2 accepted platform | 9 accepted | T01/T02/V01 accepted | assembled producers integrated locally |
+| M08 Request logs and observability | Phase 2 accepted plus full-product extension planned | 9 accepted requirements | T01/T02/V01 accepted; T03/T05 ready; T04 draft | extension not started |
 | M09 Persistence and security | Phase 2 local complete | 10 implemented | T01/T02/T03 executed; V01/V02 accepted | persistence/security verified |
-| M10 Management API | canonical 45-operation v1 accepted | 13 implemented | T01–T04 executed; V01 accepted | assembled protected API/SSE/restore runtime verified |
-| M11 Web management UI | Redesigned UI implemented (Direction C); Phase 3 architecture accepted | 14 implemented | E01/V02 accepted; T01–T04 executed; redesign A–E automated self-check passed; V01 human-gated | automated Chromium/WebKit and assembled product verification passed |
+| M10 Management API | canonical 45-operation v1 accepted plus full-product extension planned | 13 accepted requirements | T01–T04 executed/V01 accepted; T06 ready; T05/T07–T09 draft | extensions not started |
+| M11 Web management UI | Direction C implemented; complete-product parity planned | 14 accepted requirements | E01/V02 accepted; T01–T04 executed; T05–T09 planned; human gates pending | supplemental product areas not started |
 | M12 Local operations and maintenance | Phase 4 planning/readiness complete | R01–R16 reviewed | T01 ready; T02–T07/V01–V03 task-gated | no implementation or verification executed |
-| M13 Testing, compatibility, and release | Phase 1/2 accepted; Phase 3 human-gated; Phase 4 planned | R01–R09 reviewed | M13-T03/T04 executed; V04 accepted; V05 automated pass/human pending | final release work complete-RC gated |
+| M13 Testing, compatibility, and release | Phase 1/2 accepted; complete-product testing planned | R01–R09 reviewed | T03/T04 executed; V04 accepted; T05/T06 ready; V05/V06/V07 human/dependency gated | no parity extension tests executed |
 
 ## Checked current facts
 
@@ -296,3 +344,123 @@ packets pass. M13-V04 accepts Phase 2.
 
 The former disposable-account and second-account blockers were resolved by the accepted D04/D06 and D08
 packets recorded in [M13-V04](modules/M13-testing-release/evidence/M13-V04/index.md).
+
+## 2026-07-19 — Native (wrapper-less) identity + configure-once client flow
+
+Supersedes the M05 "wrapper-only identity" decision. Verified against live Grok CLI 0.2.106
+traffic: the CLI natively stamps `x-grok-conv-id`/`x-grok-session-id` (= session UUID),
+`x-grok-req-id`, `x-grok-turn-idx`, `x-grok-client-version` on every turn request, plus one
+identity-less warmup `/responses` per launch.
+
+- Gateway now accepts native identity (`src/protocol/conversation.mjs` parseNativeConversationIdentity);
+  wrapper headers still win when present. Turn-scoped auxiliary attaches via the path session id to the
+  conversation's latest turn. Identity-less warmups are forwarded, not persisted.
+- Fixed: no automatic access-token refresh existed on the model path — every request 503'd
+  (`access-token-expired`) once the stored token aged out (~15 min). Gateway now refreshes through the
+  OAuth service and retries once (`credentialRefresher` wiring in `src/runtime/application.mjs`).
+- Client setup is configure-once: `GROK_CLI_CHAT_PROXY_BASE_URL` exported from `~/.zshrc`
+  (`cli_chat_proxy_base_url` in grok config.toml was tested in `[cli]`/top-level/`[auth]`/`[session]`
+  and does NOT take effect in build 0.2.106 — env/flag only). launchd plist at
+  `scripts/com.grok-account-pool.server.plist`.
+- Wrapper default port fixed 8787→4789. 0.2.106 added to supported clients.
+- Evidence: 294/294 unit+integration green; real `grok -p` through the pool recorded
+  conversation/turn/requests/binding/usage in phase2.sqlite (conversation 019f7d13-…, 2026-07-20T01:11Z).
+- Known gap: `.writer.lock` has no stale-holder reclaim; a SIGKILL'd server leaves a lock that blocks
+  restart (matters for launchd KeepAlive).
+
+## 2026-07-19 — REDESIGN_V3 §8-1 Spike 完成(Tailwind v4 + shadcn + recharts CSP)
+
+- 新增依赖:tailwindcss@4 + @tailwindcss/vite、recharts、clsx/tailwind-merge/cva、
+  lucide-react(react-router/react-query 等按 V3 §6 不引入)。
+- `web/spike.html` 独立入口 + `web/src/spike/`(OKLCH token css、shadcn 式
+  Button/Badge、recharts 面积图/环形图懒加载);vite.config 加 tailwind 插件与双入口;
+  主应用代码零改动、构建后正常挂载。
+- **CSP 结论:recharts 在严格 CSP 下 0 违例,方案定为 recharts,CSP 不放宽**
+  (已写入 V3 §6)。体积:主 bundle gzip 96.3KB,recharts 懒加载 chunk 104.5KB。
+- 验证:`tsc --noEmit` + `vite build` 过;Playwright 冒烟 light/dark 双主题
+  (图表 path 存在、tooltip、securitypolicyviolation 计数 0);真机 Chrome 目检(codex 代检)五项全过。
+
+## 2026-07-19 — V3 §8-2/8-3/8-4 完成(布局壳、Accounts 双栏、Dashboard)
+
+- §8-2 布局壳:5 pill 导航新 IA + 旧路由重定向、sticky 毛玻璃顶栏、底部 StatusBar
+  (live/last-sync、契约版本、池子概况、Audit 入口)、主题 light/dark/auto(
+  `grok-pool.theme`,auto 跟随系统)、隐私模糊(`grok-pool.privacy` + `.privacy-blur`)。
+  验证:test/browser/v3-shell.spec.ts 14/14(chromium+webkit,双主题 axe 0 违例)。
+- §8-3 Accounts:左列表(搜索/排序/6 状态过滤/`?selected=` 深链)右详情
+  (why-not-serving、Authorization/Plan/Scheduling、全操作、If-Match 409 冲突面板、
+  Remove 二次确认);V3 §4 六色 badge + §5 容量等级条(components/status.tsx);
+  fixture 补 If-Match 409。验证:v3-accounts.spec.ts 15 过 + 证据截图 ×4。
+- §8-4 Dashboard:KPI 卡行(无 sparkline——24h 分桶数据源未确认,按 V3 §5 显式放弃)、
+  账户卡片/列表切换持久化、Recent requests + Dialog(Attempts/Timeline)、事件流;
+  StatusBar 池子概况接通。验证:v3-dashboard.spec.ts 11 过(双主题 axe 0)+ 截图 ×2。
+- shadcn 原语组件移植(web/src/components/ui,16 文件)由 sonnet 子代理完成,typecheck 绿。
+- 遗留:旧 m11-*.spec 断言仍指旧 UI,预期红,§8-8 统一清理重写。
+
+## 2026-07-19 — V3 §8-5/8-6/8-7 完成 + §8-8 收尾进行中
+
+- §8-5 Activity(sonnet 子代理实现,主线验收):Requests 宽表(state/routeClass/时间三维筛选、
+  Rows 页大小、Dialog 详情复用、Export JSONL)+ Sessions/migrations 新表与详情;
+  v3-activity.spec.ts 绿。列表 DTO 无 attempts/account 字段,列显式 '—'(不 N+1 拉详情)。
+- §8-6 Usage(主线实现):分桶结论落定——服务端 groupBy 仅 account/model/session
+  (query-service.mjs:180),面积图按桶多次窗口查询(24h→8×3h、7d→7×1d),无界窗口
+  显式不出图;环形图 by model + 图例;明细表 groupBy 切换;Quota history 并入;
+  unknown 全程显式,无伪造百分比。v3-usage.spec.ts 绿(双主题 axe 0)。
+- §8-7 System(sonnet 子代理实现,主线接线+修锚点):Settings 读写/写冲突 409、
+  Backups 创建/下载/恢复 stepper、Diagnostics;fixture 补 settings If-Match 409。
+  v3-system.spec.ts 12/12。
+- 重要修复:legacy styles.css 的 --accent/--border 与新 token 同名冲突(styles.css 后加载
+  覆盖),V3 token 更名 --v3-accent/--v3-border;light 主题 badge 文本对比度统一提档
+  (600→700,amber/emerald→800),各页 axe serious/critical 0。
+- §8-8 已做:CSP 合规扫描脚本 scripts/web-csp-check.mjs(npm run web:csp-check,绿);
+  L3 基线矩阵 24 张(docs/wiki/testing/evidence/v3/baselines/);旧 m11-*.spec 删除;
+  fixture 全套 v3 spec 80 过。进行中:journeys e2e(真实后端)核对。
+- 已知遗留:/audit 仍渲染旧 ActivityPage(Audit 降级后未重建,styles.css 因此保留);
+  主 bundle gzip 116KB(<300KB 阈值)。
+
+## 2026-07-19 — codex-lb / Grok Dashboard 能力缺口调研完成
+
+- 已落地调研计划与字段级报告：`CODEXLB_GROK_DASHBOARD_RESEARCH_PLAN.md`、
+  `CODEXLB_GROK_DASHBOARD_RESEARCH_REPORT.md`。
+- 根因确认：Request/Session management query 已创建但未注入 Dashboard handler，导致
+  Req/hr、error rate、Sessions 固定为 unknown；token/request/error 趋势缺统一分桶聚合契约。
+- codex-lb 对标结论：activity KPI 可由本地事实实现；quota/depletion/weekly pace 必须以
+  full/remaining/reset/window 与历史观测为前提，不能用 fixture 或 token 数量代替 credits。
+- 外部源码交叉验证：grok2api 与 sub2api 均针对相同 CLI OAuth upstream 实现
+  `/v1/billing?format=credits` 与 `/v1/billing`，但目前只属于 source-code 证据。
+- 下一边界：Batch A/B 可直接实施；真实账户 E1 billing 只读探测需人工授权后，才能确定
+  quota/pace 的最终 Grok 字段范围。
+
+## 2026-07-19 — Dashboard 调研已转换为执行级 Task 文档（未执行）
+
+- 新增 `DASHBOARD_EXECUTION_PACKET.md`，固定跨模块依赖、产品语义、验证梯级、证据布局、
+  execution-session 启动规则和视觉人工门槛。
+- 新增 M07-E02/T03、M08-T03、M10-T05、M11-T05、M13-T05/V06 七个 Task，覆盖真实来源发现、
+  quota history/projection、operational analytics、强类型 Dashboard API、完整 UI、独立 harness 与验收。
+- 验证契约不以单测为终点：要求 isolated storage/domain、真实 loopback HTTP、assembled production
+  runtime、Chromium/WebKit 基础操作、状态矩阵、axe/keyboard/zoom/CSP/privacy、视觉 diff 与人工评审。
+- 本次只修改规划/Wiki 文档；没有改业务代码、调用真实 Grok 账户、启动服务、执行测试或更新视觉基线。
+
+## 2026-07-19 — Dashboard 详细测试执行计划完成（未执行）
+
+- 新增 `DASHBOARD_TEST_PLAN.md`，为 M07/M08/M10/M11/M13 固定 DSH-SRC/U/DB/API/RT/BR/A11Y/
+  SEC/VIS/PERF 测试 ID、归属和 Gate G0–G7。
+- 固定 UTC 1d/7d/30d bucket、request/attempt/error-rate/latency/session 算法，以及带精确手算结果的
+  operational/quota golden fixtures、partial/schema-negative/scale fixtures。
+- 固定 production-server J11 浏览器操作、状态矩阵、Chromium/WebKit 分工、12 张视觉候选的命名与
+  diff/人工批准规则、性能采样方式、证据 schema、缺陷回流和 cleanup 契约。
+- 本次仍仅为文档规划；没有创建测试代码、运行命令、启动服务、访问真实账户或变更已有 baseline。
+
+## 2026-07-20 — V3 §8-8 完成:全量 L1–L4 绿,提请 L5 人工 walkthrough
+
+- 旧断言重写完毕(全部由 sonnet 子代理执行、主线定映射并验收):journeys J1–J10
+  (test/journeys,22/22 双浏览器绿)、product 套件(v3-product.spec.ts,20/20)、
+  scale 套件(1/1)。旧 m11-* fixture 断言已删除。
+- 途中抓到并修复两个真实缺陷:
+  1) `limited` 状态徽标 light 主题对比度 4.42<4.5(status.tsx orange-700→800);
+  2) **cooldown 自愈回归**:DB 端过期恢复靠管理端 listAccounts 读时扫
+     (management-service.mjs #recoverCooldowns),旧 Pool 页 2s 轮询驱动它,
+     新 AccountsV3 最初没有轮询导致 J6-C 卡死——已补 5s 轻轮询并在代码注释写明依赖。
+- 最终验证:tsc + vite build + web:csp-check 绿;fixture v3 全套 82 过(双主题 axe
+  serious/critical 全零);journeys 22/22;product 20/20(WCAG A/AA 全量断言);scale 1/1;
+  L3 基线 24 张已生成。
+- L1–L4 全绿 → 按计划提请 L5 真机 walkthrough(task #16,需 owner 在场,连真实池)。

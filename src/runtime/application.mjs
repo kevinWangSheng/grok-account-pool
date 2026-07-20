@@ -93,6 +93,7 @@ export async function startPhase2Application({
           runtime, store, sessionService: sessions, schedulerService, credentialVault: vault,
           accountingLedger: new AccountingLedger({ store, now }), eventIngestor: new EventIngestor(store, { liveHub }),
           accountPseudonymizer: pseudonymizer, upstreamBaseUrl, config, fetchImpl, now,
+          credentialRefresher: activeOAuthService ? accountId => activeOAuthService.refresh(accountId) : null,
         });
         server = http.createServer({ maxHeaderSize: config.headerBytes }, gateway.handle);
         await listen(server, { host: config.host, port: config.modelPort });

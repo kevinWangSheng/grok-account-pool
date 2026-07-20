@@ -73,7 +73,7 @@ export async function completeViaRedirect(page: Page, context: BrowserContext): 
 // an already-loaded Pool page. Returns once the account row is visible.
 export async function addAccountViaRedirect(page: Page, context: BrowserContext, request: APIRequestContext, identity: { email: string; sub: string }): Promise<void> {
   await configureIdp(request, { mode: 'redirect', email: identity.email, sub: identity.sub });
-  await page.getByRole('button', { name: '+ Add account' }).first().click();
+  await page.getByRole('button', { name: 'Add account' }).first().click();
   await completeViaRedirect(page, context);
   await expect(page.locator('[data-account-id]', { hasText: identity.email })).toBeVisible({ timeout: 15_000 });
 }

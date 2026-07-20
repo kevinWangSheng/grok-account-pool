@@ -42,7 +42,7 @@ test('J8 restart persistence: account/label/weight/state/credential survive, pen
     // Add the first account through the full OAuth flow on the dedicated origin.
     await configureIdp(request, { mode: 'redirect', email, sub: 'sub-j8' });
     await page.goto(`${server.origin}/accounts`);
-    await page.getByRole('button', { name: '+ Add account' }).first().click();
+    await page.getByRole('button', { name: 'Add account' }).first().click();
     await completeViaRedirect(page, context);
     const row = page.locator('[data-account-id]', { hasText: email });
     await expect(row).toBeVisible({ timeout: 15_000 });
@@ -51,16 +51,16 @@ test('J8 restart persistence: account/label/weight/state/credential survive, pen
     await row.click();
     const detail = page.locator('[data-surface="account-detail"]');
     await detail.getByRole('button', { name: 'Rename' }).click();
-    await detail.getByLabel('Label').fill(renamed);
+    await page.locator('#account-edit').fill(renamed);
     await detail.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Saved · updateAccount' })).toBeVisible({ timeout: 15_000 });
     await detail.getByRole('button', { name: 'Adjust weight' }).click();
-    await detail.getByLabel('Weight').fill('7');
+    await page.locator('#account-edit').fill('7');
     await detail.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Saved · updateAccount' })).toBeVisible({ timeout: 15_000 });
 
     // Leave a SECOND authorization in-flight (pending, never completed).
-    await page.getByRole('button', { name: '+ Add account' }).first().click();
+    await page.getByRole('button', { name: 'Add account' }).first().click();
     await expect(page.locator('[data-oauth-workflow]')).toContainText('Authorization in progress', { timeout: 15_000 });
 
     // Pre-restart truth.
@@ -90,7 +90,7 @@ test('J8 restart persistence: account/label/weight/state/credential survive, pen
     await page.goto(`${server.origin}/accounts`);
     const restoredRow = page.locator('[data-account-id]', { hasText: renamed });
     await expect(restoredRow).toBeVisible({ timeout: 15_000 });
-    await expect(restoredRow.locator('td').nth(1)).toContainText('Serving');
+    await expect(restoredRow.locator('[data-status="active"]')).toBeVisible();
     await expect(page.locator('[data-account-id]')).toHaveCount(1);
   } finally {
     await server?.stop();

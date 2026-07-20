@@ -25,7 +25,7 @@ test('J2 manual paste-code channel: wrong code errors and never leaks, recover v
   const beforeTotal = (await listAccounts(request)).total;
 
   await page.goto('/accounts');
-  await page.getByRole('button', { name: '+ Add account' }).first().click();
+  await page.getByRole('button', { name: 'Add account' }).first().click();
   const card = page.locator('[data-oauth-workflow]');
   await expect(card).toBeVisible();
 

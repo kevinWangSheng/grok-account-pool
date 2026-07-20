@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+
 import { compatibilityForClient, createProtocolEvent } from './adapter.mjs';
 import { createRequestContext, validateRequestContext } from '../runtime/request-context.mjs';
 
@@ -26,6 +28,59 @@ function uuid(value, name) {
   return value.toLowerCase();
 }
 
+// Native identity headers the grok CLI stamps on its own requests (verified against live
+// 0.2.106 traffic): x-grok-conv-id / x-grok-session-id carry the CLI's session UUID on every
+// turn request, x-grok-user-id is the caller's account UUID, x-grok-client-identifier is a
+// fixed product string ("grok-shell"). These let the pool derive conversation affinity without
+// the launch wrapper, so pointing the CLI's chat-proxy base URL at the gateway is enough.
+const NATIVE_HEADERS = Object.freeze({
+  conversationId: 'x-grok-conv-id',
+  sessionId: 'x-grok-session-id',
+  userId: 'x-grok-user-id',
+  clientIdentifier: 'x-grok-client-identifier',
+  clientVersion: 'x-grok-client-version',
+});
+
+// Deterministic UUID from a seed, shaped to satisfy the pool's UUID contract (version nibble 8,
+// RFC variant) so hashed identities pass the same validation as random UUIDs.
+export function deriveUuid(seed) {
+  const digest = crypto.createHash('sha256').update(String(seed)).digest('hex');
+  return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+}
+
+export function hasWrapperConversationIdentity(headers) {
+  const value = headerValue(headers, HEADERS.conversationId, { optional: true });
+  return value !== null;
+}
+
+// Derive conversation identity from the CLI's own headers. `conversationId` may be resolved
+// from the request path (turn-scoped auxiliary) instead of headers; when the CLI sends no
+// conversation id at all (the identity-less warmup /responses it fires once per launch), the
+// identity is marked ephemeral so the gateway forwards it without persisting a conversation.
+export function parseNativeConversationIdentity(headers, {
+  conversationIdOverride = null, turnId = crypto.randomUUID(), hasConversation = () => false,
+} = {}) {
+  const rawConversation = conversationIdOverride
+    ?? headerValue(headers, NATIVE_HEADERS.conversationId, { optional: true })
+    ?? headerValue(headers, NATIVE_HEADERS.sessionId, { optional: true });
+  const clientSeed = headerValue(headers, NATIVE_HEADERS.userId, { optional: true })
+    ?? headerValue(headers, NATIVE_HEADERS.clientIdentifier, { optional: true })
+    ?? 'anonymous';
+  const clientVersion = headerValue(headers, NATIVE_HEADERS.clientVersion, { optional: true }) ?? 'unknown';
+  const ephemeral = !rawConversation;
+  const conversationId = ephemeral ? crypto.randomUUID() : uuid(rawConversation, 'conversation-id');
+  return Object.freeze({
+    clientId: deriveUuid(`grok-pool-native-client\0${clientSeed}`),
+    clientVersion,
+    conversationId,
+    parentConversationId: null,
+    turnId: uuid(turnId, 'turn-id'),
+    operation: !ephemeral && hasConversation(conversationId) ? 'continue' : 'new',
+    source: 'native',
+    ephemeral,
+  });
+}
+
 export function parseWrapperConversationIdentity(headers) {
   const identity = {
     clientId: uuid(headerValue(headers, HEADERS.clientId), 'client-id'),
@@ -47,9 +102,14 @@ export function parseWrapperConversationIdentity(headers) {
 export function createConversationRequest({
   headers, requestId, routeClass,
   signal, now = () => Date.now(), timeoutMs,
+  native = null,
 }) {
-  const identity = parseWrapperConversationIdentity(headers);
-  const clientVersion = { value: identity.clientVersion, source: 'wrapper-launch' };
+  // Wrapper identity wins when present (it carries richer operation/fork semantics); otherwise
+  // fall back to the CLI's native headers so a directly-pointed CLI is served, not rejected.
+  const identity = hasWrapperConversationIdentity(headers)
+    ? Object.freeze({ ...parseWrapperConversationIdentity(headers), source: 'wrapper', ephemeral: false })
+    : parseNativeConversationIdentity(headers, native ?? {});
+  const clientVersion = { value: identity.clientVersion, source: identity.source === 'wrapper' ? 'wrapper-launch' : 'request-header' };
   const context = createRequestContext({
     requestId, turnId: identity.turnId, conversationId: identity.conversationId,
     routeClass, clientVersion, signal, now, timeoutMs,
@@ -58,13 +118,13 @@ export function createConversationRequest({
   if (compatibility.action === 'reject') throw new Error('unsupported-client-version');
   const event = createProtocolEvent({
     context, eventType: 'protocol.conversation.signal', compatibility,
-    sourceObservationId: `wrapper:${identity.turnId}:${identity.operation}`,
+    sourceObservationId: `${identity.source}:${identity.turnId}:${identity.operation}`,
     observedAt: context.receivedAt,
     data: {
       clientId: identity.clientId,
       operation: identity.operation,
       parentConversationId: identity.parentConversationId,
-      source: 'accepted-wrapper',
+      source: identity.source === 'wrapper' ? 'accepted-wrapper' : 'accepted-native',
     },
   });
   return { identity, context, event };

@@ -424,6 +424,9 @@ async function api(request, response, url) {
     if (!account) return problem(response, 404, 'account-not-found', 'account does not exist', false);
     if (method === 'GET') return json(response, 200, account);
     if (method === 'PATCH') {
+      // Optimistic-concurrency parity with the real server: a stale If-Match 409s.
+      const ifMatch = request.headers['if-match'];
+      if (ifMatch && ifMatch !== account.revision) return problem(response, 409, 'revision-conflict', `Account revision changed (now ${account.revision})`, false);
       const operation = body.operation ?? (body.label !== undefined ? 'set-label' : body.weight !== undefined ? 'set-weight' : body.priority !== undefined ? 'set-priority' : null);
       if (operation === 'disable') account.state = 'disabled';
       else if (operation === 'enable') account.state = 'enabled';
@@ -565,6 +568,9 @@ async function api(request, response, url) {
   if (path.endsWith('/settings')) {
     if (method === 'GET') return json(response, 200, { contractVersion: 'fixture', revision: fixtureState.settings.revision, items: fixtureState.settings.items });
     if (method === 'PATCH') {
+      // Optimistic-concurrency parity with the real server: a stale If-Match 409s.
+      const ifMatch = request.headers['if-match'];
+      if (ifMatch && ifMatch !== `revision-${fixtureState.settings.revision}`) return problem(response, 409, 'revision-conflict', `Settings revision changed (now revision-${fixtureState.settings.revision})`, false);
       const restartRequired = [];
       for (const [name, value] of Object.entries(body.changes ?? {})) {
         const item = fixtureState.settings.items.find(candidate => candidate.name === name);

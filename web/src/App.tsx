@@ -3,19 +3,25 @@ import {
   LiveCoordinator, getAuthorizationStatus, loadMetadata, runDomainMutation, stateForError,
 } from './api';
 import { invalidateRouteCache, routeCacheSize } from './hooks';
-import { toggleTheme, currentTheme } from './theme';
+import { currentPreference, cyclePreference, watchSystemTheme, type ThemePreference } from './theme';
+import { privacyEnabled, togglePrivacy } from './privacy';
+import { Eye, EyeOff, Sun, Moon, MonitorCog, RefreshCw, Plus, ScrollText } from 'lucide-react';
+import { cn } from './lib/utils';
 import type { LiveConnectionState, LiveEvent, OAuthWorkflow } from './types';
 import { fmtClock } from './format';
-import { PoolPage } from './pages/Pool';
+import { AccountsV3Page } from './pages/AccountsV3';
+import { DashboardV3Page } from './pages/DashboardV3';
+import { UsageV3Page } from './pages/UsageV3';
 import { ActivityPage, type ActivityScope } from './pages/Activity';
-import { SystemPage } from './pages/System';
+import { ActivityV3Page } from './pages/ActivityV3';
+import { SystemV3Page } from './pages/SystemV3';
 import { OAuthCallbackPage } from './pages/OAuthCallback';
 import { StateBlock } from './components';
 
-/* ---------------- router (REDESIGN_V2 §2 — 3 tabs) ---------------- */
+/* ---------------- router (REDESIGN_V3 §2 — 5 pill nav) ---------------- */
 
 export interface RouteMatch {
-  name: 'pool' | 'activity' | 'system' | 'oauth-callback' | 'not-found';
+  name: 'dashboard' | 'accounts' | 'activity' | 'usage' | 'audit' | 'system' | 'oauth-callback' | 'not-found';
   accountId?: string;
   scope?: ActivityScope;
   requestId?: string;
@@ -29,16 +35,14 @@ export interface RouteMatch {
 
 export function matchRoute(pathname: string): RouteMatch {
   const parts = pathname.split('/').filter(Boolean).map(decodeURIComponent);
-  if (parts.length === 0) return { name: 'pool' };
+  if (parts.length === 0) return { name: 'dashboard' };
   if (parts[0] === 'oauth' && parts[1] === 'callback') return { name: 'oauth-callback' };
 
-  // Pool + account detail (detail is a first-class route; opens as a drawer beside
-  // the table on desktop, full-screen on narrow).
-  if (parts[0] === 'accounts') {
-    return parts[1] ? { name: 'pool', accountId: parts[1] } : { name: 'pool', redirectTo: '/' };
-  }
+  // Accounts: left list + right detail; `?selected=` deep link is read by the page,
+  // the legacy path param still resolves.
+  if (parts[0] === 'accounts') return { name: 'accounts', accountId: parts[1] };
 
-  // Activity (new home for Requests / Sessions / Usage / Log).
+  // Activity = Requests + Sessions. Usage and Audit moved out to first-class homes.
   if (parts[0] === 'activity') {
     const sub = parts[1];
     if (!sub) return { name: 'activity', scope: 'requests', redirectTo: '/activity/requests' };
@@ -47,10 +51,13 @@ export function matchRoute(pathname: string): RouteMatch {
       if (parts[2] === 'migrations') return { name: 'activity', scope: 'sessions', sessionsSubview: 'migrations', migrationId: parts[3] };
       return { name: 'activity', scope: 'sessions', sessionsSubview: 'sessions', sessionId: parts[2] };
     }
-    if (sub === 'usage') return { name: 'activity', scope: 'usage' };
-    if (sub === 'log') return { name: 'activity', scope: 'log' };
+    if (sub === 'usage') return { name: 'usage', redirectTo: '/usage' };
+    if (sub === 'log') return { name: 'audit', redirectTo: '/audit' };
     return { name: 'not-found' };
   }
+
+  if (parts[0] === 'usage') return { name: 'usage' };
+  if (parts[0] === 'audit') return { name: 'audit' };
 
   if (parts[0] === 'system') {
     const view = parts[1] === 'backups' || parts[1] === 'diagnostics' ? parts[1] : 'settings';
@@ -64,16 +71,16 @@ export function matchRoute(pathname: string): RouteMatch {
     if (parts[1] === 'migrations') return { name: 'activity', scope: 'sessions', sessionsSubview: 'migrations', migrationId: parts[2], redirectTo: parts[2] ? `/activity/sessions/migrations/${encodeURIComponent(parts[2])}` : '/activity/sessions/migrations' };
     return { name: 'activity', scope: 'sessions', sessionsSubview: 'sessions', sessionId: parts[1], redirectTo: parts[1] ? `/activity/sessions/${encodeURIComponent(parts[1])}` : '/activity/sessions' };
   }
-  if (parts[0] === 'usage') return { name: 'activity', scope: 'usage', redirectTo: '/activity/usage' };
-  if (parts[0] === 'audit') return { name: 'activity', scope: 'log', redirectTo: '/activity/log' };
 
   return { name: 'not-found' };
 }
 
-const NAV: Array<{ route: string; label: string; match: (route: RouteMatch) => boolean }> = [
-  { route: '/', label: 'Pool', match: route => route.name === 'pool' },
-  { route: '/activity/requests', label: 'Activity', match: route => route.name === 'activity' },
-  { route: '/system/settings', label: 'System', match: route => route.name === 'system' },
+const NAV: Array<{ route: string; nav: string; label: string; match: (route: RouteMatch) => boolean }> = [
+  { route: '/', nav: 'dashboard', label: 'Dashboard', match: route => route.name === 'dashboard' },
+  { route: '/accounts', nav: 'accounts', label: 'Accounts', match: route => route.name === 'accounts' },
+  { route: '/activity/requests', nav: 'activity', label: 'Activity', match: route => route.name === 'activity' },
+  { route: '/usage', nav: 'usage', label: 'Usage', match: route => route.name === 'usage' },
+  { route: '/system/settings', nav: 'system', label: 'System', match: route => route.name === 'system' },
 ];
 
 export interface Navigate {
@@ -138,41 +145,96 @@ const ACCOUNT_EVENT_PATTERN = /^(account\.|scheduler\.|recovery\.|conversation\.
 
 /* ------------- shell ------------- */
 
-function Shell({ route, attention, live, onToggleTheme, onRefresh, onAddAccount, navigate }: {
+const plainLeftClick = (event: React.MouseEvent) => event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+
+const iconButtonClass = 'inline-flex size-8 shrink-0 items-center justify-center rounded-md border bg-background text-muted-foreground shadow-xs transition-colors hover:bg-accent hover:text-accent-foreground outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] [&_svg]:size-4';
+
+function Shell({ route, attention, themePreference, privacy, onToggleTheme, onTogglePrivacy, onRefresh, onAddAccount, navigate }: {
   route: RouteMatch;
   attention: { count: number; loadedNote: boolean };
-  live: LiveSnapshot;
+  themePreference: ThemePreference;
+  privacy: boolean;
   onToggleTheme: () => void;
+  onTogglePrivacy: () => void;
   onRefresh: () => void;
   onAddAccount: () => void;
+  navigate: Navigate;
+}) {
+  const ThemeIcon = themePreference === 'dark' ? Moon : themePreference === 'light' ? Sun : MonitorCog;
+  return (
+    <header className="sticky top-0 z-40 border-b border-border bg-background/75 font-sans backdrop-blur">
+      <div className="mx-auto flex h-14 max-w-[1500px] items-center gap-4 px-4">
+        <a className="flex shrink-0 items-center gap-2 text-sm font-semibold tracking-tight text-foreground no-underline" href="/"
+          onClick={event => { if (plainLeftClick(event)) { event.preventDefault(); navigate('/'); } }}>
+          <span aria-hidden="true" className="flex size-6 items-center justify-center rounded-md bg-primary font-mono text-xs font-bold text-primary-foreground">G</span>
+          grok-pool
+        </a>
+        <nav aria-label="Primary" className="flex min-w-0 items-center gap-1 overflow-x-auto rounded-full bg-muted p-1">
+          {NAV.map(item => {
+            const active = item.match(route);
+            return (
+              <a key={item.route} href={item.route} data-nav={item.nav} aria-current={active ? 'page' : undefined}
+                className={cn('flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-sm font-medium no-underline transition-colors outline-none focus-visible:ring-ring/50 focus-visible:ring-[3px]',
+                  active ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+                onClick={event => { if (plainLeftClick(event)) { event.preventDefault(); navigate(item.route); } }}>
+                {item.label}
+                {item.nav === 'accounts' && attention.count > 0 ? (
+                  <span className="rounded-full bg-amber-500/15 px-1.5 font-mono text-[10px] font-semibold tabular-nums text-amber-800 dark:text-amber-400"
+                    title={attention.loadedNote ? 'on loaded accounts' : undefined}>{attention.count}</span>
+                ) : null}
+              </a>
+            );
+          })}
+        </nav>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <button type="button" className={iconButtonClass} data-action="toggle-privacy" aria-pressed={privacy}
+            aria-label={privacy ? 'Disable privacy mode' : 'Enable privacy mode'} title="Privacy mode blurs account labels" onClick={onTogglePrivacy}>
+            {privacy ? <EyeOff /> : <Eye />}
+          </button>
+          <button type="button" className={iconButtonClass} data-action="toggle-theme" data-theme-preference={themePreference}
+            aria-label={`Theme: ${themePreference}. Activate to switch.`} title={`Theme: ${themePreference}`} onClick={onToggleTheme}>
+            <ThemeIcon />
+          </button>
+          <button type="button" className={cn(iconButtonClass, 'w-auto gap-1.5 px-2.5 text-sm')} data-action="refresh" title="Refresh snapshot (R)" onClick={onRefresh}>
+            <RefreshCw />Refresh
+          </button>
+          <button type="button" data-action="startAuthorization" onClick={onAddAccount}
+            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 outline-none focus-visible:ring-ring/50 focus-visible:ring-[3px] [&_svg]:size-4">
+            <Plus />Add account
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function StatusBar({ live, contractVersion, poolSummary, navigate }: {
+  live: LiveSnapshot;
+  contractVersion: string | null;
+  poolSummary: string | null;
   navigate: Navigate;
 }) {
   const liveState = live.state === 'live' ? 'connected' : live.state === 'disconnected' ? 'disconnected' : 'reconnecting';
   const lastEventAt = live.events[0]?.occurredAt;
   return (
-    <div className="bar">
-      <a className="brand" href="/" onClick={event => { if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); navigate('/'); } }}>
-        <span className="brand-mark" aria-hidden="true">G</span>grok-pool
-      </a>
-      <nav className="tabs" aria-label="Primary">
-        {NAV.map(item => (
-          <a key={item.route} href={item.route} data-nav={item.route} className={item.match(route) ? 'active' : ''} aria-current={item.match(route) ? 'page' : undefined}
-            onClick={event => { if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); navigate(item.route); } }}>
-            {item.label}
-            {item.route === '/' && attention.count > 0 ? <span className="n" title={attention.loadedNote ? 'on loaded accounts' : undefined}>{attention.count}</span> : null}
-          </a>
-        ))}
-      </nav>
-      <div className="bar-right">
-        <span className="statusline" data-live-state={liveState} data-live-cursor={live.cursor ?? ''} title={`live · evt ${live.eventCount} · ${lastEventAt ? fmtClock(lastEventAt) : '—'}`}>
-          <span className={`dot ${liveState}`} aria-hidden="true" />
-          {liveState === 'connected' ? 'live' : liveState} · evt {live.eventCount} · {lastEventAt ? fmtClock(lastEventAt) : '—'}
+    <footer data-surface="statusbar" className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/75 font-sans backdrop-blur">
+      <div className="mx-auto flex h-8 max-w-[1500px] items-center gap-4 px-4 text-xs text-muted-foreground">
+        <span className="flex items-center gap-1.5" data-live-state={liveState} data-live-cursor={live.cursor ?? ''} data-last-sync={lastEventAt ?? ''}>
+          <span aria-hidden="true" className={cn('size-1.5 rounded-full', liveState === 'connected' ? 'bg-emerald-500' : liveState === 'disconnected' ? 'bg-red-500' : 'bg-amber-500')} />
+          {liveState === 'connected' ? 'Live' : liveState === 'disconnected' ? 'Disconnected' : 'Reconnecting'}
+          <span className="font-mono tabular-nums">· sync {lastEventAt ? fmtClock(lastEventAt) : '—'} · evt {live.eventCount}</span>
         </span>
-        <button type="button" className="btn" data-action="refresh" title="Refresh snapshot (R)" onClick={onRefresh}>Refresh</button>
-        <button type="button" className="btn" aria-label="Toggle color theme" onClick={onToggleTheme}>◐</button>
-        <button type="button" className="btn btn-primary" data-action="startAuthorization" onClick={onAddAccount}>+ Add account</button>
+        {poolSummary ? <span data-metric="pool-summary" className="hidden truncate sm:inline">{poolSummary}</span> : null}
+        <span className="ml-auto flex items-center gap-4">
+          {contractVersion ? <span data-metric="contract-version" className="font-mono">contract v{contractVersion}</span> : null}
+          <a href="/audit" data-nav="audit" className="flex items-center gap-1 text-muted-foreground no-underline transition-colors hover:text-foreground [&_svg]:size-3.5"
+            onClick={event => { if (plainLeftClick(event)) { event.preventDefault(); navigate('/audit'); } }}>
+            <ScrollText />Audit log
+            {live.auditNew > 0 ? <span className="rounded-full bg-amber-500/15 px-1.5 font-mono text-[10px] font-semibold tabular-nums text-amber-800 dark:text-amber-400">{live.auditNew}</span> : null}
+          </a>
+        </span>
       </div>
-    </div>
+    </footer>
   );
 }
 
@@ -183,7 +245,10 @@ function ControlRoom() {
   const route = useMemo(() => matchRoute(location.pathname), [pathname]);
   const navigate = useNavigation(setPathname);
   const main = useRef<HTMLElement>(null);
-  const [, setTheme] = useState(currentTheme);
+  const [themePreference, setThemePreference] = useState<ThemePreference>(currentPreference);
+  const [privacy, setPrivacy] = useState(privacyEnabled);
+  const [contractVersion, setContractVersion] = useState<string | null>(null);
+  const [poolSummary, setPoolSummary] = useState<string | null>(null);
   const [gate, setGate] = useState<{ state: 'ok' } | { state: 'terminal' | 'permission-denied'; message: string }>({ state: 'ok' });
   const [live, setLive] = useState<LiveSnapshot>({ state: 'connecting', detail: '', cursor: null, events: [], eventCount: 0, auditNew: 0, accountsTick: 0, reconcileTick: 0 });
   const [oauth, setOauth] = useState<OAuthWorkflow | null>(() => readStoredWorkflow());
@@ -192,10 +257,13 @@ function ControlRoom() {
   const accountEventTimer = useRef<number | null>(null);
   const firstNavigation = useRef(true);
 
+  // While the preference is auto, the resolved theme follows the OS live.
+  useEffect(() => watchSystemTheme(), []);
+
   // boot gate: contract/protection incompatibility is a terminal surface
   useEffect(() => {
     let cancelled = false;
-    loadMetadata().then(() => { if (!cancelled) setGate({ state: 'ok' }); }).catch(cause => {
+    loadMetadata().then(meta => { if (!cancelled) { setGate({ state: 'ok' }); setContractVersion(meta.registry.contractVersion); } }).catch(cause => {
       if (cancelled) return;
       const mapped = stateForError(cause);
       if (mapped.state === 'permission-denied') setGate({ state: 'permission-denied', message: mapped.message });
@@ -218,8 +286,8 @@ function ControlRoom() {
   }, []);
 
   useEffect(() => {
-    const activityTitle = route.scope === 'requests' ? 'Requests' : route.scope === 'sessions' ? (route.sessionsSubview === 'migrations' ? 'Migrations' : 'Sessions') : route.scope === 'usage' ? 'Usage' : 'Log';
-    const titles: Record<RouteMatch['name'], string> = { pool: 'Pool', activity: `Activity · ${activityTitle}`, system: 'System', 'oauth-callback': 'OAuth callback', 'not-found': 'Route not found' };
+    const activityTitle = route.scope === 'sessions' ? (route.sessionsSubview === 'migrations' ? 'Migrations' : 'Sessions') : 'Requests';
+    const titles: Record<RouteMatch['name'], string> = { dashboard: 'Dashboard', accounts: 'Accounts', activity: `Activity · ${activityTitle}`, usage: 'Usage', audit: 'Audit log', system: 'System', 'oauth-callback': 'OAuth callback', 'not-found': 'Route not found' };
     document.title = `${titles[route.name]} · grok-pool`;
     // Move focus only after client-side navigations, never on initial load —
     // otherwise the skip link is unreachable by Tab from the top of the page.
@@ -358,8 +426,10 @@ function ControlRoom() {
     <div className="app" data-cache-size={routeCacheSize()}>
       <a className="skip-link" href="#main">Skip to main content</a>
       {!bareRoute ? (
-        <Shell route={route} attention={attention} live={live} navigate={navigate}
-          onToggleTheme={() => setTheme(toggleTheme())}
+        <Shell route={route} attention={attention} navigate={navigate}
+          themePreference={themePreference} privacy={privacy}
+          onToggleTheme={() => setThemePreference(cyclePreference())}
+          onTogglePrivacy={() => setPrivacy(togglePrivacy())}
           onRefresh={() => setSnapshotTick(tick => tick + 1)}
           onAddAccount={() => void startAuthorization().catch(() => { /* surfaced on pages */ })} />
       ) : null}
@@ -380,13 +450,17 @@ function ControlRoom() {
             <div className="panel" data-surface="route" data-surface-state="terminal">
               <StateBlock kind="terminal" tone="bad" glyph="⛔" title="No management route exists"
                 body={`${location.pathname} is not a management page. Nothing was changed.`}
-                actions={[{ label: 'Back to Pool', primary: true, onClick: () => navigate('/', { replace: true }) }]} />
+                actions={[{ label: 'Back to Dashboard', primary: true, onClick: () => navigate('/', { replace: true }) }]} />
             </div>
           ) :
-          route.name === 'pool' ? <PoolPage navigate={navigate} live={live} snapshotTick={snapshotTick} startAuthorization={startAuthorization} setAttention={setAttention} accountId={route.accountId} /> :
-          route.name === 'activity' ? <ActivityPage navigate={navigate} live={live} snapshotTick={snapshotTick} scope={route.scope ?? 'requests'} requestId={route.requestId} sessionId={route.sessionId} migrationId={route.migrationId} sessionsSubview={route.sessionsSubview} /> :
-          <SystemPage navigate={navigate} live={live} snapshotTick={snapshotTick} view={route.systemView ?? 'settings'} />}
+          route.name === 'dashboard' ? <DashboardV3Page navigate={navigate} live={live} snapshotTick={snapshotTick} startAuthorization={startAuthorization} setAttention={setAttention} setPoolSummary={setPoolSummary} /> :
+          route.name === 'accounts' ? <AccountsV3Page navigate={navigate} live={live} snapshotTick={snapshotTick} startAuthorization={startAuthorization} setAttention={setAttention} accountId={route.accountId ?? new URLSearchParams(location.search).get('selected') ?? undefined} /> :
+          route.name === 'activity' ? <ActivityV3Page navigate={navigate} live={live} snapshotTick={snapshotTick} scope={route.scope === 'sessions' ? 'sessions' : 'requests'} requestId={route.requestId} sessionId={route.sessionId} migrationId={route.migrationId} sessionsSubview={route.sessionsSubview} /> :
+          route.name === 'usage' ? <UsageV3Page navigate={navigate} live={live} snapshotTick={snapshotTick} /> :
+          route.name === 'audit' ? <ActivityPage navigate={navigate} live={live} snapshotTick={snapshotTick} scope="log" /> :
+          <SystemV3Page navigate={navigate} live={live} snapshotTick={snapshotTick} view={route.systemView ?? 'settings'} />}
       </main>
+      {!bareRoute ? <StatusBar live={live} contractVersion={contractVersion} poolSummary={poolSummary} navigate={navigate} /> : null}
     </div>
   );
 }

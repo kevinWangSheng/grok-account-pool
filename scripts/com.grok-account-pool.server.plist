@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.grok-account-pool.server</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/shenghuikevin/.nvm/versions/node/v24.18.0/bin/node</string>
+    <string>scripts/production-server.mjs</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/Users/shenghuikevin/dev/AI/grok-account-pool</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/Users/shenghuikevin/dev/AI/grok-account-pool/.local/launchd-server.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/shenghuikevin/dev/AI/grok-account-pool/.local/launchd-server.log</string>
+</dict>
+</plist>

@@ -8,3 +8,4 @@ test-results/
 playwright-product-report/
 playwright-scale-report/
 playwright-e2e-report/
+.claude/worktrees/

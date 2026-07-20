@@ -4,13 +4,17 @@ Status: draft
 Module: M13
 Phase: Phase 4
 Requirements: M13-R07, M13-R08, M13-R09
-Depends on: M13-T02 executed; complete accepted M01–M12 requirement evidence; immutable candidate artifacts and independent release environment
+Depends on: M13-T02 executed; M13-V07 accepted; complete accepted M01–M12 requirement evidence; immutable candidate artifacts and independent release environment
 
 ## What to verify
 
 Independently challenge the final release packet, thresholds, compatibility claims, soak results,
 security/privacy evidence, install/service/crash evidence, upgrade/rollback rehearsal, candidate identity,
 and complete product journeys.
+
+M13-V07 owns complete management-product parity, source/API/DOM reconciliation and the IA/visual decision.
+M13-V03 consumes that accepted result and exclusively owns independent release-environment reproduction,
+distributable-package identity, soak, final upgrade/rollback rehearsal and the release decision.
 
 ## Verification procedure
 

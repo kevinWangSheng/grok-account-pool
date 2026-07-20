@@ -8,7 +8,7 @@ export const protocolContractVersion = 'grok-cli-pool-protocol/v1';
 // is env-extensible (GROK_POOL_SUPPORTED_CLIENTS, comma-separated) so a newly shipped CLI can
 // be accepted without a code change once its protocol is confirmed. Resolved per call so tests
 // and operators can set the env var after this module is imported.
-const BASE_SUPPORTED_CLIENTS = ['0.2.93', '0.2.103'];
+const BASE_SUPPORTED_CLIENTS = ['0.2.93', '0.2.103', '0.2.106'];
 function supportedClients() {
   const extra = (process.env.GROK_POOL_SUPPORTED_CLIENTS ?? '')
     .split(',').map(value => value.trim()).filter(Boolean);

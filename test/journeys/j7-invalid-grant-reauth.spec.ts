@@ -32,28 +32,30 @@ test('J7 invalid_grant on refresh drives reauthorization-required, and Reauthori
 
   // Detail (after reload) shows the raw state + the Reauthorize action + the plain fix.
   await page.reload();
-  await expect(detail.locator('.d-section:has(h3:text-is("Authorization"))')).toContainText('reauthorization-required');
+  await expect(detail.locator('section:has(h3:text-is("Authorization"))')).toContainText('reauthorization-required');
   await expect(detail.getByRole('button', { name: 'Reauthorize' })).toBeVisible();
-  await expect(detail.locator('.why')).toContainText('reauthorize');
+  await expect(detail.locator('[data-surface="why-not-serving"]')).toContainText('reauthorize');
 
-  // Pool: the row resolves to Action needed with the reauthorize fix; verdict calls it out.
-  await page.goto('/');
+  // Accounts row: resolved STATUS is reauth, and the row's one-line reason names the fix;
+  // the Dashboard subtitle and the Accounts nav pill both surface that something needs
+  // attention (REDESIGN_V3 drops the old verdict banner — this is its replacement).
   const poolRow = page.locator(`[data-account-id="${accountId}"]`);
-  await expect(poolRow.locator('td').nth(1)).toContainText('Action needed');
-  await expect(poolRow.locator('td.whatdo')).toContainText('reauthorize');
-  // The verdict flags attention (wording is singular "needs you" / plural "need you"
-  // depending on how many accounts need attention in the shared pool).
-  await expect(page.locator('[data-verdict="attention"]')).toContainText(/needs? you/);
+  await expect(poolRow.locator('[data-status="reauth"]')).toBeVisible();
+  await expect(poolRow).toContainText(/reauthorize/i);
+  await page.goto('/');
+  await expect(page.locator('[data-surface="dashboard"]')).toContainText(/need attention/);
+  await expect(page.locator('[data-nav="accounts"]')).toContainText(/[1-9]/);
 
   // Reauthorize: clear the injection, drive the account's own OAuth workflow to completion.
   await configureIdp(request, { invalidGrant: false, mode: 'redirect', email, sub });
+  await page.goto('/accounts');
   await poolRow.click();
   await detail.getByRole('button', { name: 'Reauthorize' }).click();
   await completeViaRedirect(page, context);
 
-  // Back to Serving — server truth and the Pool row agree.
+  // Back to Serving — server truth and the Accounts row agree.
   await expect.poll(() => dbAccountByLabel(email)?.authorization_state, { timeout: 15_000 }).toBe('authorized');
   expect(dbAllAccounts().find(item => item.label === email)?.health_state).toBe('healthy');
-  await page.goto('/');
-  await expect(page.locator(`[data-account-id="${accountId}"]`).locator('td').nth(1)).toContainText('Serving', { timeout: 15_000 });
+  await page.goto('/accounts');
+  await expect(page.locator(`[data-account-id="${accountId}"] [data-status="active"]`)).toBeVisible({ timeout: 15_000 });
 });

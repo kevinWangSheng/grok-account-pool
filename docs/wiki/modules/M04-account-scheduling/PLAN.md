@@ -1,6 +1,7 @@
 # M04 — Multi-account pool and scheduling
 
-Status: T01/T02 executed and V01 accepted for scheduler/affinity behavior; D04 remains outside scheduler-owned claims.
+Status: T01/T02 executed and V01 accepted for scheduler/affinity behavior; T03 configurable Pool policy
+ready, not started; D04 remains outside scheduler-owned claims.
 
 ## Goal
 
@@ -40,6 +41,7 @@ account authorization (M03), session identity (M05), migration execution (M06), 
 |---|---|---|
 | M04-R01, R02, R07–R09 | [M04-T01](tasks/M04-T01-eligibility-and-selection-policy.md) | [M04-V01](tasks/M04-V01-scheduler-and-affinity.md) |
 | M04-R03–R06 | [M04-T02](tasks/M04-T02-affinity-concurrency-and-health.md) | [M04-V01](tasks/M04-V01-scheduler-and-affinity.md), M13-V04 |
+| M04-R01, R02, R05–R09 configurable Pool policy/decisions | [M04-T03](tasks/M04-T03-configurable-pool-policy-and-decisions.md) | [M13-V07](../M13-testing-release/tasks/M13-V07-full-product-parity-acceptance.md) |
 
 ## Executed evidence
 
@@ -57,3 +59,6 @@ These results do not infer D04 cross-account ownership or M06 replay/migration s
 
 Account-count, eligibility, fairness, concurrency, affinity, drain, cooldown, circuit, restart, and recovery
 target matrices pass with durable explainable outcomes and no fixed account-count assumption.
+
+Full-product completion additionally requires M04-T03/M13-V07 acceptance of versioned validation,
+activation, conflict, rollback, restart and aggregate-decision reconciliation through the Pool product area.

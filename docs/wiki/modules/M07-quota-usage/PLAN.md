@@ -1,6 +1,6 @@
 # M07 — Quota, usage, and token accounting
 
-Status: T01/T02/V01 accepted; assembled M01 usage ingestion/linkage executed, with final real-source acceptance in M13-V04.
+Status: T01/T02/V01 accepted; Dashboard extension E02/T03 planned, with E02 awaiting explicit real-account probe authorization.
 
 ## Goal
 
@@ -60,8 +60,13 @@ accepted production rules are in [ACCOUNTING_CAPACITY_CONTRACT.md](ACCOUNTING_CA
 | M07-R01–R08 discovery | [M07-E01](tasks/M07-E01-quota-usage-and-exhaustion-sources.md) | M13-V01 |
 | M07-R01–R05 production ledger | [M07-T01](tasks/M07-T01-quota-usage-ingestion-ledger.md) | [M07-V01](tasks/M07-V01-accounting-and-capacity.md), M13-V04 |
 | M07-R06–R08 reconciliation/capacity | [M07-T02](tasks/M07-T02-reconciliation-aggregates-and-capacity.md) | [M07-V01](tasks/M07-V01-accounting-and-capacity.md), M13-V04 |
+| M07-R01–R03, R05, R06, R08 CLI billing/rate-limit discovery | [M07-E02](tasks/M07-E02-grok-cli-billing-and-rate-limit-discovery.md) | [M13-V06](../M13-testing-release/tasks/M13-V06-dashboard-data-and-ui-acceptance.md) |
+| M07-R01–R03, R06–R08 Grok quota history/projections | [M07-T03](tasks/M07-T03-grok-billing-quota-history-and-projections.md) | [M13-V06](../M13-testing-release/tasks/M13-V06-dashboard-data-and-ui-acceptance.md) |
 
 ## Completion criteria
 
 Source discovery, classification, ingestion, aggregation, reconciliation, reset, and scheduler-facing
 capacity pass simulated and required real-account matrices with correct quality labels.
+
+The Dashboard extension is complete only after M07-E02/T03 and M13-V06 accept provider-scoped billing,
+quota history, reset and projection behavior without weakening the existing unknown/source-quality rules.

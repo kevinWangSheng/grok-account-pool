@@ -6,9 +6,9 @@ import {
 
 // J9: a second account joins the pool with a different weight. Traffic distributes in
 // proportion to weight (statistical tolerance, not exact), and per-account usage counts
-// diverge on Activity › Usage. Each request uses a fresh conversation so every one is a
+// diverge on the Usage page. Each request uses a fresh conversation so every one is a
 // fresh weighted selection (no durable-affinity stickiness — that is J6's concern).
-test('J9 two weighted accounts split traffic by weight and diverge on Activity › Usage', async ({ page, context, request }) => {
+test('J9 two weighted accounts split traffic by weight and diverge on Usage', async ({ page, context, request }) => {
   await resetIdp(request);
   await resetUpstream(request);
   const heavy = 'j9.heavy@example.test';
@@ -26,7 +26,7 @@ test('J9 two weighted accounts split traffic by weight and diverge on Activity �
   await page.locator(`[data-account-id="${heavyId}"]`).click();
   const detail = page.locator('[data-surface="account-detail"]');
   await detail.getByRole('button', { name: 'Adjust weight' }).click();
-  await detail.getByLabel('Weight').fill('4');
+  await page.locator('#account-edit').fill('4');
   await detail.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved · updateAccount' })).toBeVisible({ timeout: 15_000 });
 
@@ -51,9 +51,9 @@ test('J9 two weighted accounts split traffic by weight and diverge on Activity �
   expect(heavyCount).toBeGreaterThan(lightCount);
   expect(heavyCount).toBeGreaterThanOrEqual(Math.round(lightCount * 1.5));
 
-  // UI truth: Activity › Usage grouped by account shows both accounts with divergent counts.
-  await page.goto('/activity/usage');
-  await page.getByRole('button', { name: 'By account' }).click();
+  // UI truth: Usage grouped by account shows both accounts with divergent counts.
+  await page.goto('/usage');
+  await page.locator('[data-action="groupby-account"]').click();
   const analytics = page.locator('[data-surface="usage-analytics"]');
   await expect(analytics).toBeVisible();
   const heavyObs = await readObservations(page, heavyId);

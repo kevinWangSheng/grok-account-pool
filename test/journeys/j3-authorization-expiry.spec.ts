@@ -10,7 +10,7 @@ test('J3 authorization expires at countdown zero, persists expired on disk, and 
   await configureIdp(request, { mode: 'redirect', email: 'j3.user@example.test', sub: 'sub-j3' });
 
   await page.goto('/accounts');
-  await page.getByRole('button', { name: '+ Add account' }).first().click();
+  await page.getByRole('button', { name: 'Add account' }).first().click();
   const card = page.locator('[data-oauth-workflow]');
   await expect(card).toBeVisible();
   await expect(card).toContainText('Authorization in progress');

@@ -64,6 +64,13 @@ draft -> ready -> in-progress -> executed -> verified -> accepted
 
 Code presence, an experiment log, or a passing unit test alone does not skip `verified` or `accepted`.
 
+Task status does not propagate implicitly across files. An accepted `V` task may satisfy a downstream
+dependency through its recorded decision while the implementation task remains `executed`; if the verifier
+is intended to advance the implementation task, its `Result update` must say so and the implementation task
+status must be updated explicitly. A `ready` task may depend on an `executed` artifact only when its
+`Depends on` line names that exact state and the task explains which later verifier contains the remaining
+risk. Generic wording such as `T01/T02 accepted` is invalid when the task files are only `executed`.
+
 ## Readiness conditions
 
 A task may be `ready` only when:
@@ -130,7 +137,7 @@ used to hide a missing integration task.
 ```md
 # Mxx-Tyy — Task name
 
-Status: not-started
+Status: draft
 Module: Mxx
 Requirements: <stable requirement IDs>
 Depends on: <tasks, module contracts, or decisions>

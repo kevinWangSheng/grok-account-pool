@@ -1,6 +1,7 @@
 # M10 — Management API
 
-Status: M10-T01–T04 executed; canonical 45-operation v1 and M10-V01 accepted.
+Status: M10-T01–T04 executed and M10-V01 accepted; T06 account contract ready; T05 and T07–T09 draft;
+no parity-extension execution started.
 
 ## Goal
 
@@ -94,9 +95,20 @@ authoritative after rejection.
 | M10-R05, R06, R09 | [M10-T02](tasks/M10-T02-dashboard-account-and-oauth-api.md) | [M10-V01](tasks/M10-V01-management-api.md), M13-V05 |
 | M10-R04, R07–R09 | [M10-T03](tasks/M10-T03-request-session-migration-and-usage-api.md) | [M10-V01](tasks/M10-V01-management-api.md), M13-V05 |
 | M10-R02–R04, R10–R13 | [M10-T04](tasks/M10-T04-settings-backup-diagnostics-and-live-api.md) | [M10-V01](tasks/M10-V01-management-api.md), M13-V05 |
+| M10-R01, R02, R04, R05, R09, R12, R13 typed Dashboard snapshot | [M10-T05](tasks/M10-T05-dashboard-snapshot-and-analytics-api.md) | [M13-V06](../M13-testing-release/tasks/M13-V06-dashboard-data-and-ui-acceptance.md) |
+| M10-R02–R06, R09, R12 account operator contract | [M10-T06](tasks/M10-T06-account-operator-contract.md) | [M13-V07](../M13-testing-release/tasks/M13-V07-full-product-parity-acceptance.md) |
+| M10-R01–R05, R09, R12, R13 Reports API | [M10-T07](tasks/M10-T07-reports-api.md) | [M13-V07](../M13-testing-release/tasks/M13-V07-full-product-parity-acceptance.md) |
+| M10-R03, R04, R07, R08, R09, R12, R13 Activity API | [M10-T08](tasks/M10-T08-activity-investigation-api.md) | [M13-V07](../M13-testing-release/tasks/M13-V07-full-product-parity-acceptance.md) |
+| M10-R02–R04, R10–R13 Pool/client/System API | [M10-T09](tasks/M10-T09-pool-client-system-contract.md) | [M13-V07](../M13-testing-release/tasks/M13-V07-full-product-parity-acceptance.md) |
 
 ## Completion criteria
 
 The versioned schema and every endpoint/event pass contract, protection, validation, privacy, pagination,
 concurrency, mutation, audit, export, live-resume, backup/restore, diagnostic, arbitrary-count, performance,
 and assembled-backend verification. No M11 workflow requires direct backend or storage access.
+
+The Dashboard extension additionally requires M10-T05/M13-V06 acceptance of the strong snapshot schema,
+generated client, source reconciliation and partial/unavailable dependency behavior.
+
+Full-product completion additionally requires M10-T06–T09/M13-V07 acceptance of strong Accounts, Reports,
+Activity, Pool, client-access and System contracts without fabricating unsupported cost/API-key features.

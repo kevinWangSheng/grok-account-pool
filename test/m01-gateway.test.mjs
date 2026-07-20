@@ -52,7 +52,7 @@ function wrapperHeaders({ clientId, conversationId, turnId = crypto.randomUUID()
   };
 }
 
-async function fixture(t, { upstreamHandler, accountCount = 1, overrides = {}, schedulerConfig = {} } = {}) {
+async function fixture(t, { upstreamHandler, accountCount = 1, overrides = {}, schedulerConfig = {}, credentialExpiresAt = '2099-01-01T00:00:00.000Z', credentialRefresher = null } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grok-pool-gateway-'));
   const dataDir = path.join(root, 'data');
   const bootstrap = await Phase2Store.open({ dataDir });
@@ -68,7 +68,7 @@ async function fixture(t, { upstreamHandler, accountCount = 1, overrides = {}, s
       upstreamIdentityHash: crypto.createHash('sha256').update(`gateway-account-${index}`).digest('hex'),
       authorizationState: 'authorized', healthState: 'healthy', priority: 0, weight: index + 1,
     });
-    await vault.put({ accountId: account.id, expectedGeneration: 0, credentials: { accessToken: `synthetic-access-${index}`, expiresAt: '2099-01-01T00:00:00.000Z' } });
+    await vault.put({ accountId: account.id, expectedGeneration: 0, credentials: { accessToken: `synthetic-access-${index}`, expiresAt: credentialExpiresAt } });
     accounts.push(account);
   }
   const sessions = new SessionService({ store });
@@ -83,6 +83,7 @@ async function fixture(t, { upstreamHandler, accountCount = 1, overrides = {}, s
     upstreamBaseUrl: upstreamUrl, config: { ...config(dataDir), ...overrides },
     schedulerInputs: () => accounts.map(account => ({ account: store.getAccount(account.id), capabilities: ['chat', 'tools'], capacity: { capacityClass: 'available', quality: 'authoritative', freshness: 'fresh' }, active: store.schedulerActiveCount(account.id), limit: schedulerConfig.perAccountLimit ?? 2, recoveryEligible: true })),
     eventIngestor: new EventIngestor(store), accountPseudonymizer: new AccountPseudonymizer('gateway-pseudonym-key-32-bytes'), accountingLedger: new AccountingLedger({ store }),
+    credentialRefresher: credentialRefresher ? accountId => credentialRefresher({ vault, accountId }) : null,
   });
   const proxy = http.createServer(gateway.handle);
   const proxyUrl = await listen(proxy);
@@ -140,9 +141,16 @@ test('limits and invalid identity fail before upstream without leaking durable a
   const fx = await fixture(t, { overrides: { modelBodyBytes: 8, headerBytes: 8192 }, upstreamHandler: (_request, response) => { upstreamCalls += 1; response.end(); } });
   const tooLarge = await fetch(`${fx.proxyUrl}/responses`, { method: 'POST', headers: wrapperHeaders({ clientId: crypto.randomUUID(), conversationId: crypto.randomUUID() }), body: '123456789' });
   assert.equal(tooLarge.status, 413); assert.equal((await tooLarge.json()).error.code, 'body-limit-exceeded');
-  const invalid = await fetch(`${fx.proxyUrl}/responses`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  const invalid = await fetch(`${fx.proxyUrl}/responses`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-grok-conv-id': 'not-a-uuid' }, body: '{}' });
   assert.equal(invalid.status, 400); assert.equal((await invalid.json()).error.code, 'invalid-conversation-identity');
-  assert.equal(upstreamCalls, 0); assert.equal(fx.runtime.status().activeRequests, 0);
+  assert.equal(upstreamCalls, 0);
+  // Identity-less model request (the CLI's per-launch warmup): forwarded as an ephemeral
+  // passthrough — served, but never persisted as a conversation or turn.
+  const warmup = await fetch(`${fx.proxyUrl}/responses`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(warmup.status, 200); await warmup.arrayBuffer();
+  assert.equal(upstreamCalls, 1);
+  assert.equal(fx.store.rawForVerification('SELECT count(*) AS count FROM turns')[0].count, 0);
+  assert.equal(fx.runtime.status().activeRequests, 0);
   assert.equal(fx.store.rawForVerification("SELECT count(*) AS count FROM turns WHERE state IN ('admitted','running')")[0].count, 0);
   assert.equal(fx.store.rawForVerification("SELECT count(*) AS count FROM scheduler_admissions WHERE state IN ('active','queued')")[0].count, 0);
 });
@@ -212,6 +220,82 @@ test('turn-scoped auxiliary still requires an accepted turn', async t => {
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error.code, 'conversation-not-found');
   assert.equal(upstreamCalls, 0);
+});
+
+function nativeHeaders({ conversationId = null, turnIdx = null, version = '0.2.106', userId = '0ee86469-c11b-4706-bf8d-bbd845418f6e' } = {}) {
+  return {
+    'content-type': 'application/json',
+    'x-grok-client-version': version,
+    'x-grok-client-identifier': 'grok-shell',
+    'x-grok-user-id': userId,
+    ...(conversationId !== null ? { 'x-grok-conv-id': conversationId, 'x-grok-session-id': conversationId } : {}),
+    ...(turnIdx !== null ? { 'x-grok-turn-idx': String(turnIdx) } : {}),
+  };
+}
+
+test('native CLI identity is accepted without the wrapper and keeps conversation affinity', async t => {
+  const fx = await fixture(t, { accountCount: 3 });
+  const conversationId = crypto.randomUUID();
+  for (const turnIdx of [1, 2, 3]) {
+    const response = await fetch(`${fx.proxyUrl}/responses`, { method: 'POST', headers: nativeHeaders({ conversationId, turnIdx }), body: '{}' });
+    assert.equal(response.status, 200); await response.arrayBuffer();
+  }
+  const history = fx.store.sessionHistory(conversationId);
+  assert.equal(history.turns.length, 3);
+  assert.deepEqual(history.turns.map(turn => turn.operation), ['new', 'continue', 'continue']);
+  assert.equal(history.turns.every(turn => turn.state === 'completed'), true);
+  assert.equal(history.binding.state, 'active');
+  const requests = fx.store.rawForVerification('SELECT r.* FROM requests r JOIN turns t ON t.id=r.turn_id WHERE t.conversation_id=? ORDER BY r.received_at', conversationId);
+  assert.equal(requests.length, 3);
+  assert.equal(requests.every(row => row.state === 'completed'), true);
+});
+
+test('native turn-scoped auxiliary attaches to the conversation named in the path', async t => {
+  const fx = await fixture(t, { upstreamHandler: (_request, response) => { response.writeHead(200, { 'content-type': 'application/json' }); response.end('{}'); } });
+  const conversationId = crypto.randomUUID();
+  const turn = await fetch(`${fx.proxyUrl}/responses`, { method: 'POST', headers: nativeHeaders({ conversationId, turnIdx: 1 }), body: '{}' });
+  assert.equal(turn.status, 200); await turn.arrayBuffer();
+  const signal = await fetch(`${fx.proxyUrl}/v1/sessions/${conversationId}/signals`, { method: 'POST', headers: nativeHeaders({ conversationId }), body: '{}' });
+  assert.equal(signal.status, 200); await signal.arrayBuffer();
+  assert.equal(fx.store.sessionHistory(conversationId).turns.length, 1);
+  const unknown = await fetch(`${fx.proxyUrl}/v1/sessions/${crypto.randomUUID()}/signals`, { method: 'POST', headers: nativeHeaders({ conversationId: crypto.randomUUID() }), body: '{}' });
+  assert.equal(unknown.status, 409);
+  assert.equal((await unknown.json()).error.code, 'conversation-not-found');
+});
+
+test('wrapper identity takes precedence over native headers and unverified native versions fail closed', async t => {
+  const fx = await fixture(t);
+  const wrapperConversation = crypto.randomUUID(); const nativeConversation = crypto.randomUUID();
+  const both = await fetch(`${fx.proxyUrl}/responses`, {
+    method: 'POST',
+    headers: { ...nativeHeaders({ conversationId: nativeConversation, turnIdx: 1 }), ...wrapperHeaders({ clientId: crypto.randomUUID(), conversationId: wrapperConversation }) },
+    body: '{}',
+  });
+  assert.equal(both.status, 200); await both.arrayBuffer();
+  assert.notEqual(fx.store.sessionHistory(wrapperConversation), null);
+  assert.equal(fx.store.sessionHistory(nativeConversation), null);
+  const unverified = await fetch(`${fx.proxyUrl}/responses`, { method: 'POST', headers: nativeHeaders({ conversationId: crypto.randomUUID(), turnIdx: 1, version: '9.9.9' }), body: '{}' });
+  assert.equal(unverified.status, 400);
+  assert.equal((await unverified.json()).error.code, 'protocol-incompatible');
+});
+
+test('expired access token triggers a refresh and the request succeeds on the fresh credential', async t => {
+  let refreshes = 0; let served = null;
+  const fx = await fixture(t, {
+    credentialExpiresAt: '2000-01-01T00:00:00.000Z',
+    credentialRefresher: async ({ vault, accountId }) => {
+      refreshes += 1;
+      await vault.put({ accountId, expectedGeneration: 1, credentials: { accessToken: 'refreshed-access', expiresAt: '2099-01-01T00:00:00.000Z' } });
+    },
+    upstreamHandler: (request, response) => {
+      served = request.headers.authorization;
+      response.writeHead(200, { 'content-type': 'text/event-stream' }); response.end('data: {"type":"response.completed"}\n\n');
+    },
+  });
+  const response = await fetch(`${fx.proxyUrl}/responses`, { method: 'POST', headers: nativeHeaders({ conversationId: crypto.randomUUID(), turnIdx: 1 }), body: '{}' });
+  assert.equal(response.status, 200); await response.arrayBuffer();
+  assert.equal(refreshes, 1);
+  assert.equal(served, 'Bearer refreshed-access');
 });
 
 test('assembled admission queues FIFO and rejects bounded overload without leaking work', async t => {

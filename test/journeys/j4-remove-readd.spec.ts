@@ -13,7 +13,7 @@ test('J4 one-click remove of an enabled account then re-add the same identity re
 
   // Add.
   await page.goto('/accounts');
-  await page.getByRole('button', { name: '+ Add account' }).first().click();
+  await page.getByRole('button', { name: 'Add account' }).first().click();
   await completeViaRedirect(page, context);
   const row = page.locator('[data-account-id]', { hasText: email });
   await expect(row).toBeVisible({ timeout: 15_000 });
@@ -45,7 +45,7 @@ test('J4 one-click remove of an enabled account then re-add the same identity re
 
   // Re-add the SAME identity.
   await configureIdp(request, { mode: 'redirect', email, sub: 'sub-j4' });
-  await page.getByRole('button', { name: '+ Add account' }).first().click();
+  await page.getByRole('button', { name: 'Add account' }).first().click();
   await completeViaRedirect(page, context);
   await expect(page.locator('[data-account-id]', { hasText: email })).toBeVisible({ timeout: 15_000 });
 

@@ -26,6 +26,7 @@ const errorStatus = Object.freeze({
   'body-limit-exceeded': 413,
   'invalid-conversation-identity': 400,
   'protocol-incompatible': 400,
+  'conversation-turn-active': 409,
   'no-eligible-account': 503,
   'bound-account-missing': 503,
   'admission-timeout': 503,
@@ -117,6 +118,7 @@ export class AssembledRequestGateway {
     config = runtime?.config, schedulerInputs = () => defaultSchedulerInputs(store, { perAccountLimit: schedulerService?.perAccountLimit }),
     eventIngestor = null, accountPseudonymizer = null, accountingLedger = null, fetchImpl = fetch,
     tokenAuth = 'xai-grok-cli', now = () => new Date(), maxFrameBytes = 1024 * 1024,
+    credentialRefresher = null,
   } = {}) {
     if (!runtime || !store || !sessionService || !schedulerService || !credentialVault || !config || typeof upstreamBaseUrl !== 'string') {
       throw new GatewayError('gateway-config-invalid', 'gateway dependencies are incomplete');
@@ -136,6 +138,20 @@ export class AssembledRequestGateway {
     this.tokenAuth = tokenAuth;
     this.now = now;
     this.maxFrameBytes = maxFrameBytes;
+    this.credentialRefresher = credentialRefresher;
+  }
+
+  // Access tokens are short-lived (~15 min); the stored one is routinely stale by the time a
+  // request arrives. When the vault reports it expired, refresh through the OAuth service (the
+  // call is deduplicated and transactional there) and retry once before failing the request.
+  async #withAccessToken(accountId, operation) {
+    try {
+      return await this.vault.withAccessToken(accountId, operation);
+    } catch (error) {
+      if (error?.code !== 'access-token-expired' || !this.credentialRefresher) throw error;
+      await this.credentialRefresher(accountId);
+      return this.vault.withAccessToken(accountId, operation);
+    }
   }
 
   // Stateless auxiliary passthrough (/models, /settings, /user, /feedback/config). These are
@@ -152,7 +168,7 @@ export class AssembledRequestGateway {
     });
     const attemptId = crypto.randomUUID();
     let result;
-    await this.vault.withAccessToken(selection.accountId, async accessToken => {
+    await this.#withAccessToken(selection.accountId, async accessToken => {
       let adapted;
       try {
         adapted = adaptProtocolRequest({
@@ -215,16 +231,30 @@ export class AssembledRequestGateway {
       if (headerBytes(request) > limits.headerBytes) throw new GatewayError('header-limit-exceeded', 'request headers are too large', { status: 431 });
       runtimeAdmission = this.runtime.admit({ routeClass: route.routeClass, signal: requestController.signal });
       const body = await boundedBody(request, limits.bodyBytes, runtimeAdmission.signal);
-      try {
-        conversation = createConversationRequest({ headers: request.headers, requestId: runtimeAdmission.id, routeClass: route.routeClass, signal: runtimeAdmission.signal, now: () => started, timeoutMs: limits.requestTimeoutMs });
-      } catch (error) {
-        throw new GatewayError(error?.message === 'unsupported-client-version' ? 'protocol-incompatible' : 'invalid-conversation-identity', 'wrapper conversation identity is invalid', { status: 400 });
-      }
       const path = protocolPath(request.url);
-      if (route.auxScope === 'stateless') {
+      // Native (wrapper-less) identity inputs: conversation affinity comes from the CLI's own
+      // headers; turn-scoped auxiliary requests name their conversation in the path (the CLI's
+      // session id equals its conversation id) and attach to that conversation's latest turn.
+      const native = { hasConversation: id => Boolean(this.sessions.history(id)) };
+      if (route.auxScope === 'turn-scoped') {
+        const sessionId = path.match(/^\/sessions\/([0-9a-f-]{36})\//i)?.[1]?.toLowerCase() ?? null;
+        if (sessionId) {
+          native.conversationIdOverride = sessionId;
+          const latestTurnId = this.sessions.history(sessionId)?.turns.at(-1)?.id;
+          if (latestTurnId) native.turnId = latestTurnId;
+        }
+      }
+      try {
+        conversation = createConversationRequest({ headers: request.headers, requestId: runtimeAdmission.id, routeClass: route.routeClass, signal: runtimeAdmission.signal, now: () => started, timeoutMs: limits.requestTimeoutMs, native });
+      } catch (error) {
+        throw new GatewayError(error?.message === 'unsupported-client-version' ? 'protocol-incompatible' : 'invalid-conversation-identity', 'conversation identity is invalid', { status: 400 });
+      }
+      if (route.auxScope === 'stateless' || conversation.identity.ephemeral) {
         // Stateless auxiliary passthrough: select an account, swap credentials, forward. No
         // conversation turn is begun, no binding pinned, and nothing is persisted — so these
-        // pre-flight GETs need no accepted turn (unlike turn-scoped auxiliary below).
+        // pre-flight GETs need no accepted turn (unlike turn-scoped auxiliary below). The CLI's
+        // identity-less warmup /responses (fired once per launch with empty conversation headers)
+        // takes the same path: it belongs to no conversation, so it is forwarded, not persisted.
         return await this.#handleStatelessAuxiliary({ request, response, conversation, body, path, runtimeAdmission, limits, started });
       }
       const existing = this.sessions.history(conversation.identity.conversationId);
@@ -285,7 +315,7 @@ export class AssembledRequestGateway {
       emitOperational({ eventType: 'scheduler.binding.changed', producer: 'M04', sourceObservationId: `gateway-binding:${schedulerAdmission.admission.id}`, data: { state: binding.state, reasonCode: schedulerAdmission.bindingCreated ? 'first-assignment' : 'durable-affinity', version: binding.version } });
       ingest(conversation.event);
       let result;
-      await this.vault.withAccessToken(activeAdmission.account_id, async accessToken => {
+      await this.#withAccessToken(activeAdmission.account_id, async accessToken => {
         let adapted;
         try {
           adapted = adaptProtocolRequest({

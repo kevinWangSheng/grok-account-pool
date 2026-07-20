@@ -1,7 +1,8 @@
 # M11 — Web management UI
 
 Status: M11-E01/V02 accepted; M11-T01–T04 executed; 2026-07-18 Direction-C redesign implemented with A–E
-automated evidence (evidence/M11-REDESIGN); M11-V01 human visual/screen-reader acceptance pending.
+automated evidence (evidence/M11-REDESIGN); M11-T05 Dashboard and M11-T06–T09 full-product completion
+planned; M11-V01 human visual/screen-reader acceptance pending.
 
 ## Goal
 
@@ -62,17 +63,18 @@ supervision (M12), and reducing workflows because a fixture or backend implement
 
 ## Information architecture
 
-The complete navigation owns these destinations:
+The full-product parity target, pending the explicit IA human gate, owns these top-level destinations:
 
 - Dashboard;
+- Reports, including historical Usage;
 - Accounts and account detail/OAuth;
-- Requests and request timeline;
-- Sessions and session/migration detail;
-- Usage and quota analytics;
-- Settings;
-- Backups and restore;
-- Compatibility and diagnostics;
-- Health/readiness and audit.
+- Activity, including Requests, Sessions, Migrations and Audit;
+- Pool, including scheduling policy, decisions and health;
+- System, including Client access, Settings, Backups, Diagnostics and applicable operational lifecycle.
+
+Existing routes retain redirects/adapters and deep-link state. See
+[full-product parity](../../CODEXLB_FULL_PRODUCT_PARITY.md); accepting this planning target does not claim
+that the navigation change has been implemented or visually accepted.
 
 Dense resources use server-backed pagination/filters and accessible responsive alternatives. Page ownership
 does not imply a separate route for every state; every required state remains explicitly testable.
@@ -93,6 +95,11 @@ or reconciled by M10 version, cursor, freshness, mutation, and live-gap contract
 | M11-R03–R06, R09, R13, R14 | [M11-T02](tasks/M11-T02-dashboard-accounts-and-oauth-ui.md) | [M11-V01](tasks/M11-V01-web-management-ui.md), M13-V05 |
 | M11-R03, R07–R09, R13, R14 | [M11-T03](tasks/M11-T03-requests-sessions-migrations-and-usage-ui.md) | [M11-V01](tasks/M11-V01-web-management-ui.md), M13-V05 |
 | M11-R03, R10–R14 | [M11-T04](tasks/M11-T04-settings-backup-diagnostics-and-audit-ui.md) | [M11-V01](tasks/M11-V01-web-management-ui.md), M13-V05 |
+| M11-R01–R04, R07, R09, R13, R14 Dashboard observability/quota completion | [M11-T05](tasks/M11-T05-dashboard-observability-and-quota-ui.md) | [M13-V06](../M13-testing-release/tasks/M13-V06-dashboard-data-and-ui-acceptance.md) |
+| M11-R03, R05, R06, R09, R13, R14 Accounts/OAuth completion | [M11-T06](tasks/M11-T06-accounts-oauth-product-completion.md) | [M13-V07](../M13-testing-release/tasks/M13-V07-full-product-parity-acceptance.md) |
+| M11-R02–R04, R09, R13, R14 Reports | [M11-T07](tasks/M11-T07-reports-and-usage-ui.md) | [M13-V07](../M13-testing-release/tasks/M13-V07-full-product-parity-acceptance.md) |
+| M11-R02, R03, R07, R08, R13, R14 Activity | [M11-T08](tasks/M11-T08-activity-investigation-ui.md) | [M13-V07](../M13-testing-release/tasks/M13-V07-full-product-parity-acceptance.md) |
+| M11-R02–R04, R10–R14 Pool/client/System | [M11-T09](tasks/M11-T09-pool-client-system-ui.md) | [M13-V07](../M13-testing-release/tasks/M13-V07-full-product-parity-acceptance.md) |
 
 ## Executed architecture decision
 
@@ -115,3 +122,10 @@ remains at the explicit human visual and screen-reader acceptance gate.
 Every navigation destination, M10 workflow, mutation, live event, accessibility/browser case, fixture size,
 responsive layout, security canary, visual/data state, performance threshold, and recovery path passes
 M11-V01 and assembled M13-V05 verification without direct backend access or hidden unsupported behavior.
+
+The Dashboard extension additionally requires M11-T05/M13-V06 acceptance of operational browser journeys,
+all truthful data states, source-to-DOM reconciliation, accessibility/security controls, visual diffs and
+explicit human visual review.
+
+Full-product completion additionally requires M11-T06–T09/M13-V07 acceptance of Accounts, Reports,
+Activity, Pool and System browser journeys, compatibility redirects and the full-product human IA/visual gate.

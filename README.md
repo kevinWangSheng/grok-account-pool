@@ -29,13 +29,23 @@ Then:
 
 1. Open **http://127.0.0.1:4790/** and click **Add account**. Approve the sign-in on x.ai; the account joins the pool with its email as the label. Add more accounts the same way.
 2. Sign the Grok CLI in once so it passes its own local auth gate (`grok login`). The pool overrides the credential per request, so this account only unlocks the CLI — it does not decide which pooled account serves.
-3. Run the Grok CLI through the pool's session wrapper:
+3. Point the CLI at the pool once, in your shell profile:
 
    ```sh
-   GROK_POOL_BASE_URL="http://127.0.0.1:4789/v1" node scripts/grok-pool-wrapper.mjs "your prompt"
+   # ~/.zshrc
+   export GROK_CLI_CHAT_PROXY_BASE_URL="http://127.0.0.1:4789/v1"
    ```
 
-   The wrapper stamps the per-conversation identity the pool needs to keep a conversation on one account. (Pointing `GROK_CLI_CHAT_PROXY_BASE_URL` straight at the gateway skips that identity and is rejected.)
+   That's it — every `grok` run now goes through the pool. The gateway derives conversation identity from the CLI's own headers (`x-grok-conv-id` / `x-grok-session-id`), so a conversation stays pinned to one account with no wrapper involved. Bypass for a single run with `env -u GROK_CLI_CHAT_PROXY_BASE_URL grok ...`.
+
+   To keep the pool running across reboots, install the launchd agent:
+
+   ```sh
+   cp scripts/com.grok-account-pool.server.plist ~/Library/LaunchAgents/
+   launchctl bootstrap gui/$UID ~/Library/LaunchAgents/com.grok-account-pool.server.plist
+   ```
+
+   (`scripts/grok-pool-wrapper.mjs` still works and takes precedence when its `x-grok-pool-*` headers are present; it remains useful for scripted flows that need explicit resume/fork lineage.)
 
 The **Pool** page shows each account's status, capacity, and what to do when one needs attention.
 
@@ -69,12 +79,13 @@ npm run web:test:e2e      # end-to-end journeys against the real server
 
 ## Compatibility
 
-Verified end-to-end against Grok CLI **0.2.93** and **0.2.103**. The pool speaks the CLI's protocol directly, so a new CLI build may need its endpoints re-checked; extend the accepted set with `GROK_POOL_SUPPORTED_CLIENTS` once verified.
+Verified end-to-end against Grok CLI **0.2.93**, **0.2.103**, and **0.2.106**. The pool speaks the CLI's protocol directly, so a new CLI build may need its endpoints re-checked; extend the accepted set with `GROK_POOL_SUPPORTED_CLIENTS` once verified.
 
 ## Limitations
 
 - Identity is derived from the OAuth `id_token` claims without JWKS signature verification (labeled `derived`, not `authoritative`).
 - The `free-usage-exhausted` cooldown code is the free-tier signal; paid tiers may report exhaustion differently.
+- In wrapper-less (native) mode, resume/fork lineage is not tracked — every continued turn is recorded as `continue`. The CLI's identity-less warmup request (one per launch) is forwarded but not persisted.
 - A conversation that exhausts its account mid-stream cannot hot-swap accounts; the session is unbound and continues on the next request.
 
 ## License

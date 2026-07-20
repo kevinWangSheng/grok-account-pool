@@ -47,13 +47,17 @@ test('M13-V05 assembled large fixture preserves exact counts, bounded pages, cur
   expect(await countCollection(request, '/api/management/v1/requests')).toBe(10_000);
   expect(await countCollection(request, '/api/management/v1/sessions')).toBe(1_000);
 
+  // V3 IA: /requests redirects into Activity › Requests; rows default to 20,
+  // scale check uses the 50-row page size.
   await page.goto('/requests');
-  await expect(page.locator('[data-surface="requests"]')).toHaveAttribute('data-data-source', 'live');
+  await expect(page).toHaveURL(/\/activity\/requests$/);
+  await expect(page.locator('[data-surface="activity-requests"]')).toHaveAttribute('data-data-source', 'live');
   await expect(page.locator('[data-live-state]')).toHaveAttribute('data-live-state', 'connected', { timeout: 2_000 });
-  await expect(page.locator('[data-surface="requests-list"] tbody tr')).toHaveCount(50);
-  await page.getByRole('button', { name: 'Load more' }).click();
-  await expect(page.locator('[data-surface="requests-list"] tbody tr')).toHaveCount(100);
-  await expect(page.locator('.pager')).toContainText('Showing 100');
+  await page.locator('[data-action="rowsPerPage"]').selectOption('50');
+  await expect(page.locator('[data-surface="requests-table"] tbody tr')).toHaveCount(50);
+  await page.locator('[data-action="loadMoreRequests"]').click();
+  await expect(page.locator('[data-surface="requests-table"] tbody tr')).toHaveCount(100);
+  await expect(page.locator('[data-surface="requests-table"]')).toContainText('100 of');
   expect(await page.locator('*').count()).toBeLessThan(5_000);
 
   const latencySamples: number[] = [];

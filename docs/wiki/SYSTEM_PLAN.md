@@ -3,6 +3,13 @@
 Status: product scope accepted; Phase 1 and Phase 2 complete with M13-V04 accepted; Phase 3 executing;
 Phase 4 local-operations and final-release planning/readiness complete with no Phase 4 execution started.
 
+The codex-lb-derived management-product completion is planned in
+[CODEXLB_FULL_PRODUCT_PARITY.md](CODEXLB_FULL_PRODUCT_PARITY.md),
+[FULL_PRODUCT_EXECUTION_PACKET.md](FULL_PRODUCT_EXECUTION_PACKET.md), and
+[FULL_PRODUCT_TEST_PLAN.md](FULL_PRODUCT_TEST_PLAN.md). It covers the whole operator product—Dashboard,
+Reports, Accounts, Activity, Pool and System—without reducing the existing M01–M13 scope or treating a
+Dashboard redesign as complete-product acceptance.
+
 ## 1. Product definition
 
 `grok-account-pool` is a complete local service for operating an arbitrary number of user-owned Grok

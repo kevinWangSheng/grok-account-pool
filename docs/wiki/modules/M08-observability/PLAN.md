@@ -1,6 +1,7 @@
 # M08 — Request logs and observability
 
-Status: M08-T01/T02/V01 accepted; local assembled producers are integrated, with final real-source acceptance in M13-V04.
+Status: M08-T01/T02/V01 accepted; M08-T03 Dashboard analytics and M08-T05 investigation queries ready;
+M08-T04 historical reports draft; no extension execution started.
 
 ## Goal
 
@@ -65,8 +66,17 @@ retention, export, and cross-event timelines.
 |---|---|---|
 | M08-R01–R04, R09 | [M08-T01](tasks/M08-T01-event-model-and-redaction.md) | [M08-V01](tasks/M08-V01-observability-and-retention.md) |
 | M08-R05–R08 | [M08-T02](tasks/M08-T02-query-retention-export-and-live-events.md) | [M08-V01](tasks/M08-V01-observability-and-retention.md), M13-V04 |
+| M08-R01–R05, R08 Dashboard operational analytics | [M08-T03](tasks/M08-T03-dashboard-operational-analytics.md) | [M13-V06](../M13-testing-release/tasks/M13-V06-dashboard-data-and-ui-acceptance.md) |
+| M08-R01–R06 historical Reports analytics | [M08-T04](tasks/M08-T04-historical-report-analytics.md) | [M13-V07](../M13-testing-release/tasks/M13-V07-full-product-parity-acceptance.md) |
+| M08-R01–R08 Activity causal investigation | [M08-T05](tasks/M08-T05-investigation-query-completeness.md) | [M13-V07](../M13-testing-release/tasks/M13-V07-full-product-parity-acceptance.md) |
 
 ## Completion criteria
 
 Correlated timelines, redaction, idempotency, concurrent query, cursor, retention, export, metrics, audit,
 and live-delivery suites pass without credential or default content retention.
+
+Dashboard analytics additionally requires M08-T03/M13-V06 acceptance of aligned request/error/latency/
+session aggregates, source reconciliation and the declared performance bound.
+
+Full-product completion additionally requires M08-T04/T05 and M13-V07 acceptance of historical range/
+distribution analytics and typed request/session/migration/account/usage/audit causal traversal.
