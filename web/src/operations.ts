@@ -20,6 +20,20 @@ export interface OperationalRun {
   versions?: OperationalVersion;
   auditId?: string;
   updatedAt?: string;
+  candidate?: OperationalCandidate;
+  confirmationExpiresAt?: string;
+  impact?: { action?: string; requiresQuiescence?: boolean };
+}
+
+export interface OperationalCandidate {
+  label?: string;
+  digest?: string;
+  identityFingerprint?: string;
+  version?: string;
+}
+
+export interface UpgradePreflight extends OperationalRun {
+  confirmation: string;
 }
 
 const base = '/api/management/v1';
@@ -32,6 +46,8 @@ export function normalizeOperationalRun(value: unknown): OperationalRun {
   const row = object(value);
   const recovery = object(row.recovery);
   const versions = object(row.versions);
+  const candidate = object(row.candidate);
+  const impact = object(row.impact);
   return {
     operationId: text(row.operationId) ?? text(row.id) ?? 'operation-unknown',
     kind: text(row.kind) ?? text(row.type) ?? 'operation',
@@ -46,6 +62,24 @@ export function normalizeOperationalRun(value: unknown): OperationalRun {
     } : undefined,
     auditId: text(row.auditId),
     updatedAt: text(row.updatedAt),
+    candidate: row.candidate ? {
+      label: text(candidate.label), digest: text(candidate.digest),
+      identityFingerprint: text(candidate.identityFingerprint), version: text(candidate.version),
+    } : undefined,
+    confirmationExpiresAt: text(row.confirmationExpiresAt),
+    impact: row.impact ? { action: text(impact.action), requiresQuiescence: impact.requiresQuiescence === true } : undefined,
+  };
+}
+
+export function normalizeUpgradePreflight(value: unknown): UpgradePreflight {
+  const row = object(value);
+  const confirmation = text(row.confirmation);
+  if (!confirmation) throw new Error('Upgrade preflight did not return a scoped confirmation');
+  const operation = row.operation ?? value;
+  return {
+    ...normalizeOperationalRun(operation), confirmation,
+    confirmationExpiresAt: text(row.confirmationExpiresAt) ?? normalizeOperationalRun(operation).confirmationExpiresAt,
+    impact: row.impact ? normalizeOperationalRun({ ...object(operation), impact: row.impact }).impact : normalizeOperationalRun(operation).impact,
   };
 }
 
@@ -71,9 +105,24 @@ export async function getOperationalRun(operationId: string): Promise<Operationa
   return normalizeOperationalRun(await request(`/operations/${encodeURIComponent(operationId)}`));
 }
 
-export async function startOperationalAction(kind: 'upgrade' | 'rollback', candidate?: string): Promise<OperationalRun> {
-  return normalizeOperationalRun(await request(`/operations/${kind}`, {
-    method: 'POST', body: JSON.stringify(candidate ? { candidate } : {}),
-  }));
+export async function preflightUpgrade(input: { artifactPath: string; trustedIdentityPath: string }): Promise<UpgradePreflight> {
+  const outcome = await runDomainMutation('preflightUpgrade', { body: input });
+  return normalizeUpgradePreflight(outcome.data);
 }
+
+export async function confirmOperationalAction(operationId: string, confirmation: string, action: 'upgrade' | 'rollback'): Promise<OperationalRun> {
+  const outcome = await runDomainMutation('confirmOperation', { path: { operationId }, body: { confirmation, action } });
+  return normalizeOperationalRun(outcome.data);
+}
+
+export async function resumeOperationalAction(operationId: string): Promise<OperationalRun> {
+  const outcome = await runDomainMutation('resumeOperation', { path: { operationId }, body: {} });
+  return normalizeOperationalRun(outcome.data);
+}
+
+export async function preflightRollback(operationId: string): Promise<UpgradePreflight> {
+  const outcome = await runDomainMutation('preflightRollback', { path: { operationId }, body: {} });
+  return normalizeUpgradePreflight(outcome.data);
+}
+import { runDomainMutation } from './api';
 
