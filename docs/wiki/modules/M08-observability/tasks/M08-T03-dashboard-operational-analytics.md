@@ -1,6 +1,6 @@
 # M08-T03 — Dashboard operational analytics
 
-Status: ready
+Status: in-progress
 Module: M08
 Requirements: M08-R01, M08-R02, M08-R03, M08-R04, M08-R05, M08-R08
 Depends on: M08-V01 accepted (covers executed M08-T01/T02); assembled request/attempt/session producers; M09 query snapshot contract

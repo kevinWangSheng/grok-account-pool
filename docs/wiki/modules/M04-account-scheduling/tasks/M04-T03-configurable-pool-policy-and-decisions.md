@@ -1,6 +1,6 @@
 # M04-T03 — Configurable pool policy and decision analytics
 
-Status: ready
+Status: in-progress
 Module: M04
 Requirements: M04-R01, M04-R02, M04-R05, M04-R06, M04-R07, M04-R08, M04-R09
 Depends on: M04-V01 accepted (covers executed M04-T01/T02); accepted policy contract

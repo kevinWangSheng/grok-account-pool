@@ -21,7 +21,7 @@ const ids = Object.freeze({
 });
 
 const config = dataDir => ({
-  dataDir, host: '127.0.0.1', modelPort: 0, managementPort: 0, schemaMinVersion: 4, schemaMaxVersion: 4,
+  dataDir, host: '127.0.0.1', modelPort: 0, managementPort: 0, schemaMinVersion: 5, schemaMaxVersion: 5,
   requestTimeoutMs: 2_000, idleStreamTimeoutMs: 1_000, shutdownGraceMs: 1_000,
   modelConcurrency: 4, managementConcurrency: 4, managementRateLimit: 1000, managementRateWindowMs: 60_000,
   modelBodyBytes: 1024, managementBodyBytes: 4096, headerBytes: 8192,
@@ -74,8 +74,8 @@ function seed(application) {
 
 test('M10-V01 independently binds every canonical operation to an executable handler task', async t => {
   const { application } = await fixture(t); const registry = createEndpointRegistry(loadManagementContract());
-  assert.equal(registry.endpoints.length, 46);
-  assert.ok(registry.endpoints.every(endpoint => /^M10-T0[1-4]$/.test(endpoint.implementationTask)));
+  assert.equal(registry.endpoints.length, 49);
+  assert.ok(registry.endpoints.every(endpoint => /^M10-T0[1-6]$/.test(endpoint.implementationTask)));
   const foundation = new Set(['getCompatibility', 'getProtection', 'getOpenApi', 'getEndpointRegistry', 'getTransportHealth']);
   const executable = new Set([...foundation, ...Object.keys(application.management.handlers)]);
   assert.deepEqual(registry.endpoints.filter(endpoint => !executable.has(endpoint.operationId)), []);

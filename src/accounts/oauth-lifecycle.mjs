@@ -95,7 +95,7 @@ export class OAuthLifecycleService {
           this.vault.invalidate(accountId); break;
         } catch (commitError) { if (commitError?.code !== 'oauth-identity-race' || attempt === 1) throw commitError; }
       }
-      return Object.freeze({ account: committed.account, metadata: committed.metadata, deduplicated });
+      return Object.freeze({ account: committed.account, metadata: committed.metadata, deduplicated, transactionId: row.id });
     } catch (error) {
       const current = this.store.getOAuthTransactionByStateHash(hash(state)); const failedAt = this.now().toISOString();
       if (current?.status === 'exchanging') this.store.transitionOAuthTransaction({ id: current.id, expectedVersion: current.version, fromStatus: 'exchanging', toStatus: 'failed', at: failedAt, consumedAt: failedAt });
@@ -173,6 +173,18 @@ export class OAuthLifecycleService {
       const stale = current.fresh_until !== null && Date.parse(current.fresh_until) <= Date.parse(at);
       this.store.upsertAuthorizationMetadata({ accountId, expectedVersion: current.version, profileSource: current.profile_source, planClass: current.plan_class, planSource: current.plan_source, capabilities: current.capabilities, capabilitiesSource: current.capabilities_source, quality: current.quality, freshnessState: stale ? 'stale' : 'unknown', observedAt: current.observed_at, freshUntil: current.fresh_until, authorizedAt: current.authorized_at, refreshedAt: current.refreshed_at, lastErrorClass: 'metadata-refresh-failed', at });
       throw new OAuthLifecycleError('metadata-refresh-failed', 'authorization metadata refresh failed');
+    }
+  }
+
+  // Safe credential projection for operator detail: exposes only expiry/token-type metadata,
+  // never token material. Distinguishes missing credentials from unavailable expiry readings.
+  async credentialExpiry(accountId) {
+    if (this.vault.metadata(accountId) === null) return Object.freeze({ credentialPresent: false, accessTokenExpiresAt: null, tokenType: null, expiryQuality: 'unknown' });
+    try {
+      const summary = await this.vault.withCredential(accountId, credential => Object.freeze({ expiresAt: credential.expiresAt ?? null, tokenType: credential.tokenType ?? null }));
+      return Object.freeze({ credentialPresent: true, accessTokenExpiresAt: summary.expiresAt, tokenType: summary.tokenType, expiryQuality: summary.expiresAt ? 'authoritative' : 'unknown' });
+    } catch {
+      return Object.freeze({ credentialPresent: true, accessTokenExpiresAt: null, tokenType: null, expiryQuality: 'unavailable' });
     }
   }
 

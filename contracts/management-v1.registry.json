@@ -379,6 +379,51 @@
     },
     {
       "method": "GET",
+      "route": "/operator/accounts",
+      "operationId": "listOperatorAccounts",
+      "backendOwners": [
+        "M03",
+        "M04",
+        "M07"
+      ],
+      "m11Consumers": [
+        "M11-T06"
+      ],
+      "implementationTask": "M10-T06"
+    },
+    {
+      "method": "GET",
+      "route": "/operator/accounts/{accountId}",
+      "operationId": "getOperatorAccount",
+      "backendOwners": [
+        "M02",
+        "M03",
+        "M04",
+        "M05",
+        "M07",
+        "M08"
+      ],
+      "m11Consumers": [
+        "M11-T06"
+      ],
+      "implementationTask": "M10-T06"
+    },
+    {
+      "method": "GET",
+      "route": "/operator/oauth/authorizations/{authorizationId}",
+      "operationId": "getOperatorAuthorization",
+      "backendOwners": [
+        "M03",
+        "M08",
+        "M09"
+      ],
+      "m11Consumers": [
+        "M11-T06"
+      ],
+      "implementationTask": "M10-T06"
+    },
+    {
+      "method": "GET",
       "route": "/pool",
       "operationId": "getPool",
       "backendOwners": [

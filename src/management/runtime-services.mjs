@@ -6,6 +6,7 @@ import { AccountManagementService } from '../accounts/management-service.mjs';
 import { AccountService } from '../accounts/service.mjs';
 import { ManagementObservabilityService } from '../observability/management-service.mjs';
 import { RequestManagementQuery } from '../observability/management-query.mjs';
+import { OperationalAnalyticsQuery } from '../observability/operational-analytics.mjs';
 import { LiveEventHub } from '../observability/query.mjs';
 import { MigrationManagementQuery } from '../recovery/management-query.mjs';
 import { MigrationService } from '../recovery/migration-service.mjs';
@@ -47,7 +48,8 @@ export function createManagementRuntimeServices({
   const settings = new ManagementSettingsService({ store, secretWriter, secretConfigured, now });
   const maintenance = new ManagementMaintenanceService({ store, keyProvider, backupRoot: backupRoot ?? `${path.resolve(config.dataDir)}.backups`, confirmationKey: confirmations, restoreExecutor, now });
   const t04 = new M10T04DomainService({ settings, maintenance, observability, runtime, restoreOrchestrator, now });
-  const t02 = createT02Handlers({ accountManagement, runtime, modelOrigin });
+  const operationalQuery = new OperationalAnalyticsQuery({ store, sessions, now });
+  const t02 = createT02Handlers({ accountManagement, runtime, operationalQuery, modelOrigin });
   const migrationActions = {
     recover: ({ migrationId, expectedRevision, idempotencyKey, actor, correlationId }) => store.transaction(() => {
       const operationType = `migration.recover:${migrationId}:${expectedRevision}`;
@@ -77,5 +79,5 @@ export function createManagementRuntimeServices({
       payload: { correlationId: record.correlationId, outcome: record.outcome, code: record.code ?? null },
     });
   };
-  return Object.freeze({ handlers, auditSink, liveHub: hub, accountService, accountManagement, accountingQuery, schedulerQuery, requests, sessions, migrations, migrationService, observability, settings, maintenance, t04 });
+  return Object.freeze({ handlers, auditSink, liveHub: hub, accountService, accountManagement, accountingQuery, schedulerQuery, requests, sessions, migrations, migrationService, observability, operationalQuery, settings, maintenance, t04 });
 }

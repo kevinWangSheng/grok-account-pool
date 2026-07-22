@@ -1,5 +1,5 @@
-export const domainSchemaContractVersion = 'grok-pool-domain-schema/v4';
-export const currentSchemaVersion = 4;
+export const domainSchemaContractVersion = 'grok-pool-domain-schema/v5';
+export const currentSchemaVersion = 5;
 
 export const credentialEnvelopeSchemaSql = `
 CREATE TABLE IF NOT EXISTS credential_envelopes (
@@ -124,6 +124,46 @@ CREATE TABLE IF NOT EXISTS scheduler_service_state (
   updated_at TEXT NOT NULL
 ) STRICT;`;
 
+export const poolPolicySchemaSql = `
+CREATE TABLE IF NOT EXISTS pool_policy_versions (
+  policy_id TEXT PRIMARY KEY,
+  revision INTEGER NOT NULL UNIQUE CHECK (revision > 0),
+  policy_json TEXT NOT NULL,
+  content_hash TEXT NOT NULL CHECK (length(content_hash) = 64),
+  source_policy_id TEXT REFERENCES pool_policy_versions(policy_id),
+  operation TEXT NOT NULL CHECK (operation IN ('create','rollback')),
+  actor TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  created_at TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS pool_policy_activations (
+  activation_id TEXT PRIMARY KEY,
+  policy_id TEXT NOT NULL REFERENCES pool_policy_versions(policy_id),
+  policy_revision INTEGER NOT NULL CHECK (policy_revision > 0),
+  activation_sequence INTEGER NOT NULL UNIQUE CHECK (activation_sequence > 0),
+  expected_activation_sequence INTEGER NOT NULL CHECK (expected_activation_sequence >= 0),
+  actor TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  activated_at TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS pool_policy_state (
+  id TEXT PRIMARY KEY CHECK (id = 'active'),
+  policy_id TEXT NOT NULL REFERENCES pool_policy_versions(policy_id),
+  activation_sequence INTEGER NOT NULL CHECK (activation_sequence > 0),
+  updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE TRIGGER IF NOT EXISTS pool_policy_versions_no_update
+BEFORE UPDATE ON pool_policy_versions BEGIN SELECT RAISE(ABORT, 'pool-policy-immutable'); END;
+CREATE TRIGGER IF NOT EXISTS pool_policy_versions_no_delete
+BEFORE DELETE ON pool_policy_versions BEGIN SELECT RAISE(ABORT, 'pool-policy-immutable'); END;
+CREATE TRIGGER IF NOT EXISTS pool_policy_activations_no_update
+BEFORE UPDATE ON pool_policy_activations BEGIN SELECT RAISE(ABORT, 'pool-policy-immutable'); END;
+CREATE TRIGGER IF NOT EXISTS pool_policy_activations_no_delete
+BEFORE DELETE ON pool_policy_activations BEGIN SELECT RAISE(ABORT, 'pool-policy-immutable'); END;`;
+
 export const sessionContinuitySchemaSql = `
 CREATE UNIQUE INDEX IF NOT EXISTS turns_one_active_conversation_idx ON turns(conversation_id) WHERE state IN ('admitted','running');
 
@@ -206,6 +246,8 @@ ${credentialEnvelopeSchemaSql}
 ${oauthLifecycleSchemaSql}
 
 ${schedulerSchemaSql}
+
+${poolPolicySchemaSql}
 
 CREATE TABLE IF NOT EXISTS conversations (
   id TEXT PRIMARY KEY,
@@ -407,6 +449,10 @@ ${sessionContinuitySchemaSql}
 CREATE INDEX IF NOT EXISTS accounts_state_idx ON accounts(administrative_state, authorization_state, health_state, id);
 CREATE INDEX IF NOT EXISTS turns_conversation_idx ON turns(conversation_id, created_at, id);
 CREATE INDEX IF NOT EXISTS requests_turn_idx ON requests(turn_id, received_at, id);
+-- M08-T03 dashboard analytics (measured need, DSH-PERF-001): half-open received_at window
+-- scans and request-attributed usage aggregation over 100k-request/30-day datasets.
+CREATE INDEX IF NOT EXISTS requests_received_idx ON requests(received_at, id);
+CREATE INDEX IF NOT EXISTS usage_request_idx ON usage_observations(request_id, category, token_count, correction_of_id);
 CREATE INDEX IF NOT EXISTS attempts_request_idx ON attempts(request_id, ordinal);
 CREATE INDEX IF NOT EXISTS quota_account_metric_idx ON quota_observations(account_id, metric, observed_at, id);
 CREATE INDEX IF NOT EXISTS usage_attempt_idx ON usage_observations(attempt_id, category);

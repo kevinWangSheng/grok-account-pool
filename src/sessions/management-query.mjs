@@ -1,5 +1,16 @@
 import { ManagementCursorCodec, stableFiltersHash } from '../management/cursor.mjs';
 
+// Fixed M08-T03 active-session definition (DASHBOARD_TEST_PLAN §3.2): a conversation counts
+// as active when it has an active/draining binding or an admitted/running turn and its
+// latest activity (conversation, binding, or turn update) is inside [at-ttl, at).
+export const activeSessionDefinition = Object.freeze({
+  ttlSeconds: 1800,
+  bindingStates: Object.freeze(['active', 'draining']),
+  turnStates: Object.freeze(['admitted', 'running']),
+  activityWindowSeconds: 1800,
+  rule: 'conversation with an active/draining binding or an admitted/running turn whose latest activity is within [snapshotAt-ttl, snapshotAt)',
+});
+
 function limitOf(value) {
   const limit = value === undefined || value === null ? 50 : Number(value);
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) throw Object.assign(new Error('session query limit is invalid'), { code: 'invalid-request' });
@@ -22,6 +33,19 @@ export class SessionManagementQuery {
     const items = rows.slice(0, pageLimit).map(row => Object.freeze({ id: row.id, parentId: row.parent_conversation_id, state: row.lifecycle_state, contextQuality: row.context_quality, ownershipQuality: row.ownership_quality, version: row.version, updatedAt: row.updated_at }));
     const last = items.at(-1);
     return Object.freeze({ items: Object.freeze(items), snapshotId: `sessions:${snapshot.rowid}:${snapshot.at}`, limit: pageLimit, sort: 'updatedAt,id', nextCursor: hasMore && last ? this.cursors.issue({ resource: 'sessions', snapshot, sort: 'updatedAt,id', filtersHash, after: [last.updatedAt, last.id] }) : null });
+  }
+
+  // Point-in-time active-session count under the fixed M08-T03 definition. Runs inside the
+  // caller's snapshot boundary when invoked within one (it issues plain reads only).
+  activeSummary({ at = this.now().toISOString(), ttlSeconds = activeSessionDefinition.ttlSeconds } = {}) {
+    if (typeof at !== 'string' || !Number.isFinite(Date.parse(at))) throw Object.assign(new Error('session activity timestamp is invalid'), { code: 'invalid-request' });
+    if (!Number.isSafeInteger(ttlSeconds) || ttlSeconds < 1) throw Object.assign(new Error('session activity TTL is invalid'), { code: 'invalid-request' });
+    const activityFrom = new Date(Date.parse(at) - ttlSeconds * 1000).toISOString();
+    const counts = this.store.operationalSessionCounts({ activityFrom, activityTo: at });
+    return Object.freeze({
+      total: counts.total, active: counts.active, ttlSeconds,
+      definition: Object.freeze({ ...activeSessionDefinition, ttlSeconds, activityWindowSeconds: ttlSeconds }),
+    });
   }
 
   detail(conversationId) {

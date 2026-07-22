@@ -13,7 +13,7 @@ import { InMemoryMasterKeyProvider } from '../src/security/key-provider.mjs';
 
 const config = dataDir => ({
   dataDir, host: '127.0.0.1', modelPort: 0, managementPort: 0,
-  schemaMinVersion: 4, schemaMaxVersion: 4,
+  schemaMinVersion: 5, schemaMaxVersion: 5,
   requestTimeoutMs: 1_000, idleStreamTimeoutMs: 500, shutdownGraceMs: 1_000,
   modelConcurrency: 4, managementConcurrency: 2,
   modelBodyBytes: 1024, managementBodyBytes: 512, headerBytes: 8192,
@@ -49,7 +49,7 @@ async function json(response) { return response.json(); }
 
 test('canonical contract and generated registry cover the complete M10 management surface', async () => {
   const contract = loadManagementContract();
-  assert.deepEqual(validateContractFoundation(contract), { ok: true, errors: [], operations: 46 });
+  assert.deepEqual(validateContractFoundation(contract), { ok: true, errors: [], operations: 49 });
   const generated = JSON.parse(await fs.readFile('contracts/management-v1.registry.json', 'utf8'));
   assert.deepEqual(generated, createEndpointRegistry(contract));
   assert.deepEqual(generated.endpoints.filter(row => row.implementationTask === 'M10-T01').map(row => row.operationId).sort(), [
@@ -92,7 +92,7 @@ test('lifecycle starts a real isolated management server with contract metadata 
     namespace: '/api/management/v1', capabilities: { transport: 'executable', domainApis: 'executable' },
   });
   assert.equal((await json(await fetch(`${fx.management}/api/management/v1/openapi.json`))).info.version, '1.0.0');
-  assert.equal((await json(await fetch(`${fx.management}/api/management/v1/registry`))).endpoints.length, 46);
+  assert.equal((await json(await fetch(`${fx.management}/api/management/v1/registry`))).endpoints.length, 49);
   assert.equal((await json(await fetch(`${fx.management}/api/management/v1/transport/health`))).transport, 'ready');
   const unexpectedQuery = await json(await fetch(`${fx.management}/api/management/v1/compatibility?secret=not-allowed`));
   assert.equal(unexpectedQuery.code, 'invalid-request'); assert.equal(JSON.stringify(unexpectedQuery).includes('not-allowed'), false);

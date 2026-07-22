@@ -16,6 +16,7 @@ const REQUIRED_OPERATIONS = Object.freeze([
   'listAuditEvents', 'getSettings', 'updateSettings', 'listBackups', 'createBackup', 'preflightRestore',
   'confirmRestore', 'getBackupStatus', 'getRestoreStatus', 'getReadiness', 'getDiagnostics',
   'downloadDiagnostics', 'exportAuditEvents', 'subscribeEvents',
+  'listOperatorAccounts', 'getOperatorAccount', 'getOperatorAuthorization',
 ]);
 
 const REQUIRED_UI_STATES = Object.freeze([
@@ -63,6 +64,9 @@ const COVERAGE_DESCRIPTORS = Object.freeze({
   getPool: { requirements: ['M10-R05', 'M10-R06', 'M11-R04', 'M11-R05'], surface: 'dashboard', page: 'Pool', workflow: 'inspect owner-derived eligibility and capacity reasons', states: ['loading', 'empty', 'partial', 'stale', 'unknown'] },
   listAccounts: { requirements: ['M10-R04', 'M10-R06', 'M11-R05'], surface: 'accounts', page: 'Accounts', workflow: 'filter and page arbitrary account collections', states: ['loading', 'empty', 'partial', 'stale', 'unknown'] },
   getAccount: { requirements: ['M10-R06', 'M11-R05'], surface: 'accounts', page: 'Account detail', workflow: 'inspect account capability, quota, binding, and selection reasons', states: ['loading', 'partial', 'stale', 'unknown', 'terminal'] },
+  listOperatorAccounts: { requirements: ['M10-R04', 'M10-R06', 'M11-R05'], surface: 'accounts', page: 'Accounts', workflow: 'inspect typed administrative authorization scheduler capacity load plan and attention state at arbitrary counts', states: ['loading', 'empty', 'partial', 'stale', 'unknown'] },
+  getOperatorAccount: { requirements: ['M10-R06', 'M10-R09', 'M11-R05'], surface: 'accounts', page: 'Account detail', workflow: 'explain identity authorization capacity scheduling bindings recent failures and related resources without joining endpoints', states: ['loading', 'partial', 'stale', 'unknown', 'terminal'] },
+  getOperatorAuthorization: { requirements: ['M10-R06', 'M11-R06'], surface: 'oauth', page: 'OAuth authorization', workflow: 'inspect authorization method lifecycle countdown capabilities actions and final account without secret material', states: ['loading', 'stale', 'conditional', 'terminal'] },
   updateAccount: { requirements: ['M10-R06', 'M11-R05'], surface: 'accounts', page: 'Account detail', workflow: 'change account controls with committed-state reconciliation', states: ['validation', 'forbidden', 'conflict', 'retrying', 'terminal'] },
   removeAccount: { requirements: ['M10-R06', 'M11-R05'], surface: 'accounts', page: 'Account detail', workflow: 'remove account with scoped confirmation', states: ['destructive-confirmation', 'forbidden', 'conflict', 'terminal'] },
   startAuthorization: { requirements: ['M10-R06', 'M11-R06'], surface: 'oauth', page: 'OAuth authorization', workflow: 'start and recover authorization', states: ['loading', 'retrying', 'validation', 'conflict', 'terminal'] },

@@ -1,14 +1,22 @@
 # M07-E02 — Grok CLI billing and rate-limit discovery
 
-Status: draft
+Status: executed
 Module: M07
 Requirements: M07-R01, M07-R02, M07-R03, M07-R05, M07-R06, M07-R08
 Depends on: M07-E01 accepted; Grok CLI OAuth account in active state; current credential refresh path; explicit user authorization
 Verified by: M13-V06
 Test plan: [DSH-SRC](../../../DASHBOARD_TEST_PLAN.md#real-source-discoverysmoke)
 
-Readiness gate: may change to `ready` only after explicit user authorization names the permitted real-account
-read-only probe and the remaining dependencies are rechecked.
+Readiness gate: passed 2026-07-20. Explicit user authorization recorded verbatim (2026-07-20):
+
+> 授权 M07-E02 对池内一个 active 状态的订阅账户执行只读探测：3 个 billing/user GET，必要时 1 个最小 /responses 请求
+
+The authorization names the account class (one active subscription account selected through the repository
+credential abstraction) and permits exactly the calls bounded below: three read-only GETs
+(`/billing?format=credits`, `/billing`, `/user?include=subscription`) plus one minimal `/responses` request
+only when normal traffic has not supplied the needed observation. It does not authorize broader account
+mutation or repeated sampling. M07-E01 is accepted and the credential refresh path is current
+(`credentialRefresher` wiring in `src/runtime/application.mjs`, verified 2026-07-19/20).
 
 ## Question
 
@@ -97,6 +105,19 @@ No upstream state should require rollback. If any unexpected mutation is observe
 record the incident without issuing compensating calls.
 
 ## Result update
+
+Execution record (2026-07-21, pending M13-V06 verification — do not treat as accepted):
+evidence bundle at `../evidence/M07-E02/` (`index.md`, `field-matrix.json`, `request-budget.json`,
+`redaction-report.json`). All four authorized requests completed within budget (3 GETs 200 JSON on
+first attempt, 1 conditional minimal `/responses` 200 JSON after the GETs showed no rate-limit
+headers; one credential refresh through the existing path, zero retries). Key outcomes:
+`creditUsagePercent`/weekly credit total unsupported (absent); weekly + monthly periods, plan
+(`subscriptionTier`), rate-limit limit/remaining headers supported; `usage.cost_in_usd_ticks`
+observed present on the CLI OAuth channel (conditional on stability); 429 discriminator remains
+inconclusive. The research-report hypothesis on `creditUsagePercent` is contradicted for this
+account class and the `cost_in_usd_ticks` hypothesis is upgraded from unobserved to observed.
+
+Original result-update instructions (for the orchestrator, after M13-V06):
 
 Write accepted decisions into M07 PLAN. Set the exact allowed fields and conditions for M07-T03; update the
 Dashboard research report if a source hypothesis was contradicted. Do not mark M07-T03 ready while a field

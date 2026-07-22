@@ -83,6 +83,8 @@ function sqliteError(error, fallback = 'storage-operation-failed') {
   if (message.includes('FOREIGN KEY constraint failed')) return new StorageError('storage-reference-missing', 'referenced state does not exist');
   if (message.includes('CHECK constraint failed')) return new StorageError('storage-constraint', 'record violates a storage constraint');
   if (message.includes('audit-immutable')) return new StorageError('audit-immutable', 'audit events cannot be changed');
+  if (message.includes('pool-policy-immutable')) return new StorageError('pool-policy-immutable', 'pool policy history cannot be changed');
+  if (message.includes('pool-policy-immutable')) return new StorageError('pool-policy-immutable', 'pool policy history cannot be changed');
   return new StorageError(fallback, 'storage operation failed');
 }
 
@@ -91,6 +93,7 @@ export class Phase2Store {
   #lease;
   #ownsLease;
   #closed = false;
+  #mutationVersion = 0;
   constructor({ dataDir, database, lease, ownsLease = false, now = () => new Date() }) {
     this.dataDir = path.resolve(dataDir);
     this.databasePath = path.join(this.dataDir, 'phase2.sqlite');
@@ -124,7 +127,10 @@ export class Phase2Store {
       openStage = 'database-open';
       database = new DatabaseSync(databasePath, { timeout: 5000 });
       openStage = 'database-pragmas';
-      database.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+      // cache_size: M08-T03 F06 measurement — the 424 MB operational dataset otherwise thrashes
+      // the 2 MB default cache on first-per-window analytics recomputation (3.5 s → ~0.4 s).
+      // Bound only; pages are allocated on demand.
+      database.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA cache_size = -65536;');
       openStage = 'schema-apply';
       database.exec(schemaSql);
       const appliedAt = (now?.() ?? new Date()).toISOString();
@@ -358,6 +364,143 @@ export class Phase2Store {
     if (observedTo !== null) { timestamp(observedTo, 'observedTo'); where.push('received_at<?'); values.push(observedTo); }
     values.push(limit);
     return Object.freeze(this.#database.prepare(`SELECT * FROM requests WHERE ${where.join(' AND ')} ORDER BY received_at ${direction.toUpperCase()},id ${direction.toUpperCase()} LIMIT ?`).all(...values).map(mapRow));
+  }
+
+  // Read-only snapshot boundary for multi-statement domain queries (M08 dashboard analytics):
+  // WAL gives one consistent view across all statements inside the transaction while writers
+  // on other connections keep appending; the caller receives exactly one snapshot.
+  readSnapshot(operation) {
+    if (this.#closed) throw new StorageError('storage-closed', 'storage is closed');
+    this.#database.exec('BEGIN');
+    try {
+      const result = operation(this);
+      if (result && typeof result.then === 'function') throw new StorageError('async-transaction-forbidden', 'storage transactions must be synchronous');
+      this.#database.exec('COMMIT');
+      return result;
+    } catch (error) {
+      try { this.#database.exec('ROLLBACK'); } catch {}
+      throw sqliteError(error);
+    }
+  }
+
+  // M08-T03 dashboard operational analytics: set-returning aggregate queries. All window
+  // filters are half-open [from,to) on canonical UTC ISO timestamps; bucket keys are ISO
+  // day or day+hour prefixes so every bucket (including zero-activity buckets) can be
+  // reconstructed by the caller. Duration is the terminal request duration in integer
+  // milliseconds (julianday float rounded to the nearest millisecond, exact for
+  // millisecond-precision ISO timestamps); rows with NULL completed_at or negative
+  // (clock-skewed) durations are ineligible and surface through the terminal/eligible gap.
+  #analyticsBucketKey(bucketSeconds, qualifier = '') {
+    const column = `${qualifier}received_at`;
+    if (bucketSeconds === 86_400) return `substr(${column},1,10)`;
+    if (bucketSeconds === 21_600 || bucketSeconds === 3_600) return `substr(${column},1,13)`;
+    throw new StorageError('invalid-analytics-query', 'analytics bucket size is invalid');
+  }
+
+  #analyticsWindow(from, to, bucketSeconds) {
+    timestamp(from, 'from'); timestamp(to, 'to');
+    if (!Number.isSafeInteger(bucketSeconds) || bucketSeconds < 1) throw new StorageError('invalid-analytics-query', 'analytics bucket input is invalid');
+  }
+
+  // One combined pass over the window's logical requests: per-bucket state counts plus the
+  // terminal-latency aggregates (summed per bucket, combinable by the caller).
+  operationalRequestWindowStats({ from, to, bucketSeconds }) {
+    this.#analyticsWindow(from, to, bucketSeconds);
+    const key = this.#analyticsBucketKey(bucketSeconds);
+    return Object.freeze(this.#database.prepare(`SELECT ${key} AS bucketKey, count(*) AS total,
+        sum(state='completed') AS success, sum(state='failed') AS failed, sum(state='cancelled') AS cancelled,
+        sum(state IN ('completed','cancelled','failed')) AS terminal,
+        sum(CASE WHEN state IN ('completed','cancelled','failed') AND (julianday(completed_at)-julianday(received_at)) >= 0 THEN 1 ELSE 0 END) AS eligible,
+        sum(CASE WHEN state IN ('completed','cancelled','failed') AND (julianday(completed_at)-julianday(received_at)) >= 0 THEN CAST((julianday(completed_at)-julianday(received_at))*86400000.0+0.5 AS INTEGER) ELSE 0 END) AS total_ms
+      FROM requests WHERE received_at >= ? AND received_at < ? GROUP BY bucketKey`).all(from, to).map(mapRow));
+  }
+
+  // Attempt counts attributed to their logical request's bucket: retries and migrations add
+  // attempts, never requests. The covering per-request count subquery keeps this index-only.
+  operationalAttemptBuckets({ from, to, bucketSeconds }) {
+    this.#analyticsWindow(from, to, bucketSeconds);
+    const key = this.#analyticsBucketKey(bucketSeconds, 'r.');
+    return Object.freeze(this.#database.prepare(`SELECT ${key} AS bucketKey, sum((SELECT count(*) FROM attempts a WHERE a.request_id = r.id)) AS count
+      FROM requests r WHERE r.received_at >= ? AND r.received_at < ? GROUP BY bucketKey`).all(from, to).map(mapRow));
+  }
+
+  operationalRequestCount({ from, to }) {
+    timestamp(from, 'from'); timestamp(to, 'to');
+    return this.#database.prepare('SELECT count(*) AS count FROM requests WHERE received_at >= ? AND received_at < ?').get(from, to).count;
+  }
+
+  // One-based nearest-rank selection: rank ceil(p*N) over eligible durations, ascending.
+  operationalLatencyAtRank({ from, to, rank }) {
+    timestamp(from, 'from'); timestamp(to, 'to');
+    if (!Number.isSafeInteger(rank) || rank < 1) throw new StorageError('invalid-analytics-query', 'latency rank is invalid');
+    const row = this.#database.prepare(`SELECT duration_ms FROM (
+        SELECT CAST((julianday(completed_at) - julianday(received_at)) * 86400000.0 + 0.5 AS INTEGER) AS duration_ms
+        FROM requests WHERE received_at >= ? AND received_at < ? AND state IN ('completed','cancelled','failed')
+          AND (julianday(completed_at) - julianday(received_at)) >= 0
+        ORDER BY duration_ms ASC, id ASC) LIMIT 1 OFFSET ?`).get(from, to, rank - 1);
+    return row ? row.duration_ms : null;
+  }
+
+  // Normalized error class of a failed logical request: the failure class of its
+  // highest-ordinal attempt that recorded one. Ties are ordered lexically ascending.
+  operationalErrorClasses({ from, to }) {
+    timestamp(from, 'from'); timestamp(to, 'to');
+    return Object.freeze(this.#database.prepare(`SELECT failure_class AS failureClass, count FROM (
+        SELECT failure_class, count(*) AS count FROM (
+          SELECT (SELECT a.failure_class FROM attempts a WHERE a.request_id = r.id AND a.failure_class IS NOT NULL ORDER BY a.ordinal DESC, a.id DESC LIMIT 1) AS failure_class
+          FROM requests r WHERE r.received_at >= ? AND r.received_at < ? AND r.state = 'failed'
+        ) WHERE failure_class IS NOT NULL GROUP BY failure_class
+      ) ORDER BY count DESC, failure_class ASC`).all(from, to).map(mapRow));
+  }
+
+  // Usage attributed to logical requests observed in the window. Corrections are applied by
+  // subtracting superseded leaves (correction_of_id is UNIQUE, so each superseded row is
+  // subtracted exactly once); corrections themselves are active leaves in the full pass.
+  operationalTokenTotals({ from, to }) {
+    timestamp(from, 'from'); timestamp(to, 'to');
+    return Object.freeze(this.#database.prepare(`SELECT category, sum(total) AS total, sum(known) AS known, sum(rows) AS rows FROM (
+        SELECT u.category AS category, coalesce(sum(u.token_count), 0) AS total, count(u.token_count) AS known, count(*) AS rows
+          FROM requests r JOIN usage_observations u ON u.request_id = r.id
+          WHERE r.received_at >= ? AND r.received_at < ? GROUP BY u.category
+        UNION ALL
+        SELECT u.category, -coalesce(sum(u.token_count), 0), -count(u.token_count), -count(*)
+          FROM usage_observations c JOIN usage_observations u ON u.id = c.correction_of_id
+          JOIN requests r ON r.id = u.request_id
+          WHERE c.correction_of_id IS NOT NULL AND r.received_at >= ? AND r.received_at < ? GROUP BY u.category
+      ) GROUP BY category`).all(from, to, from, to).map(mapRow));
+  }
+
+  operationalEarliestRequestAt() {
+    return this.#database.prepare('SELECT min(received_at) AS value FROM requests').get().value ?? null;
+  }
+
+  // Cheap consistency watermark for the analytics aggregate cache: a monotonic mutation
+  // counter covering every write through this store (state transitions included), plus the
+  // append watermarks of every table the aggregates read (covering external append writers).
+  operationalWatermarks() {
+    const read = table => this.#database.prepare(`SELECT coalesce(max(rowid),0) AS value FROM ${table}`).get().value;
+    return Object.freeze({
+      mutationVersion: this.#mutationVersion,
+      requests: read('requests'), attempts: read('attempts'), usageObservations: read('usage_observations'),
+      conversations: read('conversations'), turns: read('turns'), bindings: read('bindings'),
+    });
+  }
+
+  // Fixed M08-T03 active-session definition: active/draining binding or admitted/running turn,
+  // with latest activity (conversation, binding, or turn update) inside [activityFrom,activityTo).
+  operationalSessionCounts({ activityFrom, activityTo }) {
+    timestamp(activityFrom, 'activityFrom'); timestamp(activityTo, 'activityTo');
+    const total = this.#database.prepare('SELECT count(*) AS count FROM conversations').get().count;
+    const active = this.#database.prepare(`SELECT count(*) AS count FROM conversations c
+      WHERE (EXISTS (SELECT 1 FROM bindings b WHERE b.conversation_id = c.id AND b.state IN ('active','draining'))
+        OR EXISTS (SELECT 1 FROM turns t WHERE t.conversation_id = c.id AND t.state IN ('admitted','running')))
+        AND max(c.updated_at,
+          coalesce((SELECT max(t.updated_at) FROM turns t WHERE t.conversation_id = c.id), ''),
+          coalesce((SELECT b.updated_at FROM bindings b WHERE b.conversation_id = c.id), '')) >= ?
+        AND max(c.updated_at,
+          coalesce((SELECT max(t.updated_at) FROM turns t WHERE t.conversation_id = c.id), ''),
+          coalesce((SELECT b.updated_at FROM bindings b WHERE b.conversation_id = c.id), '')) < ?`).get(activityFrom, activityTo).count;
+    return Object.freeze({ total, active });
   }
 
   createAttempt({ id, requestId, accountId = null, ordinal, state = 'started', outputBoundary = 'unknown', sideEffectState = 'unknown', at = this.now().toISOString() }) {
@@ -703,8 +846,143 @@ export class Phase2Store {
   getBinding(conversationId) { uuid(conversationId, 'conversationId'); return mapRow(this.#database.prepare('SELECT * FROM bindings WHERE conversation_id=?').get(conversationId.toLowerCase())); }
   listSchedulerServiceState() { return Object.freeze(this.#database.prepare('SELECT * FROM scheduler_service_state ORDER BY account_id').all().map(mapRow)); }
 
-  getSchedulerHealth(accountId) { uuid(accountId, 'accountId'); return mapRow(this.#database.prepare('SELECT * FROM scheduler_health WHERE account_id=?').get(accountId.toLowerCase())); }
+  // Pool policy history is immutable: every activation (including rollback) appends a new
+  // version row and advances the single-row active pointer in the same transaction, so a
+  // crash mid-activation leaves either the full prior state or the full new state.
+  commitPoolPolicyActivation({ activationId = crypto.randomUUID(), policyJson, contentHash, sourcePolicyId = null, operation, actor, reason, expectedActivationSequence, auditId = crypto.randomUUID(), idempotencyKey = null, operationType = null, at = this.now().toISOString(), faultInjector = null }) {
+    this.#writeGuard(); uuid(activationId, 'activationId'); uuid(auditId, 'auditId'); timestamp(at);
+    if (typeof policyJson !== 'string' || policyJson.length < 2 || policyJson.length > 1048576 || !/^[0-9a-f]{64}$/.test(contentHash ?? '')) throw new StorageError('pool-policy-invalid', 'pool policy content is invalid');
+    if (!['create', 'rollback'].includes(operation) || (operation === 'rollback' && typeof sourcePolicyId !== 'string')) throw new StorageError('pool-policy-invalid', 'pool policy operation is invalid');
+    if (sourcePolicyId !== null && (typeof sourcePolicyId !== 'string' || !sourcePolicyId)) throw new StorageError('pool-policy-invalid', 'pool policy source is invalid');
+    if (typeof actor !== 'string' || !actor || actor.length > 200 || typeof reason !== 'string' || !reason || reason.length > 500) throw new StorageError('pool-policy-invalid', 'pool policy actor or reason is invalid');
+    if (!Number.isSafeInteger(expectedActivationSequence) || expectedActivationSequence < 0) throw new StorageError('pool-policy-invalid', 'pool policy expected activation sequence is invalid');
+    if (idempotencyKey !== null && (typeof idempotencyKey !== 'string' || typeof operationType !== 'string' || !operationType)) throw new StorageError('pool-policy-invalid', 'pool policy idempotency input is invalid');
+    return this.transaction(() => {
+      const fault = point => { const result = faultInjector?.(point); if (result && typeof result.then === 'function') throw new StorageError('async-transaction-forbidden', 'pool policy fault injector must be synchronous'); };
+      const state = this.#database.prepare("SELECT * FROM pool_policy_state WHERE id='active'").get();
+      const currentSequence = state?.activation_sequence ?? 0;
+      if (currentSequence !== expectedActivationSequence) throw new StorageError('compare-and-set-conflict', 'pool policy activation sequence changed');
+      const revision = (this.#database.prepare('SELECT coalesce(max(revision),0) AS value FROM pool_policy_versions').get().value) + 1;
+      const policyId = `r${revision}-${contentHash.slice(0, 24)}`;
+      this.#database.prepare('INSERT INTO pool_policy_versions(policy_id,revision,policy_json,content_hash,source_policy_id,operation,actor,reason,created_at) VALUES (?,?,?,?,?,?,?,?,?)')
+        .run(policyId, revision, policyJson, contentHash, sourcePolicyId, operation, actor, reason, at);
+      fault('after-version');
+      const activationSequence = currentSequence + 1;
+      const pointer = this.#database.prepare("INSERT INTO pool_policy_state(id,policy_id,activation_sequence,updated_at) VALUES ('active',?,?,?) ON CONFLICT(id) DO UPDATE SET policy_id=excluded.policy_id,activation_sequence=excluded.activation_sequence,updated_at=excluded.updated_at WHERE pool_policy_state.activation_sequence=?")
+        .run(policyId, activationSequence, at, expectedActivationSequence);
+      if (pointer.changes !== 1) throw new StorageError('compare-and-set-conflict', 'pool policy activation sequence changed');
+      fault('after-state');
+      this.#database.prepare('INSERT INTO pool_policy_activations(activation_id,policy_id,policy_revision,activation_sequence,expected_activation_sequence,actor,reason,activated_at) VALUES (?,?,?,?,?,?,?,?)')
+        .run(activationId.toLowerCase(), policyId, revision, activationSequence, expectedActivationSequence, actor, reason, at);
+      fault('after-activation');
+      this.appendAudit({ auditId, actorType: actor, action: operation === 'rollback' ? 'pool-policy.rollback' : 'pool-policy.activate', targetType: 'pool-policy', targetPseudonym: policyId, observedAt: at, payload: { revision, activationSequence, expectedActivationSequence, operation, sourcePolicyId } });
+      fault('after-audit');
+      let idempotency = null;
+      if (idempotencyKey !== null) idempotency = this.recordIdempotency({ operationKey: idempotencyKey, operationType, resultReference: activationId.toLowerCase(), at });
+      return Object.freeze({
+        version: this.getPoolPolicyVersion(policyId),
+        activation: mapRow(this.#database.prepare('SELECT * FROM pool_policy_activations WHERE activation_id=?').get(activationId.toLowerCase())),
+        state: mapRow(this.#database.prepare("SELECT * FROM pool_policy_state WHERE id='active'").get()),
+        idempotency,
+      });
+    });
+  }
 
+  getPoolPolicyVersion(policyId) {
+    if (typeof policyId !== 'string' || !policyId || policyId.length > 128) throw new StorageError('pool-policy-invalid', 'pool policy identity is invalid');
+    return mapRow(this.#database.prepare('SELECT * FROM pool_policy_versions WHERE policy_id=?').get(policyId));
+  }
+
+  getPoolPolicyVersionByRevision(revision) {
+    if (!Number.isSafeInteger(revision) || revision < 1) throw new StorageError('pool-policy-invalid', 'pool policy revision is invalid');
+    return mapRow(this.#database.prepare('SELECT * FROM pool_policy_versions WHERE revision=?').get(revision));
+  }
+
+  getPoolPolicyActivation(activationId) {
+    uuid(activationId, 'activationId');
+    return mapRow(this.#database.prepare('SELECT * FROM pool_policy_activations WHERE activation_id=?').get(activationId.toLowerCase()));
+  }
+
+  listPoolPolicyVersions({ limit = 100, afterRevision = 0 } = {}) {
+    boundedLimit(limit);
+    if (!Number.isSafeInteger(afterRevision) || afterRevision < 0) throw new StorageError('invalid-cursor', 'pool policy revision cursor is invalid');
+    return Object.freeze(this.#database.prepare('SELECT * FROM pool_policy_versions WHERE revision>? ORDER BY revision LIMIT ?').all(afterRevision, limit).map(mapRow));
+  }
+
+  listPoolPolicyActivations({ limit = 100, afterSequence = 0 } = {}) {
+    boundedLimit(limit);
+    if (!Number.isSafeInteger(afterSequence) || afterSequence < 0) throw new StorageError('invalid-cursor', 'pool policy activation cursor is invalid');
+    return Object.freeze(this.#database.prepare('SELECT * FROM pool_policy_activations WHERE activation_sequence>? ORDER BY activation_sequence LIMIT ?').all(afterSequence, limit).map(mapRow));
+  }
+
+  getActivePoolPolicy() {
+    const row = this.#database.prepare("SELECT s.activation_sequence,s.updated_at AS pointer_updated_at,a.activated_at AS activated_at,v.* FROM pool_policy_state s JOIN pool_policy_versions v ON v.policy_id=s.policy_id JOIN pool_policy_activations a ON a.activation_sequence=s.activation_sequence WHERE s.id='active'").get();
+    return mapRow(row);
+  }
+
+  listSchedulerDecisions({ limit = 100, afterCreatedAt = '', afterAdmissionId = '' } = {}) {
+    boundedLimit(limit);
+    if (afterCreatedAt !== '') timestamp(afterCreatedAt, 'afterCreatedAt');
+    if (typeof afterAdmissionId !== 'string' || (afterAdmissionId && !UUID.test(afterAdmissionId))) throw new StorageError('invalid-cursor', 'scheduler decision cursor is invalid');
+    return Object.freeze(this.#database.prepare(`SELECT d.*,a.state AS admission_state,a.conversation_id FROM scheduler_decisions d JOIN scheduler_admissions a ON a.id=d.admission_id
+      WHERE (?='' OR d.created_at>? OR (d.created_at=? AND d.admission_id>?)) ORDER BY d.created_at,d.admission_id LIMIT ?`)
+      .all(afterCreatedAt, afterCreatedAt, afterCreatedAt, afterAdmissionId.toLowerCase(), limit).map(mapRow));
+  }
+
+  #decisionRange(from, to) {
+    const clauses = []; const values = [];
+    if (from !== null) { timestamp(from, 'observedFrom'); clauses.push('d.created_at>=?'); values.push(from); }
+    if (to !== null) { timestamp(to, 'observedTo'); clauses.push('d.created_at<?'); values.push(to); }
+    return { where: clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '', values };
+  }
+
+  schedulerSelectionDistribution({ from = null, to = null } = {}) {
+    const { where, values } = this.#decisionRange(from, to);
+    return Object.freeze(this.#database.prepare(`SELECT d.selected_account_id AS account_id,count(*) AS selections FROM scheduler_decisions d${where} GROUP BY d.selected_account_id ORDER BY d.selected_account_id`).all(...values).map(mapRow));
+  }
+
+  schedulerDecisionReasonHistogram({ from = null, to = null } = {}) {
+    const { where, values } = this.#decisionRange(from, to);
+    return Object.freeze(this.#database.prepare(`SELECT d.reason_code AS reason_code,count(*) AS count FROM scheduler_decisions d${where} GROUP BY d.reason_code ORDER BY d.reason_code`).all(...values).map(mapRow));
+  }
+
+  schedulerDecisionPolicyHistogram({ from = null, to = null } = {}) {
+    const { where, values } = this.#decisionRange(from, to);
+    return Object.freeze(this.#database.prepare(`SELECT d.policy_version AS policy_version,count(*) AS count FROM scheduler_decisions d${where} GROUP BY d.policy_version ORDER BY d.policy_version`).all(...values).map(mapRow));
+  }
+
+  schedulerEvaluationHistograms({ from = null, to = null } = {}) {
+    const { where, values } = this.#decisionRange(from, to);
+    const capacity = this.#database.prepare(`SELECT e.capacity_treatment AS capacity_treatment,count(*) AS count FROM scheduler_candidate_evaluations e JOIN scheduler_decisions d ON d.admission_id=e.admission_id${where} GROUP BY e.capacity_treatment ORDER BY e.capacity_treatment`).all(...values);
+    const exclusionReasons = {};
+    for (const row of this.#database.prepare(`SELECT e.reasons_json AS reasons_json FROM scheduler_candidate_evaluations e JOIN scheduler_decisions d ON d.admission_id=e.admission_id${where.length ? `${where} AND` : ' WHERE'} e.included=0`).all(...values)) {
+      for (const reason of JSON.parse(row.reasons_json)) exclusionReasons[reason] = (exclusionReasons[reason] ?? 0) + 1;
+    }
+    return Object.freeze({
+      capacityTreatment: Object.freeze(capacity.map(mapRow)),
+      exclusionReasons: Object.freeze(Object.fromEntries(Object.entries(exclusionReasons).sort(([a], [b]) => a.localeCompare(b)))),
+    });
+  }
+
+  schedulerAdmissionStateCounts() {
+    return Object.freeze(this.#database.prepare('SELECT state,count(*) AS count FROM scheduler_admissions GROUP BY state ORDER BY state').all().map(mapRow));
+  }
+
+  // Independent recounts used by decision-analytics reconciliation: every figure is computed
+  // through a different query path than the aggregate it verifies.
+  schedulerDecisionReconciliation({ from = null, to = null } = {}) {
+    const { where, values } = this.#decisionRange(from, to);
+    const decisions = this.#database.prepare(`SELECT count(*) AS decisions,coalesce(sum(d.candidate_count),0) AS candidates,coalesce(sum(d.excluded_count),0) AS excluded FROM scheduler_decisions d${where}`).get(...values);
+    const evaluations = this.#database.prepare(`SELECT count(*) AS total,coalesce(sum(e.included),0) AS included FROM scheduler_candidate_evaluations e JOIN scheduler_decisions d ON d.admission_id=e.admission_id${where}`).get(...values);
+    const selections = this.#database.prepare(`SELECT a.account_id AS account_id,count(*) AS selections FROM scheduler_admissions a JOIN scheduler_decisions d ON d.admission_id=a.id${where} GROUP BY a.account_id ORDER BY a.account_id`).all(...values);
+    return Object.freeze({
+      decisions: decisions.decisions, sumCandidates: decisions.candidates, sumExcluded: decisions.excluded,
+      evaluations: evaluations.total, evaluationsIncluded: evaluations.included, evaluationsExcluded: evaluations.total - evaluations.included,
+      selectionsByAdmissionAccount: Object.freeze(selections.map(mapRow)),
+    });
+  }
+
+  getSchedulerHealth(accountId) { uuid(accountId, 'accountId'); return mapRow(this.#database.prepare('SELECT * FROM scheduler_health WHERE account_id=?').get(accountId.toLowerCase())); }
   // Cooldown auto-recovery: once the cooldown window has elapsed, an account whose only
   // block is a cooling/circuit-open scheduler-health row returns to healthy so it serves
   // again. Skips rows with an in-flight recovery probe (owned by the probe lifecycle).
@@ -1041,6 +1319,42 @@ export class Phase2Store {
     return Object.freeze(this.#database.prepare("SELECT * FROM bindings WHERE account_id=? AND state<>'released' ORDER BY bound_at,conversation_id").all(accountId.toLowerCase()).map(mapRow));
   }
 
+  accountBindingCounts(accountId) {
+    uuid(accountId, 'accountId');
+    const rows = this.#database.prepare('SELECT state, count(*) AS count FROM bindings WHERE account_id=? GROUP BY state').all(accountId.toLowerCase());
+    const counts = { active: 0, draining: 0, migrationPending: 0, released: 0, total: 0 };
+    for (const row of rows) {
+      const key = row.state === 'migration-pending' ? 'migrationPending' : row.state;
+      counts[key] = row.count; counts.total += row.count;
+    }
+    return Object.freeze(counts);
+  }
+
+  accountAttemptSummary(accountId, { failureLimit = 5 } = {}) {
+    uuid(accountId, 'accountId');
+    if (!Number.isSafeInteger(failureLimit) || failureLimit < 1 || failureLimit > 50) throw new StorageError('invalid-limit', 'failure limit is invalid');
+    const totals = this.#database.prepare("SELECT count(DISTINCT request_id) AS requests, count(*) AS attempts, sum(CASE WHEN state='failed' THEN 1 ELSE 0 END) AS failed FROM attempts WHERE account_id=?").get(accountId.toLowerCase());
+    const recentFailures = this.#database.prepare("SELECT * FROM attempts WHERE account_id=? AND state='failed' ORDER BY completed_at DESC, id DESC LIMIT ?").all(accountId.toLowerCase(), failureLimit).map(mapRow);
+    return Object.freeze({
+      requests: totals.requests, attempts: totals.attempts, failedAttempts: totals.failed ?? 0,
+      recentFailures: Object.freeze(recentFailures),
+    });
+  }
+
+  countAuditForTarget({ targetType, targetPseudonym }) {
+    return this.#database.prepare('SELECT count(*) AS count FROM audit_events WHERE target_type=? AND target_pseudonym=?').get(targetType, targetPseudonym).count;
+  }
+
+  // Durable OAuth workflow -> authorized account linkage. The management callback audit
+  // payload carries the opaque workflow handle, so the final account of a consumed
+  // workflow can be resolved after restart without storing raw transaction state.
+  latestOAuthCallbackAccount(workflowHandle) {
+    const row = this.#database.prepare("SELECT payload_json FROM audit_events WHERE action='oauth.authorization-callback' AND json_extract(payload_json,'$.workflowId')=? ORDER BY observed_at DESC, audit_id DESC LIMIT 1").get(workflowHandle);
+    if (!row) return null;
+    try { return JSON.parse(row.payload_json).resource ?? null; } catch { return null; }
+  }
+
+
   setSetting(key, value, { expectedVersion = null, at = this.now().toISOString() } = {}) {
     this.#writeGuard();
     if (typeof key !== 'string' || !/^[a-z][a-z0-9.-]{0,127}$/.test(key) || FORBIDDEN_KEY.test(key)) throw new StorageError('invalid-setting-key', 'setting key is invalid');
@@ -1194,6 +1508,7 @@ export class Phase2Store {
     if (this.#closed) throw new StorageError('storage-closed', 'storage is closed');
     try { this.#lease.assertHeldSync(); }
     catch { throw new StorageError('writer-lease-lost', 'authoritative writer lease was lost'); }
+    this.#mutationVersion += 1;
   }
 
   async close() {

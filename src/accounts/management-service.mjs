@@ -123,6 +123,119 @@ export class AccountManagementService {
 
   get(handle) { return this.#accountView(this.#resolveAccount(handle)); }
 
+  // M10-T06 operator projections. Every field maps an owning-module fact (M03 account
+  // row, M04 scheduler evaluation/health, M03 OAuth metadata, M07 accounting snapshot,
+  // M05 bindings, M02/M08 attempt history); no lifecycle, scheduling or accounting
+  // formula is recomputed here.
+
+  #operatorRow(view) {
+    return {
+      id: view.id, label: view.label,
+      administrativeState: view.state, authorizationState: view.authorization,
+      schedulerState: view.scheduling.schedulerHealth?.state ?? 'unknown', healthState: view.health,
+      capacityClass: view.capacity.capacityClass,
+      load: { active: view.scheduling.active, limit: view.scheduling.limit ?? null },
+      priority: view.priority, weight: view.weight,
+      plan: { class: view.profile?.planClass ?? null, quality: view.profile?.quality ?? 'unknown' },
+      attentionReason: this.#attentionReason(view),
+      revision: `revision-${view.revision}`, updatedAt: view.updatedAt,
+    };
+  }
+
+  // Attention maps owner states only: authorization lifecycle failures, an enabled
+  // account the scheduler excludes (first owner reason), or a degraded health signal.
+  #attentionReason(view) {
+    if (['reauthorization-required', 'invalid', 'revoked'].includes(view.authorization)) return `authorization-${view.authorization}`;
+    if (view.state === 'enabled' && !view.scheduling.eligible) return view.scheduling.reasons[0] ?? 'scheduler-excluded';
+    if (['degraded', 'unavailable', 'cooldown'].includes(view.health)) return `health-${view.health}`;
+    return null;
+  }
+
+  operatorList({ limit = 100, cursor = null, state = null, search = null, sort = 'label' } = {}) {
+    const page = this.list({ limit, cursor, state, search, sort });
+    return freeze({
+      contractVersion: accountManagementContractVersion, snapshotId: page.snapshotId,
+      items: page.items.map(item => this.#operatorRow(item)),
+      nextCursor: page.nextCursor, total: page.total, observedAt: this.now().toISOString(),
+    });
+  }
+
+  operatorDetail(handle, { failureLimit = 5 } = {}) {
+    const account = this.#resolveAccount(handle);
+    const view = this.#accountView(account);
+    const store = this.accountService.store;
+    const attempts = store.accountAttemptSummary(account.id, { failureLimit });
+    const bindings = store.listUnreleasedBindings(account.id).map(binding => Object.freeze({
+      sessionId: binding.conversation_id, state: binding.state, version: binding.version,
+      boundAt: binding.bound_at, updatedAt: binding.updated_at,
+    }));
+    const schedulerHealth = store.getSchedulerHealth(account.id);
+    const auditCount = store.countAuditForTarget({ targetType: 'account', targetPseudonym: handle });
+    const link = (path, query) => Object.freeze({ path: `${this.managementBase}${path}`, query: Object.freeze(query) });
+    return freeze({
+      contractVersion: accountManagementContractVersion,
+      ...this.#operatorRow(view), observedAt: this.now().toISOString(),
+      profile: view.profile,
+      authorization: {
+        state: view.authorization, credentialPresent: view.credentialPresent,
+        authorizedAt: view.profile?.authorizedAt ?? null, refreshedAt: view.profile?.refreshedAt ?? null,
+        freshUntil: view.profile?.freshUntil ?? null, lastErrorClass: view.profile?.lastErrorClass ?? null,
+      },
+      capacity: view.capacity,
+      quota: view.quota,
+      tokens: view.usage,
+      requests: { requests: attempts.requests, attempts: attempts.attempts, failedAttempts: attempts.failedAttempts },
+      scheduling: { ...view.scheduling, limit: view.scheduling.limit ?? null, whyNotServing: view.scheduling.eligible ? null : (view.scheduling.reasons[0] ?? 'scheduler-excluded') },
+      bindings: { active: bindings, counts: store.accountBindingCounts(account.id) },
+      recentFailures: {
+        consecutive: schedulerHealth?.consecutive_failures ?? 0,
+        items: attempts.recentFailures.map(attempt => Object.freeze({
+          attemptId: attempt.id, requestId: attempt.request_id, state: attempt.state,
+          failureClass: attempt.failure_class, occurredAt: attempt.completed_at ?? attempt.started_at,
+        })),
+      },
+      related: {
+        requests: { count: attempts.requests, link: link('/requests', { account: handle }) },
+        sessions: { count: store.accountBindingCounts(account.id).total, link: link('/sessions', { account: handle }) },
+        usage: { count: view.usage.observationCount, link: link('/usage', { account: handle }) },
+        audit: { count: auditCount, link: link('/audit', { targetType: 'account' }) },
+      },
+    });
+  }
+
+  authorizationDetail(workflowId) {
+    if (!this.oauthService) throw new AccountManagementError('oauth-service-unavailable', 'OAuth service is unavailable');
+    const transaction = this.#resolveWorkflow(workflowId);
+    const status = this.authorizationStatus(workflowId);
+    const pending = status.status === 'pending';
+    const launch = pending && this.launches.has(transaction.id)
+      ? `${this.managementBase}/oauth/authorizations/${workflowId}/launch` : null;
+    const finalAccount = status.status === 'consumed' ? this.accountService.store.latestOAuthCallbackAccount(workflowId) : null;
+    const errorClass = status.status === 'failed' ? 'exchange-or-commit-failed'
+      : status.status === 'denied' ? 'provider-denied'
+        : status.status === 'expired' ? 'authorization-expired' : null;
+    const actions = [];
+    if (pending) {
+      if (launch) actions.push({ action: 'launch', method: 'GET', path: launch });
+      actions.push({ action: 'complete-manual', method: 'POST', path: `${this.managementBase}/oauth/callback` });
+      actions.push({ action: 'cancel', method: 'DELETE', path: `${this.managementBase}/oauth/authorizations/${workflowId}` });
+    } else if (['failed', 'expired', 'denied', 'cancelled'].includes(status.status)) {
+      actions.push({ action: 'retry', method: 'POST', path: `${this.managementBase}/oauth/authorizations` });
+    } else if (status.status === 'consumed' && finalAccount) {
+      actions.push({ action: 'refresh', method: 'POST', path: `${this.managementBase}/accounts/${finalAccount}/refresh` });
+      actions.push({ action: 'reauthorize', method: 'POST', path: `${this.managementBase}/accounts/${finalAccount}/reauthorize` });
+    }
+    return freeze({
+      contractVersion: accountManagementContractVersion,
+      workflowId, method: 'authorization-code-pkce', status: status.status, revision: status.revision,
+      createdAt: status.createdAt, expiresAt: status.expiresAt, completedAt: status.completedAt,
+      countdownSeconds: pending ? Math.max(0, Math.ceil((Date.parse(status.expiresAt) - this.now().getTime()) / 1000)) : null,
+      capabilities: { launchUrl: launch, manualCodeEntry: true, callback: true },
+      actions, finalAccount, errorClass,
+    });
+  }
+
+
   control(handle, { operation, value, expectedVersion, idempotencyKey, actor = 'operator', reasonCode = `management.account.${operation}` } = {}) {
     const account = this.#resolveAccount(handle);
     const result = this.accountService.control({ accountId: account.id, operation, value, expectedVersion, idempotencyKey, actorType: actor, reasonCode });
@@ -254,8 +367,9 @@ export class AccountManagementService {
     // A fresh authorization gives the account a clean scheduling slate: any lingering
     // 429 cooldown is cleared so it can serve again immediately (re-cools on real failure).
     try { this.accountService.store.clearSchedulerCooldown(result.account.id); } catch { /* best-effort */ }
-    const auditId = this.#oauthAudit({ action: 'oauth.authorization-callback', target: handle, actor, payload: { resource: handle, lifecycleState: result.account.authorization_state, deduplicated: result.deduplicated } });
-    return freeze({ account: this.get(handle), deduplicated: result.deduplicated, auditId });
+    const completedWorkflowId = result.transactionId ? this.workflowHandle(result.transactionId) : null;
+    const auditId = this.#oauthAudit({ action: 'oauth.authorization-callback', target: handle, actor, payload: { resource: handle, workflowId: completedWorkflowId, lifecycleState: result.account.authorization_state, deduplicated: result.deduplicated } });
+    return freeze({ account: this.get(handle), deduplicated: result.deduplicated, workflowId: completedWorkflowId, auditId });
   }
 
   cancelAuthorization(workflowId, { actor = 'operator' } = {}) {

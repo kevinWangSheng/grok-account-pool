@@ -20,7 +20,7 @@ import { Phase2Store } from '../src/storage/store.mjs';
 
 const config = dataDir => ({
   dataDir, host: '127.0.0.1', modelPort: 0, managementPort: 0,
-  schemaMinVersion: 4, schemaMaxVersion: 4,
+  schemaMinVersion: 5, schemaMaxVersion: 5,
   requestTimeoutMs: 1000, idleStreamTimeoutMs: 500, shutdownGraceMs: 1000,
   modelConcurrency: 8, managementConcurrency: 2,
   modelBodyBytes: 1024, managementBodyBytes: 1024, headerBytes: 8192,
@@ -313,7 +313,7 @@ test('assembled admission queues FIFO and rejects bounded overload without leaki
   assert.equal(upstreamCalls, 2); assert.equal(fx.store.rawForVerification("SELECT count(*) AS count FROM scheduler_admissions WHERE state IN ('active','queued')")[0].count, 0);
 });
 
-test('production application boots a clean v4 store, serves the assembled gateway, reports health, and shuts down', async t => {
+test('production application boots a clean v5 store, serves the assembled gateway, reports health, and shuts down', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grok-pool-application-')); const dataDir = path.join(root, 'state');
   const upstream = http.createServer((_request, response) => { response.writeHead(200, { 'content-type': 'text/event-stream' }); response.end('data: {"type":"response.completed"}\n\n'); });
   const upstreamUrl = await listen(upstream); const modelPort = await freePort(); const managementPort = await freePort(); const keyProvider = new InMemoryMasterKeyProvider();
@@ -322,6 +322,6 @@ test('production application boots a clean v4 store, serves the assembled gatewa
   const account = application.store.createAccount({ upstreamIdentityHash: crypto.createHash('sha256').update('application-account').digest('hex'), authorizationState: 'authorized', healthState: 'healthy' });
   await application.vault.put({ accountId: account.id, expectedGeneration: 0, credentials: { accessToken: 'application-access', expiresAt: '2099-01-01T00:00:00.000Z' } });
   const response = await fetch(`http://127.0.0.1:${modelPort}/responses`, { method: 'POST', headers: wrapperHeaders({ clientId: crypto.randomUUID(), conversationId: crypto.randomUUID() }), body: '{}' });
-  assert.equal(response.status, 200); await response.arrayBuffer(); const health = await application.runtime.checkHealth(); assert.equal(health.ready, true); assert.equal(health.schemaVersion, 4);
+  assert.equal(response.status, 200); await response.arrayBuffer(); const health = await application.runtime.checkHealth(); assert.equal(health.ready, true); assert.equal(health.schemaVersion, 5);
   const stopped = await application.shutdown(); assert.equal(stopped.state, 'stopped'); await assert.rejects(fetch(`http://127.0.0.1:${modelPort}/responses`));
 });

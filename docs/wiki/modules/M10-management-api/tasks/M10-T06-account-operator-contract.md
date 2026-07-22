@@ -1,6 +1,6 @@
 # M10-T06 — Account operator contract
 
-Status: ready
+Status: in-progress
 Module: M10
 Requirements: M10-R01, M10-R02, M10-R04, M10-R06, M10-R07, M10-R08, M10-R09, M10-R13
 Depends on: M03-V01/V02, M04-V01, M05-V01/V02, M07-V01, M08-V01 and M10-V01 accepted

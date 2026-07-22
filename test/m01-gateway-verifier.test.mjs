@@ -27,7 +27,7 @@ test('M01-V01 independently reconciles a 100-request assembled graph and resourc
   });
   await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
   const application = await startPhase2Application({
-    config: { dataDir, host: '127.0.0.1', modelPort: 0, managementPort: 0, schemaMinVersion: 4, schemaMaxVersion: 4, requestTimeoutMs: 2000, idleStreamTimeoutMs: 1000, shutdownGraceMs: 1000, modelConcurrency: 32, managementConcurrency: 2, modelBodyBytes: 1024, managementBodyBytes: 1024, headerBytes: 8192 },
+    config: { dataDir, host: '127.0.0.1', modelPort: 0, managementPort: 0, schemaMinVersion: 5, schemaMaxVersion: 5, requestTimeoutMs: 2000, idleStreamTimeoutMs: 1000, shutdownGraceMs: 1000, modelConcurrency: 32, managementConcurrency: 2, modelBodyBytes: 1024, managementBodyBytes: 1024, headerBytes: 8192 },
     upstreamBaseUrl: `http://127.0.0.1:${upstream.address().port}`, keyProvider: new InMemoryMasterKeyProvider(), pseudonymKey: 'm01-verifier-pseudonym-key-32-bytes', scheduler: { perAccountLimit: 4, globalLimit: 32, maxQueued: 100, queueTimeoutMs: 1000, pollIntervalMs: 1 },
   });
   t.after(async () => { if (application.runtime.state !== 'stopped') await application.shutdown(); upstream.closeAllConnections(); await new Promise(resolve => upstream.close(resolve)); await fs.rm(root, { recursive: true, force: true }); });

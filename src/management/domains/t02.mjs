@@ -68,6 +68,15 @@ export function createT02Handlers({ accountManagement, runtime = null, operation
       return { status: 200, body: { ...page, items: page.items.map(accountBody) } };
     },
     getAccount: async context => ({ status: 200, body: accountBody(accountManagement.get(context.pathParameters.accountId)) }),
+    listOperatorAccounts: async context => {
+      const page = accountManagement.operatorList({
+        cursor: context.url.searchParams.get('cursor'), limit: Number(context.url.searchParams.get('limit') ?? 100),
+        state: context.url.searchParams.get('state'), search: context.url.searchParams.get('search'), sort: context.url.searchParams.get('sort') ?? 'label',
+      });
+      return { status: 200, body: page };
+    },
+    getOperatorAccount: async context => ({ status: 200, body: accountManagement.operatorDetail(context.pathParameters.accountId) }),
+    getOperatorAuthorization: async context => ({ status: 200, body: accountManagement.authorizationDetail(context.pathParameters.authorizationId) }),
     updateAccount: async context => {
       const requested = context.body?.operation ?? (context.body?.state ? context.body.state : context.body?.label !== undefined ? 'set-label' : context.body?.priority !== undefined ? 'set-priority' : context.body?.weight !== undefined ? 'set-weight' : null);
       const operationName = ({ enabled: 'enable', disabled: 'disable', draining: 'drain' })[requested] ?? requested;
@@ -109,6 +118,7 @@ export function createT02Handlers({ accountManagement, runtime = null, operation
 
 export const t02OperationIds = Object.freeze([
   'getDashboard', 'getCliConnection', 'getPool', 'listAccounts', 'getAccount', 'updateAccount', 'removeAccount',
+  'listOperatorAccounts', 'getOperatorAccount', 'getOperatorAuthorization',
   'startAuthorization', 'getAuthorizationStatus', 'launchAuthorization', 'completeAuthorization',
   'cancelAuthorization', 'reauthorizeAccount', 'refreshAccountAuthorization',
 ]);

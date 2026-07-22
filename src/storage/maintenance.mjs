@@ -6,7 +6,7 @@ import { backup, DatabaseSync } from 'node:sqlite';
 import { DataDirectoryLease } from '../runtime/data-directory.mjs';
 import { CredentialVault } from '../security/credential-vault.mjs';
 import { openOAuthTransaction } from '../security/oauth-transaction-envelope.mjs';
-import { credentialEnvelopeSchemaSql, oauthLifecycleSchemaSql, schedulerSchemaSql, sessionContinuitySchemaSql, currentSchemaVersion, domainSchemaContractVersion } from './schema.mjs';
+import { credentialEnvelopeSchemaSql, oauthLifecycleSchemaSql, poolPolicySchemaSql, schedulerSchemaSql, sessionContinuitySchemaSql, currentSchemaVersion, domainSchemaContractVersion } from './schema.mjs';
 import { clearRestoreJournal, recoverInterruptedRestore, writeRestoreJournal } from './recovery.mjs';
 import { Phase2Store } from './store.mjs';
 
@@ -303,7 +303,7 @@ export async function migrateStore({ dataDir, keyProvider, backupRoot, now = () 
     }
     if (checked.version !== marker.schemaVersion) throw new PersistenceMaintenanceError('schema-state-mismatch', 'database and schema marker disagree');
     if (marker.schemaVersion === currentSchemaVersion) return Object.freeze({ migrated: false, fromVersion: currentSchemaVersion, toVersion: currentSchemaVersion, backup: null });
-    if (![2, 3].includes(marker.schemaVersion)) throw new PersistenceMaintenanceError('schema-path-unsupported', 'schema migration path is not supported');
+    if (![2, 3, 4].includes(marker.schemaVersion)) throw new PersistenceMaintenanceError('schema-path-unsupported', 'schema migration path is not supported');
     const fromVersion = marker.schemaVersion;
     const backupDestination = path.join(path.resolve(backupRoot), `pre-migration-v${fromVersion}-${now().toISOString().replaceAll(':', '-')}-${crypto.randomUUID()}`);
     const backupResult = await createBackupFromPath({ databasePath, markerPath: path.join(target, 'schema.json'), destination: backupDestination, keyProvider, now, purpose: 'migration-rollback' });
@@ -317,6 +317,7 @@ export async function migrateStore({ dataDir, keyProvider, backupRoot, now = () 
       database.exec(oauthLifecycleSchemaSql);
       database.exec(schedulerSchemaSql);
       database.exec(sessionContinuitySchemaSql);
+      database.exec(poolPolicySchemaSql);
       database.prepare('INSERT INTO schema_migrations(version,contract_version,applied_at) VALUES (?,?,?)').run(currentSchemaVersion, domainSchemaContractVersion, now().toISOString());
       invokeSynchronousFault(faultInjector, 'after-schema-before-commit');
       database.exec('COMMIT');

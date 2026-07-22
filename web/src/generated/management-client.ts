@@ -21,6 +21,22 @@ export type Account = { "id": string; "label": string | null; "state": string; "
 
 export type AccountPage = { "items": ReadonlyArray<Account>; "nextCursor"?: string | null; "snapshotId": string };
 
+export type OperatorAccountRow = { "id": string; "label": string | null; "administrativeState": "enabled" | "disabled" | "draining" | "removed"; "authorizationState": "unknown" | "authorized" | "refreshing" | "reauthorization-required" | "invalid" | "revoked"; "schedulerState": "healthy" | "cooldown" | "circuit-open" | "half-open" | "unknown"; "healthState": "unknown" | "healthy" | "degraded" | "cooldown" | "unavailable"; "capacityClass": "available" | "quota-exhausted" | "rate-limit-or-exhaustion" | "concurrency-limited" | "authorization-invalid" | "plan-restricted" | "upstream-overload" | "unknown"; "load": { "active": number; "limit": number | null }; "priority": number; "weight": number; "plan": { "class": string | null; "quality": "authoritative" | "derived" | "estimated" | "unknown" }; "attentionReason": string | null; "revision": string; "updatedAt": string };
+
+export type OperatorAccountPage = { "contractVersion": string; "snapshotId": string; "items": ReadonlyArray<OperatorAccountRow>; "nextCursor": string | null; "total": number; "observedAt": string };
+
+export type OperatorQuotaWindow = { "metric": string; "scope": "account" | "model" | "conversation" | "request" | "unknown"; "model": string | null; "value": number | null; "unit": string; "source": string; "quality": "authoritative" | "derived" | "estimated" | "unknown"; "freshness": "fresh" | "stale" | "unknown"; "observedAt": string; "freshUntil": string | null; "resetAt": string | null; "capacityClass": "available" | "quota-exhausted" | "rate-limit-or-exhaustion" | "concurrency-limited" | "authorization-invalid" | "plan-restricted" | "upstream-overload" | "unknown" };
+
+export type OperatorBinding = { "sessionId": string; "state": "active" | "draining" | "migration-pending" | "released"; "version": number; "boundAt": string; "updatedAt": string };
+
+export type OperatorFailure = { "attemptId": string; "requestId": string; "state": "started" | "completed" | "failed" | "cancelled" | "disconnected"; "failureClass": string | null; "occurredAt": string | null };
+
+export type OperatorRelatedLink = { "count": number; "link": { "path": string; "query": { [key: string]: string } } };
+
+export type OperatorAccountDetail = { "contractVersion": string; "id": string; "label": string | null; "administrativeState": "enabled" | "disabled" | "draining" | "removed"; "authorizationState": "unknown" | "authorized" | "refreshing" | "reauthorization-required" | "invalid" | "revoked"; "schedulerState": "healthy" | "cooldown" | "circuit-open" | "half-open" | "unknown"; "healthState": "unknown" | "healthy" | "degraded" | "cooldown" | "unavailable"; "capacityClass": "available" | "quota-exhausted" | "rate-limit-or-exhaustion" | "concurrency-limited" | "authorization-invalid" | "plan-restricted" | "upstream-overload" | "unknown"; "load": { "active": number; "limit": number | null }; "priority": number; "weight": number; "plan": { "class": string | null; "quality": "authoritative" | "derived" | "estimated" | "unknown" }; "attentionReason": string | null; "revision": string; "updatedAt": string; "observedAt": string; "profile": { "planClass": string | null; "profileSource": string; "planSource": string; "capabilities": ReadonlyArray<string>; "capabilitiesSource": string; "quality": "authoritative" | "derived" | "estimated" | "unknown"; "freshness": "fresh" | "stale" | "unknown"; "observedAt": string; "freshUntil": string | null } | null; "authorization": { "state": "unknown" | "authorized" | "refreshing" | "reauthorization-required" | "invalid" | "revoked"; "credentialPresent": boolean; "authorizedAt": string | null; "refreshedAt": string | null; "freshUntil": string | null; "lastErrorClass": string | null }; "capacity": { "capacityClass": "available" | "quota-exhausted" | "rate-limit-or-exhaustion" | "concurrency-limited" | "authorization-invalid" | "plan-restricted" | "upstream-overload" | "unknown"; "quality": "authoritative" | "derived" | "estimated" | "unknown"; "freshness": "fresh" | "stale" | "unknown"; "observedAt": string | null; "source": string; "resetAt": string | null }; "quota": ReadonlyArray<OperatorQuotaWindow>; "tokens": { "totals": { [key: string]: number | null }; "observationCount": number; "qualities": ReadonlyArray<string>; "freshness": ReadonlyArray<string> }; "requests": { "requests": number; "attempts": number; "failedAttempts": number }; "scheduling": { "eligible": boolean; "reasons": ReadonlyArray<string>; "priority": number; "configuredWeight": number; "effectiveWeight": number; "capacityClass": string; "capacityQuality": string; "capacityFreshness": string; "capacityTreatment": string; "active": number; "limit": number | null; "schedulerHealth": { "state": "healthy" | "cooldown" | "circuit-open" | "half-open"; "cooldownUntil": string | null; "probeInFlight": boolean } | null; "whyNotServing": string | null }; "bindings": { "active": ReadonlyArray<OperatorBinding>; "counts": { "active": number; "draining": number; "migrationPending": number; "released": number; "total": number } }; "recentFailures": { "consecutive": number; "items": ReadonlyArray<OperatorFailure> }; "related": { "requests": OperatorRelatedLink; "sessions": OperatorRelatedLink; "usage": OperatorRelatedLink; "audit": OperatorRelatedLink } };
+
+export type OperatorAuthorization = { "contractVersion": string; "workflowId": string; "method": "authorization-code-pkce"; "status": "pending" | "exchanging" | "consumed" | "denied" | "expired" | "failed" | "cancelled"; "revision": number; "createdAt": string; "expiresAt": string; "completedAt": string | null; "countdownSeconds": number | null; "capabilities": { "launchUrl": string | null; "manualCodeEntry": boolean; "callback": boolean }; "actions": ReadonlyArray<{ "action": string; "method": string; "path": string }>; "finalAccount": string | null; "errorClass": string | null };
+
 export type GenericPage = { "items": ReadonlyArray<unknown>; "nextCursor"?: string | null; "snapshotId": string };
 
 export type Operation = { "operationId": string; "status": "pending" | "running" | "succeeded" | "failed" | "recoverable"; "auditId": string };
@@ -57,6 +73,9 @@ export interface ManagementOperationMap {
   "launchAuthorization": { response: unknown; body: never };
   "completeAuthorization": { response: Operation; body: {  } };
   "getOpenApi": { response: {  }; body: never };
+  "listOperatorAccounts": { response: OperatorAccountPage; body: never };
+  "getOperatorAccount": { response: OperatorAccountDetail; body: never };
+  "getOperatorAuthorization": { response: OperatorAuthorization; body: never };
   "getPool": { response: {  }; body: never };
   "getProtection": { response: ProtectionToken; body: never };
   "getQuotaHistory": { response: {  }; body: never };
@@ -115,6 +134,9 @@ const operations = {
   "launchAuthorization": { method: "GET", route: "/oauth/authorizations/{authorizationId}/launch" },
   "completeAuthorization": { method: "POST", route: "/oauth/callback" },
   "getOpenApi": { method: "GET", route: "/openapi.json" },
+  "listOperatorAccounts": { method: "GET", route: "/operator/accounts" },
+  "getOperatorAccount": { method: "GET", route: "/operator/accounts/{accountId}" },
+  "getOperatorAuthorization": { method: "GET", route: "/operator/oauth/authorizations/{authorizationId}" },
   "getPool": { method: "GET", route: "/pool" },
   "getProtection": { method: "GET", route: "/protection" },
   "getQuotaHistory": { method: "GET", route: "/quota/history" },

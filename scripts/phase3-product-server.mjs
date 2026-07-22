@@ -27,7 +27,7 @@ const oauthServiceFactory = ({ store, vault, keyProvider: oauthKeys, now }) => n
 const supervisor = await startManagedPhase2Application({
   config: {
     dataDir: path.join(root, 'data'), host: '127.0.0.1', modelPort: 0, managementPort,
-    schemaMinVersion: 4, schemaMaxVersion: 4, requestTimeoutMs: 10_000, idleStreamTimeoutMs: 5_000,
+    schemaMinVersion: 5, schemaMaxVersion: 5, requestTimeoutMs: 10_000, idleStreamTimeoutMs: 5_000,
     shutdownGraceMs: 2_000, modelConcurrency: 8, managementConcurrency: 16,
     managementRateLimit: 2_000, managementRateWindowMs: 60_000,
     modelBodyBytes: 1024 * 1024, managementBodyBytes: 1024 * 1024, headerBytes: 64 * 1024,
