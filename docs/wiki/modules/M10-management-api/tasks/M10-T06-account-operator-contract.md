@@ -100,3 +100,32 @@ fresh task-level review on 2026-07-21: previews are bounded, every related colle
 cursor-reconciled, missing-account semantics are stable, and the generated scheduling detail now strongly
 types the active policy version and activation sequence. The task is `executed`, not `verified` or `accepted`;
 M13-V07 still owns complete-product acceptance.
+
+## R2 batch 1 result update (2026-07-24)
+
+Owner walkthrough R2 ([CODEXLB_ALIGNMENT_R2_HANDOFF.md](../../../CODEXLB_ALIGNMENT_R2_HANDOFF.md) §2 item 1–3)
+found the request-list DTO operator-insufficient. Executed as a result-update pass on this task:
+
+- `listRequests`/`getRequest` rows now carry the operator projection: `account {pseudonym,label}`
+  (label = the M10-T06 precedent email surface; raw ids stay pseudonymous and `assertContentFree`
+  field-name guards are untouched), `accountCount`, `model`/`modelCount` (final non-corrected usage
+  observation), `attemptCount`, `durationMs`, `failureClass`, and per-category `tokens`
+  `{value,complete}` cells where never-observed is `null`, never zero.
+- Sourcing is one statement per page: `request_operational_facts` LEFT JOIN plus index-covered
+  correlated lookups (`attempts_request_idx`, `usage_report_covering2_idx`) — no per-row N+1
+  (`src/storage/store.mjs` `listRequestsForManagement`/`getRequestForManagement`,
+  `src/observability/management-query.mjs`).
+- Sort stays the two-key `receivedAt,id` whitelist; owner decision 2026-07-24 aligned to the audited
+  codex-lb behavior (server-fixed newest-first, no user-sortable columns). The observed "wrong order"
+  defect was the Dashboard caller omitting `sort=-receivedAt` (fixed in M11).
+- JSONL export strips `account.label` so exports/evidence stay pseudonymous.
+- OpenAPI list items remain the untyped GenericPage shape (unchanged contract, still 49 operations);
+  the typed snapshot/list schema lands with M10-T05. Node gates after change: check clean, 400/400.
+
+Addendum (owner batch-1 review): the account reference also carries `plan`/`planQuality` from
+`account_authorization_metadata`, falling back to the latest collected `provider.subscription.tier`
+quota observation (store `latestQuotaLabel`) — on the real pool this resolves GrokPro/SuperGrokLite
+even though the x.ai id-token carries no plan claim. Null only when neither source observed a plan.
+Node 400/400 after the addendum.
+
+M13-V07 continues to own acceptance.

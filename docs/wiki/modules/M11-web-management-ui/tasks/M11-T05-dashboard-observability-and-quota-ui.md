@@ -1,6 +1,7 @@
 # M11-T05 — Dashboard observability and quota UI
 
-Status: draft
+Status: ready (2026-07-24 — becomes in-progress once M10-T05 is executed with its generated client;
+R2 parity addendum below supersedes the original hierarchy where they differ)
 Module: M11
 Requirements: M11-R01, M11-R02, M11-R03, M11-R04, M11-R07, M11-R09, M11-R13, M11-R14
 Depends on: M10-T05 executed with generated client; accepted Dashboard product decisions in DASHBOARD_EXECUTION_PACKET; M13-T05 browser fixtures available
@@ -108,6 +109,40 @@ accepted baseline set.
 
 Update M11 product design, requirement coverage, browser matrix and screenshot inventory. Do not mark the
 task accepted until M13-V06 completes human visual review.
+
+## R2 parity addendum (2026-07-24) — supersedes §Fixed information hierarchy where different
+
+Target layout is codex-lb's Dashboard, block by block (field-level audit of the local checkout),
+with Grok data-boundary substitutions:
+
+1. **KPI card row (5 cards, each with sparkline)** — Requests (avg/hr-or-day sub-line), Tokens
+   (sub-line `Cached: <compact> (<pct>%)`), **Credits** (replaces codex-lb "Est. API Cost";
+   observed subscription-credit used/limit in provider-raw units, `--` when unobserved),
+   Burn projection (`--` until projection prerequisites are satisfied), Error rate (sub-line
+   `Top: <class>`). Δ badges vs previous window on Requests/Tokens (and Error rate) only when
+   `canCompare`; **unlike codex-lb, "bad-up" metrics (error rate) color ▲ red, not green** —
+   deliberate correction, recorded here so parity review doesn't flag it. Sparklines read the
+   snapshot `trends` (no cost trend).
+2. **Credits donuts + pace card** — one donut per **observed** period kind (currently monthly on the
+   real pool; title from `periodKind`, never hardcoded "5-Hour"/"Weekly"), per-account segments
+   colored by stable account index, center remaining/capacity, legend rows (blurred label + value +
+   trailing "Used"), footer `Total X · Y% used`; donut renders only for windows with observed data,
+   otherwise the plain-language unavailable reason. Pace/depletion card renders only when
+   `projections.prerequisites.satisfied`; recommendations show required additional credits (no "Pro
+   account equivalents").
+3. **ACCOUNTS section** — header counts (`N registered · N active · N unavailable`), cards/list
+   toggle persisted; card = blurred label + plan badge (+"—" when no plan claim) + status badge,
+   per-observed-window usage bar with % tone (≥70 emerald/≥30 amber/else red) + reset countdown,
+   credits value where observed, Details deep-link. codex-lb warm-up block and Reset-credits action
+   are excluded (parity exclusions). List view columns mirror cards; client-side sort persisted.
+4. **Request logs** — the R2 batch-1 table stays as delivered (already codex-lb parity).
+5. **Status bar** — extend the existing StatusBar with last-observation time and active
+   pool-policy/routing summary + app version (codex-lb bottom bar equivalents already partially
+   present).
+6. The old "Event stream" block stays removed (batch 1); §Fixed hierarchy item 7's "event stream"
+   wording is superseded.
+7. Refresh semantics: manual refresh + the existing 5s account poll (cooldown self-heal — must stay)
+   plus snapshot refetch every 30s; atomic snapshot swap per the original task rules.
 
 ## Completion condition
 

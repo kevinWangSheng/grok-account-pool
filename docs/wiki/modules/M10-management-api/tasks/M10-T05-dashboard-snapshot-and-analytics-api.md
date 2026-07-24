@@ -1,6 +1,7 @@
 # M10-T05 — Typed Dashboard snapshot and analytics API
 
-Status: draft
+Status: ready (2026-07-24 — M08-T03 and M07-T03 are executed, M10-T01–T04 executed; R2 parity
+addendum below fixes the remaining field-level decisions)
 Module: M10
 Requirements: M10-R01, M10-R02, M10-R04, M10-R05, M10-R09, M10-R12, M10-R13
 Depends on: M08-T03 executed; M07-T03 executed or an accepted unavailable quota capability; M10-T01–T04 executed
@@ -103,6 +104,44 @@ only task-generated artifacts through a scoped patch; never discard unrelated wo
 
 Update M10 API baseline, endpoint registry, M11 consumer mapping, requirement coverage and Phase 3 extension
 notes. Mark M11-T05 ready only after the generated client exposes the complete accepted schema.
+
+## R2 parity addendum (2026-07-24)
+
+Source: owner R2 walkthrough + field-level audit of codex-lb (local checkout, `dashboard-page.tsx`,
+`utils.ts`, `app/modules/dashboard/*`). Decisions binding for execution:
+
+- **One snapshot, not two.** codex-lb splits `/overview` + `/projections`; the packet's fixed decision
+  (one snapshot identity) stands — `projections` is a section of the same response with
+  `prerequisites` so the UI can render conditionally without a second call.
+- **Timeframe default `7d`** (codex-lb default), options unchanged `1d|7d|30d`. Server bucket specs
+  reuse M08-T03 `operationalTimeframes` (1d/1h×24, 7d/6h×28, 30d/1d×30 — same shape as codex-lb).
+- **Trends per KPI**: `requests[]`, `tokens[]`, `errorRate[]`, `latency[]`. codex-lb's `cost[]` trend
+  is not ported (no USD source). Token-per-bucket data already exists in
+  `operationalRequestWindowStats` rows; folding it into `aggregateWindow` buckets is a bounded
+  M08-T03 result-update executed inside this batch (no new formula, same source rows).
+- **Comparison**: previous equal-length window, `canCompare` from retained-history reach (already in
+  M08-T03 `summary()`); expose per-metric previous values for Requests/Tokens/Error-rate deltas.
+- **No cost section.** codex-lb "Est. API Cost" card has no Grok equivalent (M07-E03/V03: only
+  `cost_in_usd_ticks` presence, no conversion). The snapshot instead exposes the observed
+  subscription-credit windows (below); the UI substitutes the card.
+- **Quota section** from M07 `quotaWindows`/`quotaAggregates`: per-account rows are pseudonymous
+  (pseudonym + label, matching the R2 batch-1 request-row precedent) with `periodKind` as observed
+  (currently `monthly` on the real pool — never a hardcoded 5h/weekly pair), `limit`/`used`/
+  `remaining` in provider-raw units with `unit`, derived `usedPercent` where computable, `resetAt`,
+  source/quality/freshness. Aggregate mirrors codex-lb's pooled remaining/capacity but only over
+  accounts with an observed window; excluded accounts are counted with reasons.
+- **Projections** from M07 `quotaProjection` (`projectSubscriptionCredit`): needs ≥2 ordered
+  observations per account — `prerequisites { satisfied, missing[] }` is mandatory in the response.
+  Capacity recommendations are expressed as required additional credits; an account-equivalent form
+  is allowed ONLY from observed tier→capacity pairs (2026-07-24 real-pool observations:
+  GrokPro→monthly 15000, SuperGrokLite→monthly 5000, provider-raw units, quality derived) — never
+  from a hardcoded plan table.
+- **Burn-projection KPI card feed**: expose projection burn rate/exhaustion when eligible; the UI
+  renders `--` otherwise (codex-lb behavior).
+- codex-lb's hardcoded plan→capacity constant tables, warm-up and reset-credit fields are excluded
+  (CODEXLB_FULL_PRODUCT_PARITY exclusions). Plan labels resolve with the R2 fallback: OAuth id-token
+  plan claim, else the latest collected `provider.subscription.tier` observation (store
+  `latestQuotaLabel`, added 2026-07-24 with the batch-1 addendum).
 
 ## Completion condition
 

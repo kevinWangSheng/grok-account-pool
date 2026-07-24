@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { getDashboard, getRequest, getUsageAnalytics, listAccounts, listRequests } from '../api';
 import { useResource, resolveSurfaceState } from '../hooks';
 import type { AccountView, DashboardView, Page, RequestDetail, RequestItem, UsageAnalytics } from '../types';
-import { eventSummary, exclusionSummary } from '../copy';
-import { fmtCount, fmtPercent, fmtTime, fmtTokens } from '../format';
+import { exclusionSummary } from '../copy';
+import { fmtCount, fmtDuration, fmtPercent, fmtTime, fmtTokens } from '../format';
 import { accountStatus, CapacityMeter, StatusBadge } from '../components/status';
+import { RequestLogsTable, RequestStateChip } from '../components/request-logs';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../components/ui/dialog';
 import type { LiveSnapshot, Navigate } from '../App';
@@ -42,24 +43,9 @@ function Kpi({ metricKey, label, value, sub, quality, tone }: { metricKey: strin
   );
 }
 
-/* ---------------- request state chip ---------------- */
+/* ---------------- request state chip (moved to components/request-logs; re-exported for existing imports) ---------------- */
 
-const REQUEST_CHIPS: Record<string, string> = {
-  completed: 'bg-emerald-500/15 border-emerald-500/20 text-emerald-800 dark:text-emerald-400',
-  running: 'bg-sky-500/15 border-sky-500/20 text-sky-700 dark:text-sky-400',
-  admitted: 'bg-sky-500/15 border-sky-500/20 text-sky-700 dark:text-sky-400',
-  failed: 'bg-red-500/15 border-red-500/20 text-red-700 dark:text-red-400',
-  cancelled: 'bg-zinc-500/15 border-zinc-500/20 text-zinc-700 dark:text-zinc-400',
-};
-
-export function RequestStateChip({ state }: { state: string }) {
-  return (
-    <span data-request-state={state}
-      className={cn('inline-flex w-fit items-center rounded-full border px-2 py-0.5 font-mono text-xs', REQUEST_CHIPS[state] ?? 'bg-zinc-500/15 border-zinc-500/20 text-zinc-700 dark:text-zinc-400')}>
-      {state || 'unknown'}
-    </span>
-  );
-}
+export { RequestStateChip } from '../components/request-logs';
 
 /* ---------------- request detail dialog (light; full table lives in §8-5) ---------------- */
 
@@ -84,6 +70,19 @@ export function RequestDialog({ requestId, onClose }: { requestId: string | null
         </DialogHeader>
         {detail ? (
           <div className="space-y-3 text-sm">
+            <div className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-lg border bg-muted/30 p-2.5 font-mono text-xs">
+              <span className="text-muted-foreground">Account</span>
+              <span className="privacy-blur truncate" title={detail.account?.pseudonym}>{detail.account ? detail.account.label ?? detail.account.pseudonym : 'Unassigned'}</span>
+              <span className="text-muted-foreground">Model</span>
+              <span className="truncate">{detail.model ?? '—'}{detail.modelCount > 1 ? ` +${detail.modelCount - 1}` : ''}</span>
+              <span className="text-muted-foreground">Duration</span>
+              <span className="tabular-nums">{fmtDuration(detail.durationMs)}</span>
+              <span className="text-muted-foreground">Tokens</span>
+              <span className="tabular-nums">
+                {detail.tokens.total.value === null ? '—' : `${detail.tokens.total.complete ? '' : '≈'}${fmtTokens(detail.tokens.total.value)}`}
+                {detail.tokens.cached.value !== null && detail.tokens.cached.value > 0 ? ` · ${fmtTokens(detail.tokens.cached.value)} cached` : ''}
+              </span>
+            </div>
             <div>
               <h3 className="mb-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">Attempts</h3>
               {detail.attempts.length === 0 ? <p className="text-muted-foreground">No attempts recorded.</p> : (
@@ -129,7 +128,9 @@ export function DashboardV3Page({ navigate, live, snapshotTick, startAuthorizati
   const dashboard = useResource<DashboardView>('dash:dashboard', signal => getDashboard(signal), [snapshotTick, live.reconcileTick, refreshTick]);
   const accounts = useResource<Page<AccountView>>('dash:accounts', () => listAccounts({ limit: 50, sort: 'state' }), [snapshotTick, live.reconcileTick, live.accountsTick, refreshTick]);
   const usage = useResource<UsageAnalytics>(`dash:usage:${windowStart}`, () => getUsageAnalytics({ groupBy: 'model', observedFrom: windowStart }), [snapshotTick, live.reconcileTick]);
-  const requests = useResource<Page<RequestItem>>('dash:requests', () => listRequests({ limit: 20 }), [snapshotTick, live.reconcileTick, refreshTick]);
+  // Newest-first (codex-lb parity): the backend default sort is ascending receivedAt, which
+  // rendered the OLDEST retained requests here — the R2 walkthrough's "wrong order" defect.
+  const requests = useResource<Page<RequestItem>>('dash:requests', () => listRequests({ limit: 20, sort: '-receivedAt' }), [snapshotTick, live.reconcileTick, refreshTick]);
 
   const [view, setView] = useState<AccountsViewMode>(storedView);
   const switchView = (mode: AccountsViewMode) => { setView(mode); try { localStorage.setItem(VIEW_KEY, mode); } catch { /* storage unavailable */ } };
@@ -248,58 +249,18 @@ export function DashboardV3Page({ navigate, live, snapshotTick, startAuthorizati
             )}
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
-            <div data-surface="dashboard-requests" data-surface-state={resolveSurfaceState(requests, { isEmpty: page => page.items.length === 0 })} className="rounded-xl border bg-card shadow-xs">
-              <div className="flex items-center justify-between px-3 py-2">
-                <h2 className="text-sm font-semibold">Recent requests</h2>
-                <a className="text-xs text-primary hover:underline" href="/activity/requests" onClick={event => { event.preventDefault(); navigate('/activity/requests'); }}>All requests →</a>
-              </div>
-              {requestItems.length === 0 ? (
-                <p className="px-3 pb-3 text-sm text-muted-foreground">No requests in the retained window.</p>
-              ) : (
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-y text-left text-xs uppercase tracking-wider text-muted-foreground">
-                      <th className="px-3 py-1.5 font-medium">Time</th><th className="px-3 py-1.5 font-medium">Route class</th><th className="px-3 py-1.5 font-medium">State</th><th className="px-3 py-1.5 font-medium">Request</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {requestItems.map(item => (
-                      <tr key={item.id} data-request-id={item.id} className="cursor-pointer border-b last:border-b-0 hover:bg-accent/50" onClick={() => setOpenRequest(item.id)}>
-                        <td className="px-3 py-1.5 font-mono text-xs tabular-nums">{fmtTime(item.receivedAt)}</td>
-                        <td className="px-3 py-1.5 font-mono text-xs">{item.routeClass}</td>
-                        <td className="px-3 py-1.5"><RequestStateChip state={item.state} /></td>
-                        <td className="max-w-0 truncate px-3 py-1.5 font-mono text-xs text-muted-foreground">{item.id}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
+          {/* R2 batch 1: the internal event-catalog stream was operator-noise here; codex-lb's
+              corresponding section is the Request Logs table, so that is what renders now. */}
+          <div data-surface="dashboard-requests" data-surface-state={resolveSurfaceState(requests, { isEmpty: page => page.items.length === 0 })} className="rounded-xl border bg-card shadow-xs">
+            <div className="flex items-center justify-between px-3 py-2">
+              <h2 className="text-sm font-semibold">Request logs</h2>
+              <a className="text-xs text-primary hover:underline" href="/activity/requests" onClick={event => { event.preventDefault(); navigate('/activity/requests'); }}>All requests →</a>
             </div>
-
-            <div data-surface="dashboard-events" data-surface-state={live.state === 'disconnected' ? 'disconnected' : live.events.length ? 'ready' : 'empty'} className="rounded-xl border bg-card shadow-xs">
-              <div className="flex items-center justify-between px-3 py-2">
-                <h2 className="text-sm font-semibold">Event stream</h2>
-                <span className="font-mono text-[10px] text-muted-foreground">{live.events.length ? `${live.events.length} recent` : 'ambient'}</span>
-              </div>
-              {live.events.length === 0 ? (
-                <p className="px-3 pb-3 text-sm text-muted-foreground">Listening — new events appear here as the pool works.</p>
-              ) : (
-                <div className="max-h-80 overflow-y-auto px-3 pb-2" role="region" aria-label="Event stream" tabIndex={0}>
-                  {live.events.map(event => {
-                    const summary = eventSummary(event);
-                    return (
-                      <div key={`${event.cursor}-${event.sequence}`} data-event-type={event.type} className="flex items-baseline gap-2 py-0.5 text-xs">
-                        <span className="shrink-0 font-mono tabular-nums text-muted-foreground">{fmtTime(event.occurredAt)}</span>
-                        {summary.href ? (
-                          <a className="truncate text-foreground hover:underline" href={summary.href} onClick={click => { click.preventDefault(); navigate(summary.href!); }}>{summary.text}</a>
-                        ) : <span className="truncate">{summary.text}</span>}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            {requestItems.length === 0 ? (
+              <p className="px-3 pb-3 text-sm text-muted-foreground">No requests in the retained window.</p>
+            ) : (
+              <RequestLogsTable items={requestItems} onOpen={setOpenRequest} />
+            )}
           </div>
         </>
       )}

@@ -21,6 +21,7 @@ import type {
   ReadinessView,
   RequestDetail,
   RequestItem,
+  RequestTokenCell,
   SessionDetail,
   SessionItem,
   SettingsView,
@@ -222,16 +223,37 @@ export function normalizeReadiness(value: unknown): ReadinessView {
   return { ready: bool(row.ready), status: str(row.status) ?? 'unknown', blockers: arr(row.blockers).map(entry => { const blocker = obj(entry); return { code: str(blocker.code) ?? 'unknown', status: str(blocker.status) ?? 'degraded' }; }) };
 }
 
-export const normalizeRequestPage = (value: unknown): Page<RequestItem> => page(value, entry => {
+const requestTokenCell = (value: unknown): RequestTokenCell => {
+  const cell = obj(value);
+  return { value: num(cell.value), complete: bool(cell.complete) };
+};
+
+const normalizeRequestItem = (entry: unknown): RequestItem => {
   const row = obj(entry);
-  return { id: str(row.id) ?? 'request-unknown', turnId: str(row.turnId), routeClass: str(row.routeClass) ?? 'unknown', state: str(row.state) ?? 'unknown', receivedAt: str(row.receivedAt) ?? '' };
-});
+  const account = obj(row.account);
+  const tokens = obj(row.tokens);
+  return {
+    id: str(row.id) ?? 'request-unknown', turnId: str(row.turnId), routeClass: str(row.routeClass) ?? 'unknown',
+    state: str(row.state) ?? 'unknown', receivedAt: str(row.receivedAt) ?? '',
+    account: row.account ? { pseudonym: str(account.pseudonym) ?? 'unknown', label: str(account.label), plan: str(account.plan), planQuality: str(account.planQuality) ?? 'unknown' } : null,
+    accountCount: num(row.accountCount) ?? 0,
+    model: str(row.model), modelCount: num(row.modelCount) ?? 0,
+    attemptCount: num(row.attemptCount) ?? 0, durationMs: num(row.durationMs),
+    failureClass: str(row.failureClass),
+    tokens: {
+      input: requestTokenCell(tokens.input), output: requestTokenCell(tokens.output),
+      reasoning: requestTokenCell(tokens.reasoning), cached: requestTokenCell(tokens.cached),
+      total: requestTokenCell(tokens.total),
+    },
+  };
+};
+
+export const normalizeRequestPage = (value: unknown): Page<RequestItem> => page(value, normalizeRequestItem);
 
 export function normalizeRequestDetail(value: unknown): RequestDetail {
   const row = obj(value);
   return {
-    id: str(row.id) ?? 'request-unknown', turnId: str(row.turnId), routeClass: str(row.routeClass) ?? 'unknown',
-    state: str(row.state) ?? 'unknown', receivedAt: str(row.receivedAt) ?? '',
+    ...normalizeRequestItem(value),
     attempts: arr(row.attempts).map(entry => { const attempt = obj(entry); return { id: str(attempt.id) ?? '', ordinal: num(attempt.ordinal) ?? 0, state: str(attempt.state) ?? 'unknown', account: str(attempt.account), failureClass: str(attempt.failureClass), outputBoundary: str(attempt.outputBoundary) ?? 'unknown', sideEffectState: str(attempt.sideEffectState) ?? 'unknown', startedAt: str(attempt.startedAt), completedAt: str(attempt.completedAt) }; }),
     timeline: arr(row.timeline).map(entry => { const event = obj(entry); return { id: str(event.id) ?? '', type: str(event.type) ?? 'unknown', sequence: num(event.sequence) ?? 0, occurredAt: str(event.occurredAt) ?? '', causalEventId: str(event.causalEventId) }; }),
     timelineCompleteness: str(row.timelineCompleteness) === 'retention-gap' ? 'retention-gap' : 'complete',

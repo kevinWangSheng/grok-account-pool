@@ -8,6 +8,15 @@ function bounded(value, fallback = 50) {
   return parsed;
 }
 
+// One list-row token cell per category from the request_operational_facts rollup. `rows` counts
+// usage observations for the category; zero rows means the value was never observed (null, not 0),
+// and `complete` is false while any observation is still missing its token count.
+function tokenCell(row, category) {
+  const rows = row[`${category}_rows`];
+  if (!Number.isSafeInteger(rows) || rows < 1) return Object.freeze({ value: null, complete: false });
+  return Object.freeze({ value: row[`${category}_total`], complete: row[`${category}_known`] === rows });
+}
+
 function safeAttempt(row, pseudonymizer) {
   return Object.freeze({
     id: row.id, ordinal: row.ordinal, state: row.state,
@@ -36,8 +45,11 @@ export class RequestManagementQuery {
       limit: pageLimit + 1, state, routeClass, search, observedFrom, observedTo, direction,
       accountId: resolveOpaqueAccountFilter({ store: this.store, pseudonymizer: this.pseudonymizer, account }),
     });
-    const hasMore = rows.length > pageLimit; const items = rows.slice(0, pageLimit).map(row => Object.freeze({
+    const hasMore = rows.length > pageLimit;
+    const labels = new Map();
+    const items = rows.slice(0, pageLimit).map(row => Object.freeze({
       id: row.id, turnId: row.turn_id, routeClass: row.route_class, state: row.state, receivedAt: row.received_at,
+      ...this.#operationalFields(row, labels),
     }));
     const last = items.at(-1);
     return Object.freeze({
@@ -46,8 +58,44 @@ export class RequestManagementQuery {
     });
   }
 
+  // Shared operator projection for list rows and detail (R2 batch 1). Account labels resolve
+  // through one store lookup per distinct account per call (memoized only within the call so a
+  // relabel is visible on the next page); the raw account id never leaves this layer — rows expose
+  // the pseudonym plus the operator-facing `label` (the M10-T06 precedent field; `email`/
+  // `accountId` field names are storage-forbidden by assertContentFree).
+  #accountRef(accountId, labels) {
+    if (!accountId) return null;
+    if (!labels.has(accountId)) {
+      const metadata = this.store.getAuthorizationMetadata(accountId);
+      // Provider-scoped plan label (M07-V03: a label, never a capacity claim). The OAuth id-token
+      // rarely carries a plan claim on this provider, so fall back to the latest collected
+      // provider.subscription.tier observation; null only when neither source observed a plan.
+      const observedTier = metadata?.plan_class ? null : this.store.latestQuotaLabel(accountId, 'provider.subscription.tier');
+      labels.set(accountId, Object.freeze({
+        label: this.store.getAccount(accountId)?.label ?? null,
+        plan: metadata?.plan_class ?? observedTier?.label ?? null,
+        planQuality: metadata?.plan_class ? (metadata?.quality ?? 'unknown') : (observedTier?.quality ?? 'unknown'),
+      }));
+    }
+    const cached = labels.get(accountId);
+    return Object.freeze({ pseudonym: this.pseudonymizer.forAccount(accountId), label: cached.label, plan: cached.plan, planQuality: cached.planQuality });
+  }
+
+  #operationalFields(row, labels = new Map()) {
+    return {
+      account: this.#accountRef(row.last_account_id, labels), accountCount: row.account_count ?? 0,
+      model: row.last_model_id ?? null, modelCount: row.model_count ?? 0,
+      attemptCount: row.attempt_count ?? 0, durationMs: row.duration_ms ?? null,
+      failureClass: row.failure_class ?? null,
+      tokens: Object.freeze({
+        input: tokenCell(row, 'input'), output: tokenCell(row, 'output'), reasoning: tokenCell(row, 'reasoning'),
+        cached: tokenCell(row, 'cached'), total: tokenCell(row, 'total'),
+      }),
+    };
+  }
+
   detail(requestId) {
-    const request = this.store.getRequest(requestId);
+    const request = this.store.getRequestForManagement(requestId);
     if (!request) throw Object.assign(new Error('request does not exist'), { code: 'not-found' });
     const attempts = this.store.listAttemptsForRequest(requestId).map(row => safeAttempt(row, this.pseudonymizer));
     const events = this.store.listEvents({ requestId, limit: 1000 }).map(row => {
@@ -58,7 +106,8 @@ export class RequestManagementQuery {
     const timelineCompleteness = diagnostics.retentionDeleted > 0 && (!diagnostics.oldestObservedAt || diagnostics.oldestObservedAt > request.received_at) ? 'retention-gap' : 'complete';
     return Object.freeze({
       id: request.id, turnId: request.turn_id, routeClass: request.route_class, state: request.state,
-      receivedAt: request.received_at, attempts: Object.freeze(attempts), timeline: Object.freeze(events), timelineCompleteness,
+      receivedAt: request.received_at, ...this.#operationalFields(request),
+      attempts: Object.freeze(attempts), timeline: Object.freeze(events), timelineCompleteness,
     });
   }
 
@@ -83,7 +132,11 @@ export class RequestManagementQuery {
     do {
       const page = this.page({ ...filters, cursor, limit: 200 });
       for (const item of page.items) {
-        const line = JSON.stringify(this.detail(item.id)); assertContentFree(JSON.parse(line));
+        // Exports may be attached to evidence bundles: keep them pseudonymous by stripping the
+        // operator-facing account label (the UI-only email surface) from the exported detail.
+        const detail = this.detail(item.id);
+        const line = JSON.stringify({ ...detail, account: detail.account ? { pseudonym: detail.account.pseudonym } : null });
+        assertContentFree(JSON.parse(line));
         count += 1; bytes += Buffer.byteLength(line) + 1;
         if (count > 10_000 || bytes > 25 * 1024 * 1024) throw Object.assign(new Error('request export exceeds declared bounds'), { code: 'export-limit-exceeded' });
         lines.push(line);

@@ -34,11 +34,26 @@ test('accounts area toggles card/list view and persists the choice', async ({ pa
   await expect(page).toHaveURL(new RegExp(`/accounts\\?selected=${id}`));
 });
 
-test('recent requests row opens the detail dialog with attempts and timeline', async ({ page }) => {
+test('request logs table shows operator columns newest-first and opens the detail dialog', async ({ page }) => {
   await page.goto('/');
-  const rows = page.locator('[data-surface="dashboard-requests"] [data-request-id]');
+  const logs = page.locator('[data-surface="dashboard-requests"]');
+  await expect(logs).toContainText('Request logs');
+  const rows = logs.locator('[data-request-id]');
   await expect(rows.first()).toBeVisible();
-  await rows.first().click();
+  // R2 batch 1: newest-first (fixture req-7d02… has the latest receivedAt).
+  await expect(rows.first()).toHaveAttribute('data-request-id', 'req-7d02e8c3f5a65932');
+  // Enriched columns: account label (privacy-blur), model, tokens incl. cached sub-line, duration.
+  const completedRow = logs.locator('[data-request-id="req-8f21c4a9b6e34d01"]');
+  await expect(completedRow).toContainText('personal-main');
+  await expect(completedRow.locator('[data-plan="pro"]')).toBeVisible();
+  await expect(completedRow).toContainText('grok-4');
+  await expect(completedRow).toContainText('2 610');
+  await expect(completedRow).toContainText('256 cached');
+  await expect(completedRow).toContainText('1.0 s');
+  // Never-observed values render as em-dash, not zero.
+  const cancelledRow = logs.locator('[data-request-id="req-1be4f9d4a6b77043"]');
+  await expect(cancelledRow).toContainText('Unassigned');
+  await completedRow.click();
   const dialog = page.locator('[data-surface="request-dialog"]');
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('Attempts');
@@ -47,11 +62,9 @@ test('recent requests row opens the detail dialog with attempts and timeline', a
   await expect(dialog).not.toBeVisible();
 });
 
-test('event stream renders SSE events and the StatusBar carries the pool summary', async ({ page }) => {
+test('the StatusBar carries the pool summary (event stream replaced by request logs)', async ({ page }) => {
   await page.goto('/');
-  const events = page.locator('[data-surface="dashboard-events"]');
-  await expect(events).toHaveAttribute('data-surface-state', 'ready');
-  await expect(events.locator('[data-event-type]').first()).toBeVisible();
+  await expect(page.locator('[data-surface="dashboard-events"]')).toHaveCount(0);
   const summary = page.locator('[data-surface="statusbar"] [data-metric="pool-summary"]');
   await expect(summary).toContainText('accounts');
   await expect(summary).toContainText('serving');

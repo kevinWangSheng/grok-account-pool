@@ -35,6 +35,16 @@ const dateTime = new Intl.DateTimeFormat('en-US', { month: 'short', day: '2-digi
 const timeOnly = new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
 const clock = new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 
+/** Request duration in integer milliseconds ("820 ms", "1.4 s", "2m 05s"). */
+export function fmtDuration(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value) || value < 0) return '—';
+  if (value < 1000) return `${Math.round(value)} ms`;
+  if (value < 60_000) return `${(value / 1000).toFixed(1)} s`;
+  const minutes = Math.floor(value / 60_000);
+  const seconds = Math.round((value % 60_000) / 1000);
+  return `${minutes}m ${String(seconds).padStart(2, '0')}s`;
+}
+
 export function parseTime(value: string | null | undefined): Date | null {
   if (!value) return null;
   const parsed = Date.parse(value);

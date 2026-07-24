@@ -107,12 +107,41 @@ export interface Page<T> {
   total?: number | null;
 }
 
+/** One token category on a request row. `value: null` means never observed (not zero);
+ * `complete: false` means at least one observation is missing its count. */
+export interface RequestTokenCell {
+  value: number | null;
+  complete: boolean;
+}
+
+export interface RequestAccountRef {
+  pseudonym: string;
+  label: string | null;
+  /** Provider-scoped plan label; null means the upstream carried no plan claim (renders unknown). */
+  plan: string | null;
+  planQuality: string;
+}
+
 export interface RequestItem {
   id: string;
   turnId: string | null;
   routeClass: string;
   state: string;
   receivedAt: string;
+  account: RequestAccountRef | null;
+  accountCount: number;
+  model: string | null;
+  modelCount: number;
+  attemptCount: number;
+  durationMs: number | null;
+  failureClass: string | null;
+  tokens: {
+    input: RequestTokenCell;
+    output: RequestTokenCell;
+    reasoning: RequestTokenCell;
+    cached: RequestTokenCell;
+    total: RequestTokenCell;
+  };
 }
 
 export interface AttemptView {

@@ -94,3 +94,31 @@ regenerated against the current UI. Evidence: [evidence/M11-T06/index.md](../evi
 Task-level `executed` only; M13-V07 automated+human acceptance and the M11-V01 visual/
 screen-reader gate remain open. Known thin spots for M13-V07: duplicate-identity/conflict/
 deep-links are fixture-proven only; no dedicated disconnected→recovery accounts case.
+
+## R2 batch 1 result update (2026-07-24)
+
+Owner walkthrough R2 (handoff §2 item 1–3) — request-surface defect pass, executed with the M10-T06
+DTO extension:
+
+- Shared `web/src/components/request-logs.tsx` table (codex-lb Request Logs parity) now renders on
+  both the Activity requests page and the Dashboard: Time (stacked time/date), Account
+  (privacy-blurred label with `+N` multi-account marker, "Unassigned" fallback), Model (`+N`),
+  Route, State (+failure class), Tries, Tokens (compact total, `≈` when incomplete, "N cached"
+  sub-line only when observed > 0), Duration, Request id. Missing values render "—", never 0.
+- Dashboard: the internal event-catalog "Event stream" block is removed and replaced by the
+  Request Logs table (codex-lb's corresponding section); "Recent requests" was folded into it.
+  The newest-first defect was this caller omitting `sort=-receivedAt` — fixed. The 5s account/
+  request polling loop is retained (cooldown self-heal dependency).
+- Request detail dialog gains an Account/Model/Duration/Tokens facts panel.
+- Evidence (2026-07-24 gates): Node 400/400; web tsc/vite build clean; fixture suite 98 passed
+  (m12-operations' 6 failures reproduce identically on the pre-change baseline — pre-existing,
+  out of batch scope); product 20/20 (one webkit settings-toast flake reproduces on baseline too;
+  isolated re-run passes); real-backend journeys 22/22 (Chromium+WebKit); CSP scan and
+  evidence:check clean. Scrollable table region carries `role="region"`+`tabIndex` (axe
+  scrollable-region-focusable clean in both themes).
+- Visual candidates regenerated for the affected surfaces only (dashboard, requests baselines and
+  assembled-dashboard shots); unrelated screenshot churn from full-suite runs was restored.
+  Human visual review remains open (M11-V01/M13-V05), M13-V07 owns acceptance.
+- Addendum (owner batch-1 review): a Plan badge column (codex-lb tier tones, "—" when the provider
+  carried no plan claim) was added between Account and Model; affected specs re-passed (27) and
+  journeys 22/22.

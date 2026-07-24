@@ -97,6 +97,12 @@ function baseRequests() {
   return [
     {
       id: 'req-8f21c4a9b6e34d01', turnId: 'turn-01c4a9b6e34d0188', routeClass: 'model', state: 'completed', receivedAt: '2026-07-18T09:40:12.000Z',
+      account: { pseudonym: 'acct-3f9a2c81d4e5b706', label: 'personal-main', plan: 'pro', planQuality: 'authoritative' }, accountCount: 1,
+      model: 'grok-4', modelCount: 1, attemptCount: 1, durationMs: 1000, failureClass: null,
+      tokens: {
+        input: { value: 1200, complete: true }, output: { value: 842, complete: true }, reasoning: { value: 312, complete: true },
+        cached: { value: 256, complete: true }, total: { value: 2610, complete: true },
+      },
       attempts: [
         { id: 'att-01', ordinal: 1, state: 'completed', account: 'acct-3f9a2c81d4e5b706', failureClass: null, outputBoundary: 'complete', sideEffectState: 'none', startedAt: '2026-07-18T09:40:12.000Z', completedAt: '2026-07-18T09:40:13.000Z' },
       ],
@@ -109,6 +115,12 @@ function baseRequests() {
     },
     {
       id: 'req-3ac0d7b2e4f54821', turnId: 'turn-02d7b2e4f5482199', routeClass: 'model', state: 'failed', receivedAt: '2026-07-18T09:33:41.000Z',
+      account: { pseudonym: 'acct-91e5d3b7a0c4f682', label: 'spare-01', plan: 'free', planQuality: 'derived' }, accountCount: 2,
+      model: 'grok-4', modelCount: 1, attemptCount: 2, durationMs: 4000, failureClass: 'authorization',
+      tokens: {
+        input: { value: 480, complete: false }, output: { value: null, complete: false }, reasoning: { value: null, complete: false },
+        cached: { value: null, complete: false }, total: { value: null, complete: false },
+      },
       attempts: [
         { id: 'att-02', ordinal: 1, state: 'failed', account: 'acct-c47d19e6f8a2b530', failureClass: 'rate-limit', outputBoundary: 'no-output', sideEffectState: 'none', startedAt: '2026-07-18T09:33:41.000Z', completedAt: '2026-07-18T09:33:42.000Z' },
         { id: 'att-03', ordinal: 2, state: 'failed', account: 'acct-91e5d3b7a0c4f682', failureClass: 'authorization', outputBoundary: 'partial-output', sideEffectState: 'possible', startedAt: '2026-07-18T09:33:43.000Z', completedAt: '2026-07-18T09:33:44.000Z' },
@@ -123,6 +135,12 @@ function baseRequests() {
     },
     {
       id: 'req-7d02e8c3f5a65932', turnId: 'turn-03e8c3f5a6593200', routeClass: 'model-auxiliary', state: 'running', receivedAt: '2026-07-18T09:41:02.000Z',
+      account: { pseudonym: 'acct-8b16f0a9c2d3e415', label: 'backup-pro', plan: 'pro', planQuality: 'authoritative' }, accountCount: 1,
+      model: null, modelCount: 0, attemptCount: 1, durationMs: null, failureClass: null,
+      tokens: {
+        input: { value: null, complete: false }, output: { value: null, complete: false }, reasoning: { value: null, complete: false },
+        cached: { value: null, complete: false }, total: { value: null, complete: false },
+      },
       attempts: [
         { id: 'att-04', ordinal: 1, state: 'running', account: 'acct-8b16f0a9c2d3e415', failureClass: null, outputBoundary: 'partial-output', sideEffectState: 'unknown', startedAt: '2026-07-18T09:41:02.000Z', completedAt: null },
       ],
@@ -133,6 +151,12 @@ function baseRequests() {
     },
     {
       id: 'req-1be4f9d4a6b77043', turnId: 'turn-04f9d4a6b7704311', routeClass: 'management', state: 'cancelled', receivedAt: '2026-07-18T08:12:55.000Z',
+      account: null, accountCount: 0,
+      model: null, modelCount: 0, attemptCount: 0, durationMs: 1000, failureClass: null,
+      tokens: {
+        input: { value: null, complete: false }, output: { value: null, complete: false }, reasoning: { value: null, complete: false },
+        cached: { value: null, complete: false }, total: { value: null, complete: false },
+      },
       attempts: [],
       timeline: [
         { id: 'evt-0009', type: 'runtime.request.admitted', sequence: 1, occurredAt: '2026-07-18T08:12:55.000Z', causalEventId: null },
@@ -675,6 +699,7 @@ async function api(request, response, url) {
       for (let index = 0; index < 120; index += 1) items.push({ id: `req-${String(index).padStart(12, '0')}`, turnId: `turn-${String(index).padStart(12, '0')}`, routeClass: index % 3 === 0 ? 'model' : 'model-auxiliary', state: index % 7 === 0 ? 'failed' : 'completed', receivedAt: T0 });
     }
     const start = url.searchParams.get('cursor') ? Number(url.searchParams.get('cursor')) : 0;
+    items = [...items].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt) || b.id.localeCompare(a.id));
     const slice = items.slice(start, start + limit).map(({ attempts, timeline, timelineCompleteness, ...item }) => item);
     return json(response, 200, { contractVersion: 'fixture', items: slice, nextCursor: start + limit < items.length ? String(start + limit) : null, snapshotId: 'snap_fixture_0042', total: items.length, limit, sort: '-receivedAt,id' });
   }

@@ -25,9 +25,19 @@ test('requests table filters by state, route class and time window', async ({ pa
   const table = page.locator('[data-surface="requests-table"]');
   await expect(table.locator('tbody tr')).toHaveCount(4);
 
+  // R2 batch 1 operator columns: account label (privacy-blurred), model, tokens, duration.
+  await expect(table).toContainText('Account');
+  await expect(table).toContainText('Model');
+  await expect(table).toContainText('Tokens');
+  await expect(table).toContainText('Duration');
+  await expect(table.locator(`[data-request-id="${REQUESTS.completed}"] .privacy-blur`)).toHaveText('personal-main');
+
   await page.getByLabel('Filter by state').selectOption('failed');
   await expect(table.locator('tbody tr')).toHaveCount(1);
   await expect(table.locator(`[data-request-id="${REQUESTS.failed}"]`)).toBeVisible();
+  // Multi-account retry rows show the final attempt's label plus a +N marker.
+  await expect(table.locator(`[data-request-id="${REQUESTS.failed}"]`)).toContainText('spare-01');
+  await expect(table.locator(`[data-request-id="${REQUESTS.failed}"]`)).toContainText('+1');
   await page.getByLabel('Filter by state').selectOption('');
 
   await page.getByLabel('Filter by route class').selectOption('model');

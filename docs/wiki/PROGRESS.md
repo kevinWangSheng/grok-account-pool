@@ -24,6 +24,23 @@ self-verification cycle, normalized readiness/status/dependency language, separa
 from V03 release acceptance, fixed metric/live-event ownership and recorded the exact 76 Dashboard/72
 full-product test-ID counts. This is documentation validation, not execution evidence.
 
+### R2 batch 1 — request-list defect pass (executed 2026-07-24)
+
+R2 (owner walkthrough 2026-07-24, [CODEXLB_ALIGNMENT_R2_HANDOFF.md](CODEXLB_ALIGNMENT_R2_HANDOFF.md))
+batch 1 executed as a result-update pass on the executed M10-T06/M11-T06 tasks (sections "R2 batch 1
+result update" in both task files). Request list/detail DTOs now carry account (pseudonym + label with
+privacy-blur; owner decision 2026-07-24), model, per-category tokens incl. cached, duration, attempt
+count and failure class from `request_operational_facts` plus index-covered lookups (no N+1); order
+stays server-fixed newest-first matching the audited codex-lb behavior (owner decision: no sortable
+columns; the observed defect was the Dashboard caller omitting `sort=-receivedAt`); the Dashboard
+event-stream block is replaced by the shared codex-lb-parity Request Logs table; JSONL export strips
+labels. Gates 2026-07-24: Node 400/400, tsc/build/CSP/evidence clean, fixture 98 passed (m12's 6
+failures reproduce on the pre-change baseline — pre-existing), product 20/20 (one baseline-reproducing
+webkit flake), journeys 22/22. Visual candidates regenerated for dashboard/requests only; human visual
+gates and M13-V07 acceptance remain open. Batch 1 addendum: a Plan badge column was added on owner
+review. R2 batch 2 (M10-T05/M11-T05) moved to ready with the 2026-07-24 R2 parity addenda; batches
+3–4 (account detail usage panes, M10-T07/M11-T07 usage report) remain draft.
+
 ### Parity-extension task status
 
 These are individual task states, not compressed module completion claims:
@@ -36,8 +53,8 @@ These are individual task states, not compressed module completion claims:
 | Dashboard | M07-V03 | accepted; restricted provider/account-class source decisions independently verified |
 | Dashboard | M07-T03 | executed 2026-07-24; awaits M13-V06 |
 | Dashboard | M08-T03 | executed; task-level review passed; awaits M13-V06 |
-| Dashboard | M10-T05 | draft |
-| Dashboard | M11-T05 | draft |
+| Dashboard | M10-T05 | ready (2026-07-24 R2 addendum) |
+| Dashboard | M11-T05 | ready (2026-07-24 R2 addendum; starts after M10-T05) |
 | Dashboard | M13-T05 | ready |
 | Dashboard | M13-V06 | draft |
 | Full product | M04-T03 | executed; task-level review passed; awaits M13-V07 |

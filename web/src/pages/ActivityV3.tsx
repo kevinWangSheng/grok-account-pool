@@ -9,7 +9,8 @@ import { lifecycleBadge, migrationBadge, type BadgeTone } from '../copy';
 import { fmtDateTime, fmtId, fmtTime } from '../format';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../components/ui/dialog';
-import { RequestDialog, RequestStateChip } from './DashboardV3';
+import { RequestDialog } from './DashboardV3';
+import { RequestLogsTable } from '../components/request-logs';
 import type { LiveSnapshot, Navigate } from '../App';
 import { cn } from '../lib/utils';
 
@@ -59,9 +60,10 @@ const pillButtonClass = (active: boolean) => cn('rounded px-2.5 py-1 text-sm fon
 const selectClass = 'h-9 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-ring/50 focus-visible:ring-[3px]';
 
 /* ================================================================== *
- * Requests — wide table (REDESIGN_V3 §5: content-free, no Model/Key/ *
- * IP/UA columns; Attempts/Account render '—' — the list DTO carries *
- * only id/turnId/routeClass/state/receivedAt).                       *
+ * Requests — Request Logs table (R2 batch 1, codex-lb parity): the   *
+ * list DTO now carries account (pseudonym+label), model, per-        *
+ * category tokens, duration and attempt count from the operational   *
+ * facts projection. Prompt/response content stays excluded.          *
  * ================================================================== */
 
 const STATE_OPTIONS = ['', 'admitted', 'running', 'completed', 'cancelled', 'failed'];
@@ -189,36 +191,7 @@ function RequestsView({ navigate, live, snapshotTick, requestId }: { navigate: N
           </div>
         ) : (
           <>
-            <div className="overflow-x-auto">
-              <table className="w-full table-fixed text-sm">
-                <colgroup>
-                  <col className="w-28" /><col className="w-32" /><col className="w-28" /><col className="w-24" /><col className="w-36" /><col />
-                </colgroup>
-                <thead>
-                  <tr className="border-b text-left text-xs uppercase tracking-wider text-muted-foreground">
-                    <th className="px-3 py-2 font-medium">Time</th>
-                    <th className="px-3 py-2 font-medium">Route class</th>
-                    <th className="px-3 py-2 font-medium">State</th>
-                    <th className="px-3 py-2 font-medium">Attempts</th>
-                    <th className="px-3 py-2 font-medium">Account</th>
-                    <th className="px-3 py-2 font-medium">Details</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map(item => (
-                    <tr key={item.id} data-request-id={item.id} className="cursor-pointer border-b last:border-b-0 hover:bg-accent/50"
-                      onClick={() => navigate(`/activity/requests/${encodeURIComponent(item.id)}`)}>
-                      <td className="px-3 py-1.5 font-mono text-xs tabular-nums" title={fmtDateTime(item.receivedAt)}>{fmtTime(item.receivedAt)}</td>
-                      <td className="truncate px-3 py-1.5 font-mono text-xs">{item.routeClass}</td>
-                      <td className="px-3 py-1.5"><RequestStateChip state={item.state} /></td>
-                      <td className="px-3 py-1.5 font-mono text-xs text-muted-foreground">—</td>
-                      <td className="px-3 py-1.5 font-mono text-xs text-muted-foreground">—</td>
-                      <td className="truncate px-3 py-1.5 font-mono text-xs text-muted-foreground" title={item.id}>{fmtId(item.id, 16)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <RequestLogsTable items={items} onOpen={id => navigate(`/activity/requests/${encodeURIComponent(id)}`)} />
             <div className="flex items-center justify-between gap-3 border-t px-3 py-2 text-xs text-muted-foreground">
               <span>{items.length} of {list.data.total ?? '?'} shown</span>
               {nextCursor ? <Button variant="outline" size="sm" data-action="loadMoreRequests" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? 'Loading…' : 'Load more'}</Button> : null}
@@ -546,7 +519,7 @@ export function ActivityV3Page({ navigate, live, snapshotTick, scope, requestId,
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-baseline gap-3">
           <h1 className="text-lg font-semibold tracking-tight">Activity</h1>
-          <span className="text-sm text-muted-foreground">Content-free envelopes — ids, states, and output boundaries only.</span>
+          <span className="text-sm text-muted-foreground">Operational envelopes — accounts, models, tokens and timings; never prompt or response content.</span>
         </div>
         <div className={pillGroupClass} role="group" aria-label="Activity scope" data-activity-scope={scope}>
           <button type="button" data-action="activityRequests" aria-pressed={scope === 'requests'} onClick={() => navigate('/activity/requests')} className={pillButtonClass(scope === 'requests')}>Requests</button>

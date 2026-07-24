@@ -347,6 +347,41 @@ export class Phase2Store {
     return mapRow(this.#database.prepare('SELECT * FROM requests WHERE id=?').get(requestId.toLowerCase()));
   }
 
+  // Single-request variant of the listRequestsForManagement operator projection (R2 batch 1):
+  // same facts join and index-covered account/model lookups for the detail view.
+  getRequestForManagement(requestId) {
+    uuid(requestId, 'requestId');
+    return mapRow(this.#database.prepare(`SELECT requests.*,
+        facts.duration_ms AS duration_ms, facts.attempt_count AS attempt_count, facts.failure_class AS failure_class,
+        facts.input_total AS input_total, facts.input_known AS input_known, facts.input_rows AS input_rows,
+        facts.output_total AS output_total, facts.output_known AS output_known, facts.output_rows AS output_rows,
+        facts.reasoning_total AS reasoning_total, facts.reasoning_known AS reasoning_known, facts.reasoning_rows AS reasoning_rows,
+        facts.cached_total AS cached_total, facts.cached_known AS cached_known, facts.cached_rows AS cached_rows,
+        facts.total_total AS total_total, facts.total_known AS total_known, facts.total_rows AS total_rows,
+        (SELECT a.account_id FROM attempts a WHERE a.request_id=requests.id AND a.account_id IS NOT NULL ORDER BY a.ordinal DESC LIMIT 1) AS last_account_id,
+        (SELECT count(DISTINCT a.account_id) FROM attempts a WHERE a.request_id=requests.id AND a.account_id IS NOT NULL) AS account_count,
+        (SELECT u.model_id FROM usage_observations u WHERE u.request_id=requests.id AND u.model_id IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM usage_observations c WHERE c.correction_of_id=u.id)
+          ORDER BY u.observed_at DESC, u.rowid DESC LIMIT 1) AS last_model_id,
+        (SELECT count(DISTINCT u.model_id) FROM usage_observations u WHERE u.request_id=requests.id AND u.model_id IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM usage_observations c WHERE c.correction_of_id=u.id)) AS model_count
+      FROM requests LEFT JOIN request_operational_facts facts ON facts.request_id=requests.id
+      WHERE requests.id=?`).get(requestId.toLowerCase()));
+  }
+
+  // Latest uncorrected label-valued quota observation for an account (e.g. the provider
+  // subscription tier from /user?include=subscription). Used as the plan fallback when the
+  // OAuth id-token carried no plan claim.
+  latestQuotaLabel(accountId, metric) {
+    uuid(accountId, 'accountId');
+    if (typeof metric !== 'string' || !metric) throw new StorageError('invalid-metric', 'quota metric is invalid');
+    const row = this.#database.prepare(`SELECT label, quality FROM quota_observations q
+      WHERE q.account_id=? AND q.metric=? AND q.label IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM quota_observations c WHERE c.correction_of_id=q.id)
+      ORDER BY q.observed_at DESC LIMIT 1`).get(accountId.toLowerCase(), metric);
+    return row ? Object.freeze({ label: row.label, quality: row.quality }) : null;
+  }
+
   managementCollectionSnapshot(resource) {
     const tables = { requests: 'requests', sessions: 'conversations', migrations: 'migrations' };
     const table = tables[resource];
@@ -360,16 +395,36 @@ export class Phase2Store {
     if (typeof afterId !== 'string' || (afterId && !UUID.test(afterId))) throw new StorageError('invalid-cursor', 'request cursor is invalid');
     if (!['asc', 'desc'].includes(direction)) throw new StorageError('invalid-sort', 'request sort direction is invalid');
     const operator = direction === 'asc' ? '>' : '<';
-    const where = ['rowid<=?', `(?='' OR received_at${operator}? OR (received_at=? AND id${operator}?))`];
+    const where = ['requests.rowid<=?', `(?='' OR requests.received_at${operator}? OR (requests.received_at=? AND requests.id${operator}?))`];
     const values = [snapshotRowid, afterReceivedAt, afterReceivedAt, afterReceivedAt, afterId.toLowerCase()];
-    if (state !== null) { where.push('state=?'); values.push(state); }
-    if (routeClass !== null) { where.push('route_class=?'); values.push(routeClass); }
-    if (search !== null) { if (typeof search !== 'string' || !/^[0-9a-f-]{1,36}$/i.test(search)) throw new StorageError('invalid-search', 'request search is invalid'); where.push('id LIKE ?'); values.push(`%${search.toLowerCase()}%`); }
-    if (observedFrom !== null) { timestamp(observedFrom, 'observedFrom'); where.push('received_at>=?'); values.push(observedFrom); }
-    if (observedTo !== null) { timestamp(observedTo, 'observedTo'); where.push('received_at<?'); values.push(observedTo); }
+    if (state !== null) { where.push('requests.state=?'); values.push(state); }
+    if (routeClass !== null) { where.push('requests.route_class=?'); values.push(routeClass); }
+    if (search !== null) { if (typeof search !== 'string' || !/^[0-9a-f-]{1,36}$/i.test(search)) throw new StorageError('invalid-search', 'request search is invalid'); where.push('requests.id LIKE ?'); values.push(`%${search.toLowerCase()}%`); }
+    if (observedFrom !== null) { timestamp(observedFrom, 'observedFrom'); where.push('requests.received_at>=?'); values.push(observedFrom); }
+    if (observedTo !== null) { timestamp(observedTo, 'observedTo'); where.push('requests.received_at<?'); values.push(observedTo); }
     if (accountId !== null) { uuid(accountId, 'accountId'); where.push('EXISTS (SELECT 1 FROM attempts management_attempt WHERE management_attempt.request_id=requests.id AND management_attempt.account_id=?)'); values.push(accountId.toLowerCase()); }
     values.push(limit);
-    return Object.freeze(this.#database.prepare(`SELECT * FROM requests WHERE ${where.join(' AND ')} ORDER BY received_at ${direction.toUpperCase()},id ${direction.toUpperCase()} LIMIT ?`).all(...values).map(mapRow));
+    // Operator projection (R2 batch 1): duration/attempt/token rollups come from the bounded
+    // request_operational_facts row; account/model come from index-covered correlated lookups
+    // (attempts_request_idx, usage_request_idx) so the page stays a single statement — no N+1.
+    // Corrected usage rows are excluded exactly like the facts rollup does.
+    return Object.freeze(this.#database.prepare(`SELECT requests.*,
+        facts.duration_ms AS duration_ms, facts.attempt_count AS attempt_count, facts.failure_class AS failure_class,
+        facts.input_total AS input_total, facts.input_known AS input_known, facts.input_rows AS input_rows,
+        facts.output_total AS output_total, facts.output_known AS output_known, facts.output_rows AS output_rows,
+        facts.reasoning_total AS reasoning_total, facts.reasoning_known AS reasoning_known, facts.reasoning_rows AS reasoning_rows,
+        facts.cached_total AS cached_total, facts.cached_known AS cached_known, facts.cached_rows AS cached_rows,
+        facts.total_total AS total_total, facts.total_known AS total_known, facts.total_rows AS total_rows,
+        (SELECT a.account_id FROM attempts a WHERE a.request_id=requests.id AND a.account_id IS NOT NULL ORDER BY a.ordinal DESC LIMIT 1) AS last_account_id,
+        (SELECT count(DISTINCT a.account_id) FROM attempts a WHERE a.request_id=requests.id AND a.account_id IS NOT NULL) AS account_count,
+        (SELECT u.model_id FROM usage_observations u WHERE u.request_id=requests.id AND u.model_id IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM usage_observations c WHERE c.correction_of_id=u.id)
+          ORDER BY u.observed_at DESC, u.rowid DESC LIMIT 1) AS last_model_id,
+        (SELECT count(DISTINCT u.model_id) FROM usage_observations u WHERE u.request_id=requests.id AND u.model_id IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM usage_observations c WHERE c.correction_of_id=u.id)) AS model_count
+      FROM requests LEFT JOIN request_operational_facts facts ON facts.request_id=requests.id
+      WHERE ${where.join(' AND ')}
+      ORDER BY requests.received_at ${direction.toUpperCase()},requests.id ${direction.toUpperCase()} LIMIT ?`).all(...values).map(mapRow));
   }
 
   // Read-only snapshot boundary for multi-statement domain queries (M08 dashboard analytics):
