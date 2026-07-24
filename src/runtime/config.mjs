@@ -8,8 +8,8 @@ const defaults = Object.freeze({
   host: '127.0.0.1',
   modelPort: 4789,
   managementPort: 4790,
-  schemaMinVersion: 5,
-  schemaMaxVersion: 5,
+  schemaMinVersion: 6,
+  schemaMaxVersion: 6,
   requestTimeoutMs: 120_000,
   idleStreamTimeoutMs: 60_000,
   shutdownGraceMs: 10_000,
@@ -20,13 +20,14 @@ const defaults = Object.freeze({
   modelBodyBytes: 8 * 1024 * 1024,
   managementBodyBytes: 1024 * 1024,
   headerBytes: 64 * 1024,
+  quotaObservationIntervalMs: 900_000,
 });
 
 const integerKeys = new Set([
   'modelPort', 'managementPort', 'schemaMinVersion', 'schemaMaxVersion', 'requestTimeoutMs',
   'idleStreamTimeoutMs', 'shutdownGraceMs', 'modelConcurrency', 'managementConcurrency',
   'managementRateLimit', 'managementRateWindowMs',
-  'modelBodyBytes', 'managementBodyBytes', 'headerBytes',
+  'modelBodyBytes', 'managementBodyBytes', 'headerBytes', 'quotaObservationIntervalMs',
 ]);
 const keys = new Set(Object.keys(defaults));
 const envKeys = Object.freeze({
@@ -37,7 +38,7 @@ const envKeys = Object.freeze({
   GROK_POOL_MODEL_CONCURRENCY: 'modelConcurrency', GROK_POOL_MANAGEMENT_CONCURRENCY: 'managementConcurrency',
   GROK_POOL_MANAGEMENT_RATE_LIMIT: 'managementRateLimit', GROK_POOL_MANAGEMENT_RATE_WINDOW_MS: 'managementRateWindowMs',
   GROK_POOL_MODEL_BODY_BYTES: 'modelBodyBytes', GROK_POOL_MANAGEMENT_BODY_BYTES: 'managementBodyBytes',
-  GROK_POOL_HEADER_BYTES: 'headerBytes',
+  GROK_POOL_HEADER_BYTES: 'headerBytes', GROK_POOL_QUOTA_OBSERVATION_INTERVAL_MS: 'quotaObservationIntervalMs',
 });
 
 function apply(target, sources, values, source) {

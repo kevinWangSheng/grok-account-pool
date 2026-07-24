@@ -75,6 +75,12 @@ function mapRow(row) {
   return row ? Object.freeze({ ...row }) : null;
 }
 
+function immutable(value) {
+  if (Array.isArray(value)) return Object.freeze(value.map(immutable));
+  if (value && typeof value === 'object') return Object.freeze(Object.fromEntries(Object.entries(value).map(([key, item]) => [key, immutable(item)])));
+  return value;
+}
+
 function sqliteError(error, fallback = 'storage-operation-failed') {
   if (error?.transactionSafe === true && typeof error.code === 'string') return error;
   if (error instanceof StorageError) return error;
@@ -83,7 +89,6 @@ function sqliteError(error, fallback = 'storage-operation-failed') {
   if (message.includes('FOREIGN KEY constraint failed')) return new StorageError('storage-reference-missing', 'referenced state does not exist');
   if (message.includes('CHECK constraint failed')) return new StorageError('storage-constraint', 'record violates a storage constraint');
   if (message.includes('audit-immutable')) return new StorageError('audit-immutable', 'audit events cannot be changed');
-  if (message.includes('pool-policy-immutable')) return new StorageError('pool-policy-immutable', 'pool policy history cannot be changed');
   if (message.includes('pool-policy-immutable')) return new StorageError('pool-policy-immutable', 'pool policy history cannot be changed');
   return new StorageError(fallback, 'storage operation failed');
 }
@@ -349,7 +354,7 @@ export class Phase2Store {
     return this.#database.prepare(`SELECT coalesce(max(rowid),0) AS value FROM ${table}`).get().value;
   }
 
-  listRequestsForManagement({ snapshotRowid, afterReceivedAt = '', afterId = '', limit = 100, state = null, routeClass = null, search = null, observedFrom = null, observedTo = null, direction = 'asc' } = {}) {
+  listRequestsForManagement({ snapshotRowid, afterReceivedAt = '', afterId = '', limit = 100, state = null, routeClass = null, search = null, observedFrom = null, observedTo = null, direction = 'asc', accountId = null } = {}) {
     if (!Number.isSafeInteger(snapshotRowid) || snapshotRowid < 0) throw new StorageError('invalid-snapshot', 'request snapshot is invalid'); boundedLimit(limit);
     if (afterReceivedAt !== '') timestamp(afterReceivedAt, 'afterReceivedAt');
     if (typeof afterId !== 'string' || (afterId && !UUID.test(afterId))) throw new StorageError('invalid-cursor', 'request cursor is invalid');
@@ -362,6 +367,7 @@ export class Phase2Store {
     if (search !== null) { if (typeof search !== 'string' || !/^[0-9a-f-]{1,36}$/i.test(search)) throw new StorageError('invalid-search', 'request search is invalid'); where.push('id LIKE ?'); values.push(`%${search.toLowerCase()}%`); }
     if (observedFrom !== null) { timestamp(observedFrom, 'observedFrom'); where.push('received_at>=?'); values.push(observedFrom); }
     if (observedTo !== null) { timestamp(observedTo, 'observedTo'); where.push('received_at<?'); values.push(observedTo); }
+    if (accountId !== null) { uuid(accountId, 'accountId'); where.push('EXISTS (SELECT 1 FROM attempts management_attempt WHERE management_attempt.request_id=requests.id AND management_attempt.account_id=?)'); values.push(accountId.toLowerCase()); }
     values.push(limit);
     return Object.freeze(this.#database.prepare(`SELECT * FROM requests WHERE ${where.join(' AND ')} ORDER BY received_at ${direction.toUpperCase()},id ${direction.toUpperCase()} LIMIT ?`).all(...values).map(mapRow));
   }
@@ -402,42 +408,46 @@ export class Phase2Store {
     if (!Number.isSafeInteger(bucketSeconds) || bucketSeconds < 1) throw new StorageError('invalid-analytics-query', 'analytics bucket input is invalid');
   }
 
-  // One combined pass over the window's logical requests: per-bucket state counts plus the
-  // terminal-latency aggregates (summed per bucket, combinable by the caller).
+  // One combined pass over the compact, transactionally maintained request facts: bucket
+  // states, attempts, latency totals, and all token categories. This is the aggregate-miss
+  // path measured by DSH-PERF-001; it does not join or retain total-row ledgers in memory.
   operationalRequestWindowStats({ from, to, bucketSeconds }) {
     this.#analyticsWindow(from, to, bucketSeconds);
     const key = this.#analyticsBucketKey(bucketSeconds);
     return Object.freeze(this.#database.prepare(`SELECT ${key} AS bucketKey, count(*) AS total,
         sum(state='completed') AS success, sum(state='failed') AS failed, sum(state='cancelled') AS cancelled,
         sum(state IN ('completed','cancelled','failed')) AS terminal,
-        sum(CASE WHEN state IN ('completed','cancelled','failed') AND (julianday(completed_at)-julianday(received_at)) >= 0 THEN 1 ELSE 0 END) AS eligible,
-        sum(CASE WHEN state IN ('completed','cancelled','failed') AND (julianday(completed_at)-julianday(received_at)) >= 0 THEN CAST((julianday(completed_at)-julianday(received_at))*86400000.0+0.5 AS INTEGER) ELSE 0 END) AS total_ms
-      FROM requests WHERE received_at >= ? AND received_at < ? GROUP BY bucketKey`).all(from, to).map(mapRow));
+        sum(duration_ms IS NOT NULL) AS eligible,coalesce(sum(duration_ms),0) AS total_ms,
+        coalesce(sum(attempt_count),0) AS attempts,
+        coalesce(sum(input_total),0) AS input_total,coalesce(sum(input_known),0) AS input_known,coalesce(sum(input_rows),0) AS input_rows,
+        coalesce(sum(output_total),0) AS output_total,coalesce(sum(output_known),0) AS output_known,coalesce(sum(output_rows),0) AS output_rows,
+        coalesce(sum(reasoning_total),0) AS reasoning_total,coalesce(sum(reasoning_known),0) AS reasoning_known,coalesce(sum(reasoning_rows),0) AS reasoning_rows,
+        coalesce(sum(cached_total),0) AS cached_total,coalesce(sum(cached_known),0) AS cached_known,coalesce(sum(cached_rows),0) AS cached_rows,
+        coalesce(sum(total_total),0) AS total_total,coalesce(sum(total_known),0) AS total_known,coalesce(sum(total_rows),0) AS total_rows
+      FROM request_operational_facts WHERE received_at >= ? AND received_at < ? GROUP BY bucketKey`).all(from, to).map(mapRow));
   }
 
   // Attempt counts attributed to their logical request's bucket: retries and migrations add
   // attempts, never requests. The covering per-request count subquery keeps this index-only.
   operationalAttemptBuckets({ from, to, bucketSeconds }) {
     this.#analyticsWindow(from, to, bucketSeconds);
-    const key = this.#analyticsBucketKey(bucketSeconds, 'r.');
-    return Object.freeze(this.#database.prepare(`SELECT ${key} AS bucketKey, sum((SELECT count(*) FROM attempts a WHERE a.request_id = r.id)) AS count
-      FROM requests r WHERE r.received_at >= ? AND r.received_at < ? GROUP BY bucketKey`).all(from, to).map(mapRow));
+    const key = this.#analyticsBucketKey(bucketSeconds);
+    return Object.freeze(this.#database.prepare(`SELECT ${key} AS bucketKey, sum(attempt_count) AS count
+      FROM request_operational_facts WHERE received_at >= ? AND received_at < ? GROUP BY bucketKey`).all(from, to).map(mapRow));
   }
 
   operationalRequestCount({ from, to }) {
     timestamp(from, 'from'); timestamp(to, 'to');
-    return this.#database.prepare('SELECT count(*) AS count FROM requests WHERE received_at >= ? AND received_at < ?').get(from, to).count;
+    return this.#database.prepare('SELECT count(*) AS count FROM request_operational_facts WHERE received_at >= ? AND received_at < ?').get(from, to).count;
   }
 
   // One-based nearest-rank selection: rank ceil(p*N) over eligible durations, ascending.
   operationalLatencyAtRank({ from, to, rank }) {
     timestamp(from, 'from'); timestamp(to, 'to');
     if (!Number.isSafeInteger(rank) || rank < 1) throw new StorageError('invalid-analytics-query', 'latency rank is invalid');
-    const row = this.#database.prepare(`SELECT duration_ms FROM (
-        SELECT CAST((julianday(completed_at) - julianday(received_at)) * 86400000.0 + 0.5 AS INTEGER) AS duration_ms
-        FROM requests WHERE received_at >= ? AND received_at < ? AND state IN ('completed','cancelled','failed')
-          AND (julianday(completed_at) - julianday(received_at)) >= 0
-        ORDER BY duration_ms ASC, id ASC) LIMIT 1 OFFSET ?`).get(from, to, rank - 1);
+    const row = this.#database.prepare(`SELECT duration_ms FROM request_operational_facts INDEXED BY request_operational_duration_idx
+      WHERE duration_ms IS NOT NULL AND received_at >= ? AND received_at < ?
+      ORDER BY duration_ms ASC,received_at ASC,request_id ASC LIMIT 1 OFFSET ?`).get(from, to, rank - 1);
     return row ? row.duration_ms : null;
   }
 
@@ -445,12 +455,10 @@ export class Phase2Store {
   // highest-ordinal attempt that recorded one. Ties are ordered lexically ascending.
   operationalErrorClasses({ from, to }) {
     timestamp(from, 'from'); timestamp(to, 'to');
-    return Object.freeze(this.#database.prepare(`SELECT failure_class AS failureClass, count FROM (
-        SELECT failure_class, count(*) AS count FROM (
-          SELECT (SELECT a.failure_class FROM attempts a WHERE a.request_id = r.id AND a.failure_class IS NOT NULL ORDER BY a.ordinal DESC, a.id DESC LIMIT 1) AS failure_class
-          FROM requests r WHERE r.received_at >= ? AND r.received_at < ? AND r.state = 'failed'
-        ) WHERE failure_class IS NOT NULL GROUP BY failure_class
-      ) ORDER BY count DESC, failure_class ASC`).all(from, to).map(mapRow));
+    return Object.freeze(this.#database.prepare(`SELECT failure_class AS failureClass,count(*) AS count
+      FROM request_operational_facts
+      WHERE state='failed' AND failure_class IS NOT NULL AND received_at >= ? AND received_at < ?
+      GROUP BY failure_class ORDER BY count DESC,failure_class ASC LIMIT 1`).all(from, to).map(mapRow));
   }
 
   // Usage attributed to logical requests observed in the window. Corrections are applied by
@@ -458,20 +466,16 @@ export class Phase2Store {
   // subtracted exactly once); corrections themselves are active leaves in the full pass.
   operationalTokenTotals({ from, to }) {
     timestamp(from, 'from'); timestamp(to, 'to');
-    return Object.freeze(this.#database.prepare(`SELECT category, sum(total) AS total, sum(known) AS known, sum(rows) AS rows FROM (
-        SELECT u.category AS category, coalesce(sum(u.token_count), 0) AS total, count(u.token_count) AS known, count(*) AS rows
-          FROM requests r JOIN usage_observations u ON u.request_id = r.id
-          WHERE r.received_at >= ? AND r.received_at < ? GROUP BY u.category
-        UNION ALL
-        SELECT u.category, -coalesce(sum(u.token_count), 0), -count(u.token_count), -count(*)
-          FROM usage_observations c JOIN usage_observations u ON u.id = c.correction_of_id
-          JOIN requests r ON r.id = u.request_id
-          WHERE c.correction_of_id IS NOT NULL AND r.received_at >= ? AND r.received_at < ? GROUP BY u.category
-      ) GROUP BY category`).all(from, to, from, to).map(mapRow));
+    return Object.freeze(this.#database.prepare(`SELECT 'input' AS category,sum(input_total) AS total,sum(input_known) AS known,sum(input_rows) AS rows FROM request_operational_facts WHERE received_at>=? AND received_at<?
+      UNION ALL SELECT 'output',sum(output_total),sum(output_known),sum(output_rows) FROM request_operational_facts WHERE received_at>=? AND received_at<?
+      UNION ALL SELECT 'reasoning',sum(reasoning_total),sum(reasoning_known),sum(reasoning_rows) FROM request_operational_facts WHERE received_at>=? AND received_at<?
+      UNION ALL SELECT 'cached',sum(cached_total),sum(cached_known),sum(cached_rows) FROM request_operational_facts WHERE received_at>=? AND received_at<?
+      UNION ALL SELECT 'total',sum(total_total),sum(total_known),sum(total_rows) FROM request_operational_facts WHERE received_at>=? AND received_at<?`)
+      .all(from, to, from, to, from, to, from, to, from, to).map(mapRow));
   }
 
   operationalEarliestRequestAt() {
-    return this.#database.prepare('SELECT min(received_at) AS value FROM requests').get().value ?? null;
+    return this.#database.prepare('SELECT min(received_at) AS value FROM request_operational_facts').get().value ?? null;
   }
 
   // Cheap consistency watermark for the analytics aggregate cache: a monotonic mutation
@@ -490,17 +494,76 @@ export class Phase2Store {
   // with latest activity (conversation, binding, or turn update) inside [activityFrom,activityTo).
   operationalSessionCounts({ activityFrom, activityTo }) {
     timestamp(activityFrom, 'activityFrom'); timestamp(activityTo, 'activityTo');
-    const total = this.#database.prepare('SELECT count(*) AS count FROM conversations').get().count;
-    const active = this.#database.prepare(`SELECT count(*) AS count FROM conversations c
-      WHERE (EXISTS (SELECT 1 FROM bindings b WHERE b.conversation_id = c.id AND b.state IN ('active','draining'))
-        OR EXISTS (SELECT 1 FROM turns t WHERE t.conversation_id = c.id AND t.state IN ('admitted','running')))
-        AND max(c.updated_at,
-          coalesce((SELECT max(t.updated_at) FROM turns t WHERE t.conversation_id = c.id), ''),
-          coalesce((SELECT b.updated_at FROM bindings b WHERE b.conversation_id = c.id), '')) >= ?
-        AND max(c.updated_at,
-          coalesce((SELECT max(t.updated_at) FROM turns t WHERE t.conversation_id = c.id), ''),
-          coalesce((SELECT b.updated_at FROM bindings b WHERE b.conversation_id = c.id), '')) < ?`).get(activityFrom, activityTo).count;
-    return Object.freeze({ total, active });
+    const counts = this.#database.prepare(`SELECT count(*) AS total,
+      sum((binding_active=1 OR active_turn_count>0) AND latest_activity>=? AND latest_activity<?) AS active
+      FROM session_operational_facts`).get(activityFrom, activityTo);
+    return Object.freeze({ total: counts.total, active: counts.active ?? 0 });
+  }
+
+  // M08-T04 historical report distributions. Every query attributes by the logical request's
+  // half-open [from,to) received_at window, counts each logical request once per attribution
+  // key (DISTINCT request), and keeps unattributed rows (NULL keys) explicit for the caller.
+  #reportWindow(from, to) { timestamp(from, 'from'); timestamp(to, 'to'); }
+
+  // Distinct accounts that served at least one attempt on a request received in the window.
+  operationalActiveAccounts({ from, to }) {
+    this.#reportWindow(from, to);
+    const row = this.#database.prepare(`SELECT count(DISTINCT a.account_id) AS count FROM attempts a
+      JOIN requests r ON r.id=a.request_id
+      WHERE a.account_id IS NOT NULL AND r.received_at>=? AND r.received_at<?`).get(from, to);
+    return Object.freeze({ count: row.count });
+  }
+
+  // Request-account attributions: a request retried or migrated across accounts appears once
+  // per serving account; requests without any attributed attempt keep a NULL account row.
+  operationalAccountDistribution({ from, to }) {
+    this.#reportWindow(from, to);
+    return Object.freeze(this.#database.prepare(`SELECT a.account_id AS accountId,
+        count(DISTINCT r.id) AS requests, count(a.request_id) AS attempts, coalesce(sum(a.state='failed'),0) AS failedAttempts
+      FROM requests r LEFT JOIN attempts a INDEXED BY attempts_report_covering_idx ON a.request_id=r.id
+      WHERE r.received_at>=? AND r.received_at<? GROUP BY a.account_id`).all(from, to).map(mapRow));
+  }
+
+  // Active usage correction leaves (superseded rows excluded) grouped by observed model.
+  // Requests without any active usage leaf are not in this set; the caller combines them
+  // with operationalUnattributedModelRequests into one explicit unattributed row.
+  operationalModelDistribution({ from, to }) {
+    this.#reportWindow(from, to);
+    return Object.freeze(this.#database.prepare(`SELECT u.model_id AS modelId, count(DISTINCT u.request_id) AS requests,
+        coalesce(sum(CASE WHEN u.category='input' THEN coalesce(u.token_count,0) ELSE 0 END),0) AS input,
+        coalesce(sum(CASE WHEN u.category='output' THEN coalesce(u.token_count,0) ELSE 0 END),0) AS output,
+        coalesce(sum(CASE WHEN u.category='reasoning' THEN coalesce(u.token_count,0) ELSE 0 END),0) AS reasoning,
+        coalesce(sum(CASE WHEN u.category='cached' THEN coalesce(u.token_count,0) ELSE 0 END),0) AS cached,
+        coalesce(sum(CASE WHEN u.category='total' THEN coalesce(u.token_count,0) ELSE 0 END),0) AS total
+      FROM usage_observations u INDEXED BY usage_report_covering2_idx JOIN requests r ON r.id=u.request_id
+      WHERE r.received_at>=? AND r.received_at<?
+        AND NOT EXISTS (SELECT 1 FROM usage_observations c WHERE c.correction_of_id=u.id)
+      GROUP BY u.model_id`).all(from, to).map(mapRow));
+  }
+
+  operationalUnattributedModelRequests({ from, to }) {
+    this.#reportWindow(from, to);
+    return this.#database.prepare(`SELECT count(*) AS count FROM requests r
+      WHERE r.received_at>=? AND r.received_at<?
+        AND NOT EXISTS (SELECT 1 FROM usage_observations u WHERE u.request_id=r.id
+          AND NOT EXISTS (SELECT 1 FROM usage_observations c WHERE c.correction_of_id=u.id))`).get(from, to).count;
+  }
+
+  operationalSessionDistribution({ from, to }) {
+    this.#reportWindow(from, to);
+    return Object.freeze(this.#database.prepare(`SELECT t.conversation_id AS sessionId, count(*) AS requests,
+        coalesce(sum(r.state='completed'),0) AS success, coalesce(sum(r.state='failed'),0) AS failed,
+        coalesce(sum(r.state='cancelled'),0) AS cancelled
+      FROM requests r INDEXED BY requests_report_covering2_idx JOIN turns t INDEXED BY turns_report_covering_idx ON t.id=r.turn_id
+      WHERE r.received_at>=? AND r.received_at<? GROUP BY t.conversation_id`).all(from, to).map(mapRow));
+  }
+
+  operationalRouteClassDistribution({ from, to }) {
+    this.#reportWindow(from, to);
+    return Object.freeze(this.#database.prepare(`SELECT route_class AS routeClass, count(*) AS requests,
+        coalesce(sum(state='completed'),0) AS success, coalesce(sum(state='failed'),0) AS failed,
+        coalesce(sum(state='cancelled'),0) AS cancelled
+      FROM requests WHERE received_at>=? AND received_at<? GROUP BY route_class`).all(from, to).map(mapRow));
   }
 
   createAttempt({ id, requestId, accountId = null, ordinal, state = 'started', outputBoundary = 'unknown', sideEffectState = 'unknown', at = this.now().toISOString() }) {
@@ -519,13 +582,14 @@ export class Phase2Store {
     return Object.freeze(this.#database.prepare('SELECT * FROM attempts WHERE request_id=? ORDER BY ordinal,id LIMIT ?').all(requestId.toLowerCase(), limit).map(mapRow));
   }
 
-  listConversationsForManagement({ snapshotRowid, snapshotAt, afterUpdatedAt = '', afterId = '', limit = 100, lifecycleState = null } = {}) {
+  listConversationsForManagement({ snapshotRowid, snapshotAt, afterUpdatedAt = '', afterId = '', limit = 100, lifecycleState = null, accountId = null } = {}) {
     if (!Number.isSafeInteger(snapshotRowid) || snapshotRowid < 0) throw new StorageError('invalid-snapshot', 'conversation snapshot is invalid'); timestamp(snapshotAt, 'snapshotAt'); boundedLimit(limit);
     if (afterUpdatedAt !== '') timestamp(afterUpdatedAt, 'afterUpdatedAt');
     if (typeof afterId !== 'string' || (afterId && !UUID.test(afterId))) throw new StorageError('invalid-cursor', 'conversation cursor is invalid');
     const where = ['rowid<=?', 'updated_at<=?', "(?='' OR updated_at>? OR (updated_at=? AND id>?))"];
     const values = [snapshotRowid, snapshotAt, afterUpdatedAt, afterUpdatedAt, afterUpdatedAt, afterId.toLowerCase()];
     if (lifecycleState !== null) { where.push('lifecycle_state=?'); values.push(lifecycleState); }
+    if (accountId !== null) { uuid(accountId, 'accountId'); where.push('EXISTS (SELECT 1 FROM bindings management_binding WHERE management_binding.conversation_id=conversations.id AND management_binding.account_id=?)'); values.push(accountId.toLowerCase()); }
     values.push(limit);
     return Object.freeze(this.#database.prepare(`SELECT * FROM conversations WHERE ${where.join(' AND ')} ORDER BY updated_at,id LIMIT ?`).all(...values).map(mapRow));
   }
@@ -790,9 +854,11 @@ export class Phase2Store {
 
   getRefreshOperation(id) { uuid(id, 'refreshOperationId'); return mapRow(this.#database.prepare('SELECT * FROM account_refresh_operations WHERE id=?').get(id.toLowerCase())); }
 
-  claimSchedulerAdmission({ id = crypto.randomUUID(), requestKey, conversationId, selectedAccountId, perAccountLimit, globalLimit, maxQueued, deadlineAt, decision, at = this.now().toISOString(), faultInjector = null }) {
+  claimSchedulerAdmission({ id = crypto.randomUUID(), requestKey, conversationId, selectedAccountId, perAccountLimit, perAccountLimits = {}, globalLimit, maxQueued, deadlineAt, decision, at = this.now().toISOString(), faultInjector = null }) {
     this.#writeGuard(); uuid(id, 'admissionId'); uuid(conversationId, 'conversationId'); uuid(selectedAccountId, 'selectedAccountId'); timestamp(deadlineAt, 'deadlineAt'); timestamp(at);
-    if (typeof requestKey !== 'string' || requestKey.length < 8 || requestKey.length > 256 || ![perAccountLimit, globalLimit, maxQueued].every(value => Number.isSafeInteger(value) && value >= 1) || !decision || typeof decision.policyVersion !== 'string' || typeof decision.reasonCode !== 'string' || !Array.isArray(decision.evaluations)) throw new StorageError('scheduler-admission-invalid', 'scheduler admission input is invalid');
+    const hasEnvelope = decision && Array.isArray(decision.candidates) && Array.isArray(decision.exclusions);
+    const evaluations = hasEnvelope ? [...decision.candidates, ...decision.exclusions] : decision?.evaluations;
+    if (typeof requestKey !== 'string' || requestKey.length < 8 || requestKey.length > 256 || ![perAccountLimit, globalLimit, maxQueued].every(value => Number.isSafeInteger(value) && value >= 1) || !perAccountLimits || typeof perAccountLimits !== 'object' || Array.isArray(perAccountLimits) || Object.entries(perAccountLimits).some(([accountId, limit]) => !UUID.test(accountId) || !Number.isSafeInteger(limit) || limit < 1) || !decision || typeof decision.policyVersion !== 'string' || typeof decision.reasonCode !== 'string' || !Array.isArray(evaluations)) throw new StorageError('scheduler-admission-invalid', 'scheduler admission input is invalid');
     return this.transaction(() => {
       const replay = this.#database.prepare('SELECT * FROM scheduler_admissions WHERE request_key=?').get(requestKey);
       if (replay) { if (replay.conversation_id !== conversationId.toLowerCase()) throw new StorageError('idempotency-conflict', 'scheduler request key conflicts'); return Object.freeze({ admission: mapRow(replay), replayed: true, bindingCreated: false }); }
@@ -801,19 +867,26 @@ export class Phase2Store {
       // the conversation, so serve via the freshly selected account without resurrecting it.
       const activeBinding = existingBinding && existingBinding.state !== 'released' ? existingBinding : null;
       const effectiveAccountId = activeBinding?.account_id ?? selectedAccountId.toLowerCase();
+      const effectivePerAccountLimit = perAccountLimits[effectiveAccountId] ?? perAccountLimit;
       const account = this.getAccount(effectiveAccountId); if (!account || !['enabled', 'draining'].includes(account.administrative_state) || account.authorization_state !== 'authorized') throw new StorageError('scheduler-account-ineligible', 'bound or selected account is not eligible');
       const fault = point => { const result = faultInjector?.(point); if (result && typeof result.then === 'function') throw new StorageError('async-transaction-forbidden', 'scheduler transaction fault injector must be synchronous'); };
       if (!existingBinding) { this.bindConversation({ conversationId, accountId: effectiveAccountId, at }); bindingCreated = true; } fault('after-binding');
       const activeGlobal = this.#database.prepare("SELECT count(*) AS count FROM scheduler_admissions WHERE state='active'").get().count;
       const activeAccount = this.#database.prepare("SELECT count(*) AS count FROM scheduler_admissions WHERE state='active' AND account_id=?").get(effectiveAccountId).count;
       const queueCount = this.#database.prepare("SELECT count(*) AS count FROM scheduler_admissions WHERE state='queued'").get().count;
-      const state = activeGlobal < globalLimit && activeAccount < perAccountLimit ? 'active' : 'queued';
+      const state = activeGlobal < globalLimit && activeAccount < effectivePerAccountLimit ? 'active' : 'queued';
       if (state === 'queued' && queueCount >= maxQueued) throw new StorageError('scheduler-overloaded', 'scheduler queue is full');
       this.#database.prepare('INSERT INTO scheduler_admissions(id,request_key,conversation_id,account_id,state,deadline_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)').run(id.toLowerCase(), requestKey, conversationId.toLowerCase(), effectiveAccountId, state, deadlineAt, at, at);
       fault('after-admission');
-      const inputQuality = decision.evaluations.some(item => item.capacityQuality !== 'authoritative' || item.capacityFreshness !== 'fresh') ? 'conditional' : decision.evaluations.length ? 'known' : 'unknown';
-      this.#database.prepare('INSERT INTO scheduler_decisions(admission_id,policy_version,selected_account_id,reason_code,candidate_count,excluded_count,input_quality,created_at) VALUES (?,?,?,?,?,?,?,?)').run(id.toLowerCase(), decision.policyVersion, effectiveAccountId, decision.reasonCode, decision.evaluations.filter(item => item.included).length, decision.evaluations.filter(item => !item.included).length, inputQuality, at);
-      for (const item of decision.evaluations) this.#database.prepare(`INSERT INTO scheduler_candidate_evaluations(admission_id,account_id,included,reasons_json,priority,configured_weight,effective_weight,capacity_class,capacity_quality,capacity_freshness,capacity_treatment,active_count,limit_count) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id.toLowerCase(), item.accountId, item.included ? 1 : 0, JSON.stringify(item.reasons), item.priority, item.configuredWeight, item.effectiveWeight, item.capacityClass, item.capacityQuality, item.capacityFreshness, item.capacityTreatment, item.active, item.limit);
+      const inputQuality = evaluations.some(item => item.capacityQuality !== 'authoritative' || item.capacityFreshness !== 'fresh') ? 'conditional' : evaluations.length ? 'known' : 'unknown';
+      this.#database.prepare('INSERT INTO scheduler_decisions(admission_id,policy_version,selected_account_id,reason_code,candidate_count,excluded_count,input_quality,created_at) VALUES (?,?,?,?,?,?,?,?)').run(id.toLowerCase(), decision.policyVersion, effectiveAccountId, decision.reasonCode, evaluations.filter(item => item.included).length, evaluations.filter(item => !item.included).length, inputQuality, at);
+      for (const item of evaluations) this.#database.prepare(`INSERT INTO scheduler_candidate_evaluations(admission_id,account_id,included,reasons_json,priority,configured_weight,effective_weight,capacity_class,capacity_quality,capacity_freshness,capacity_treatment,active_count,limit_count) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id.toLowerCase(), item.accountId, item.included ? 1 : 0, JSON.stringify(item.reasons), item.priority, item.configuredWeight, item.effectiveWeight, item.capacityClass, item.capacityQuality, item.capacityFreshness, item.capacityTreatment, item.active, item.limit);
+      if (hasEnvelope) {
+        const envelope = { ...decision, selectedAccountId: effectiveAccountId };
+        const envelopeJson = JSON.stringify(envelope);
+        if (envelopeJson.length > 1048576) throw new StorageError('scheduler-admission-invalid', 'scheduler decision envelope is too large');
+        this.#database.prepare('INSERT INTO scheduler_decision_envelopes(admission_id,envelope_version,envelope_json,created_at) VALUES (?,?,?,?)').run(id.toLowerCase(), 1, envelopeJson, at);
+      }
       if (bindingCreated) this.#database.prepare(`INSERT INTO scheduler_service_state(account_id,service_count,updated_at) VALUES (?,1,?) ON CONFLICT(account_id) DO UPDATE SET service_count=service_count+1,updated_at=excluded.updated_at`).run(effectiveAccountId, at);
       fault('after-service-state');
       return Object.freeze({ admission: mapRow(this.#database.prepare('SELECT * FROM scheduler_admissions WHERE id=?').get(id.toLowerCase())), replayed: false, bindingCreated });
@@ -833,7 +906,16 @@ export class Phase2Store {
       const promoted = [];
       for (const row of this.#database.prepare("SELECT * FROM scheduler_admissions WHERE state='queued' ORDER BY created_at,id").all()) {
         const global = this.#database.prepare("SELECT count(*) AS count FROM scheduler_admissions WHERE state='active'").get().count; if (global >= globalLimit) break;
-        const account = this.#database.prepare("SELECT count(*) AS count FROM scheduler_admissions WHERE state='active' AND account_id=?").get(row.account_id).count; if (account >= perAccountLimit) continue;
+        const account = this.#database.prepare("SELECT count(*) AS count FROM scheduler_admissions WHERE state='active' AND account_id=?").get(row.account_id).count;
+        const recorded = this.#database.prepare(`SELECT d.policy_version,e.limit_count FROM scheduler_decisions d
+          JOIN scheduler_candidate_evaluations e ON e.admission_id=d.admission_id AND e.account_id=? WHERE d.admission_id=?`).get(row.account_id, row.id);
+        // Pool-policy admissions persist their effective selected-account limit in the
+        // immutable evaluation row. Queue promotion keeps that admission snapshot even if
+        // a later policy version changes the account's override. Legacy admissions retain
+        // the caller-supplied runtime limit.
+        const effectiveLimit = recorded?.policy_version.includes('|grok-pool-policy/v1/') && Number.isSafeInteger(recorded.limit_count)
+          ? recorded.limit_count : perAccountLimit;
+        if (account >= effectiveLimit) continue;
         this.#database.prepare("UPDATE scheduler_admissions SET state='active',updated_at=? WHERE id=? AND state='queued'").run(at, row.id); promoted.push(row.id);
       }
       return Object.freeze({ promoted: Object.freeze(promoted), timedOut: this.#database.prepare("SELECT count(*) AS count FROM scheduler_admissions WHERE state='timed-out' AND completed_at=?").get(at).count });
@@ -841,8 +923,25 @@ export class Phase2Store {
   }
 
   getSchedulerAdmission(id) { uuid(id, 'admissionId'); return mapRow(this.#database.prepare('SELECT * FROM scheduler_admissions WHERE id=?').get(id.toLowerCase())); }
+  getSchedulerAdmissionByRequestKey(requestKey) {
+    if (typeof requestKey !== 'string' || requestKey.length < 8 || requestKey.length > 256) throw new StorageError('scheduler-admission-invalid', 'scheduler request key is invalid');
+    return mapRow(this.#database.prepare('SELECT * FROM scheduler_admissions WHERE request_key=?').get(requestKey));
+  }
   schedulerActiveCount(accountId) { uuid(accountId, 'accountId'); return this.#database.prepare("SELECT count(*) AS count FROM scheduler_admissions WHERE account_id=? AND state='active'").get(accountId.toLowerCase()).count; }
-  getSchedulerDecision(admissionId) { uuid(admissionId, 'admissionId'); const decision = mapRow(this.#database.prepare('SELECT * FROM scheduler_decisions WHERE admission_id=?').get(admissionId.toLowerCase())); if (!decision) return null; return Object.freeze({ ...decision, evaluations: Object.freeze(this.#database.prepare('SELECT * FROM scheduler_candidate_evaluations WHERE admission_id=? ORDER BY account_id').all(admissionId.toLowerCase()).map(row => Object.freeze({ ...row, reasons: Object.freeze(JSON.parse(row.reasons_json)) }))) }); }
+  getSchedulerDecision(admissionId) {
+    uuid(admissionId, 'admissionId');
+    const normalized = admissionId.toLowerCase();
+    const decision = mapRow(this.#database.prepare('SELECT * FROM scheduler_decisions WHERE admission_id=?').get(normalized));
+    if (!decision) return null;
+    const evaluations = Object.freeze(this.#database.prepare('SELECT * FROM scheduler_candidate_evaluations WHERE admission_id=? ORDER BY account_id').all(normalized).map(row => Object.freeze({ ...row, reasons: Object.freeze(JSON.parse(row.reasons_json)) })));
+    const envelope = mapRow(this.#database.prepare('SELECT * FROM scheduler_decision_envelopes WHERE admission_id=?').get(normalized));
+    return Object.freeze({
+      ...decision,
+      evaluations,
+      envelope_version: envelope?.envelope_version ?? null,
+      envelope: envelope ? immutable(JSON.parse(envelope.envelope_json)) : null,
+    });
+  }
   getBinding(conversationId) { uuid(conversationId, 'conversationId'); return mapRow(this.#database.prepare('SELECT * FROM bindings WHERE conversation_id=?').get(conversationId.toLowerCase())); }
   listSchedulerServiceState() { return Object.freeze(this.#database.prepare('SELECT * FROM scheduler_service_state ORDER BY account_id').all().map(mapRow)); }
 
@@ -964,8 +1063,24 @@ export class Phase2Store {
     });
   }
 
-  schedulerAdmissionStateCounts() {
-    return Object.freeze(this.#database.prepare('SELECT state,count(*) AS count FROM scheduler_admissions GROUP BY state ORDER BY state').all().map(mapRow));
+  schedulerEvaluationLoad({ from = null, to = null } = {}) {
+    const { where, values } = this.#decisionRange(from, to);
+    const row = this.#database.prepare(`SELECT count(*) AS evaluations,coalesce(sum(e.active_count),0) AS active_sum,coalesce(max(e.active_count),0) AS maximum_active,
+      coalesce(sum(CASE WHEN e.limit_count IS NOT NULL THEN 1 ELSE 0 END),0) AS finite_limit_evaluations,
+      coalesce(sum(CASE WHEN e.limit_count IS NOT NULL AND e.active_count>=e.limit_count THEN 1 ELSE 0 END),0) AS at_or_over_limit_evaluations
+      FROM scheduler_candidate_evaluations e JOIN scheduler_decisions d ON d.admission_id=e.admission_id${where}`).get(...values);
+    return Object.freeze({
+      evaluations: row.evaluations,
+      activeSum: row.active_sum,
+      maximumActive: row.maximum_active,
+      finiteLimitEvaluations: row.finite_limit_evaluations,
+      atOrOverLimitEvaluations: row.at_or_over_limit_evaluations,
+    });
+  }
+
+  schedulerAdmissionStateCounts({ from = null, to = null } = {}) {
+    const { where, values } = this.#decisionRange(from, to);
+    return Object.freeze(this.#database.prepare(`SELECT a.state,count(*) AS count FROM scheduler_admissions a JOIN scheduler_decisions d ON d.admission_id=a.id${where} GROUP BY a.state ORDER BY a.state`).all(...values).map(mapRow));
   }
 
   // Independent recounts used by decision-analytics reconciliation: every figure is computed
@@ -974,10 +1089,19 @@ export class Phase2Store {
     const { where, values } = this.#decisionRange(from, to);
     const decisions = this.#database.prepare(`SELECT count(*) AS decisions,coalesce(sum(d.candidate_count),0) AS candidates,coalesce(sum(d.excluded_count),0) AS excluded FROM scheduler_decisions d${where}`).get(...values);
     const evaluations = this.#database.prepare(`SELECT count(*) AS total,coalesce(sum(e.included),0) AS included FROM scheduler_candidate_evaluations e JOIN scheduler_decisions d ON d.admission_id=e.admission_id${where}`).get(...values);
+    const load = this.#database.prepare(`SELECT count(*) AS evaluations,coalesce(sum(e.active_count),0) AS active_sum,coalesce(max(e.active_count),0) AS maximum_active,
+      coalesce(sum(e.limit_count IS NOT NULL),0) AS finite_limit_evaluations,
+      coalesce(sum(e.limit_count IS NOT NULL AND e.active_count>=e.limit_count),0) AS at_or_over_limit_evaluations
+      FROM scheduler_candidate_evaluations e JOIN scheduler_decisions d ON d.admission_id=e.admission_id${where}`).get(...values);
+    const exclusionReasons = this.#database.prepare(`SELECT count(*) AS occurrences FROM scheduler_candidate_evaluations e
+      JOIN scheduler_decisions d ON d.admission_id=e.admission_id JOIN json_each(e.reasons_json) reason${where.length ? `${where} AND` : ' WHERE'} e.included=0`).get(...values);
     const selections = this.#database.prepare(`SELECT a.account_id AS account_id,count(*) AS selections FROM scheduler_admissions a JOIN scheduler_decisions d ON d.admission_id=a.id${where} GROUP BY a.account_id ORDER BY a.account_id`).all(...values);
     return Object.freeze({
       decisions: decisions.decisions, sumCandidates: decisions.candidates, sumExcluded: decisions.excluded,
       evaluations: evaluations.total, evaluationsIncluded: evaluations.included, evaluationsExcluded: evaluations.total - evaluations.included,
+      loadEvaluations: load.evaluations, loadActiveSum: load.active_sum, loadMaximumActive: load.maximum_active,
+      loadFiniteLimitEvaluations: load.finite_limit_evaluations, loadAtOrOverLimitEvaluations: load.at_or_over_limit_evaluations,
+      exclusionReasonOccurrences: exclusionReasons.occurrences,
       selectionsByAdmissionAccount: Object.freeze(selections.map(mapRow)),
     });
   }
@@ -1059,14 +1183,19 @@ export class Phase2Store {
     id, sourceObservationId, accountId, conversationId = null, modelId = null, scope = 'account', metric,
     numericValue = null, unit, source, quality, freshnessState = 'unknown', freshUntil = null, resetAt = null,
     capacityClass = 'unknown', correctionOfId = null, observedAt,
+    provider = null, periodKind = null, periodStart = null, label = null, sourceFetchId = null,
   }) {
     this.#writeGuard(); uuid(id, 'quotaObservationId'); uuid(accountId, 'accountId'); timestamp(observedAt, 'observedAt');
     if (conversationId !== null) uuid(conversationId, 'conversationId');
     if (correctionOfId !== null) uuid(correctionOfId, 'correctionOfId');
     if (freshUntil !== null) timestamp(freshUntil, 'freshUntil');
     if (resetAt !== null) timestamp(resetAt, 'resetAt');
+    if (periodStart !== null) timestamp(periodStart, 'periodStart');
     if (modelId !== null && (typeof modelId !== 'string' || modelId.length > 200)) throw new StorageError('model-id-invalid', 'model identity is invalid');
     if (typeof sourceObservationId !== 'string' || sourceObservationId.length < 1 || sourceObservationId.length > 256) throw new StorageError('invalid-source-observation', 'source observation identity is invalid');
+    for (const [value, field, maximum] of [[provider, 'provider', 100], [periodKind, 'periodKind', 100], [label, 'label', 200], [sourceFetchId, 'sourceFetchId', 256]]) {
+      if (value !== null && (typeof value !== 'string' || value.length < 1 || value.length > maximum)) throw new StorageError('invalid-quota-window-field', `${field} is invalid`, { field });
+    }
     if (quality === 'unknown' && numericValue !== null) throw new StorageError('unknown-value-conflict', 'unknown quota must not carry a numeric value');
     try {
       if (correctionOfId !== null) {
@@ -1080,16 +1209,50 @@ export class Phase2Store {
           && existing.numeric_value === numericValue && existing.unit === unit && existing.source === source
           && existing.quality === quality && existing.freshness_state === freshnessState
           && existing.fresh_until === freshUntil && existing.reset_at === resetAt && existing.capacity_class === capacityClass
-          && existing.correction_of_id === (correctionOfId?.toLowerCase() ?? null) && existing.observed_at === observedAt;
+          && existing.correction_of_id === (correctionOfId?.toLowerCase() ?? null) && existing.observed_at === observedAt
+          && existing.provider === provider && existing.period_kind === periodKind && existing.period_start === periodStart
+          && existing.label === label && existing.source_fetch_id === sourceFetchId;
         if (!same) throw new StorageError('idempotency-conflict', 'quota observation identity has different semantics');
         return Object.freeze({ inserted: false, id: existing.id });
       }
       const result = this.#database.prepare(`INSERT INTO quota_observations
-        (id,source_observation_id,account_id,conversation_id,model_id,scope,metric,numeric_value,unit,source,quality,freshness_state,fresh_until,reset_at,capacity_class,correction_of_id,observed_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-        .run(id.toLowerCase(), sourceObservationId, accountId.toLowerCase(), conversationId?.toLowerCase() ?? null, modelId, scope, metric, numericValue, unit, source, quality, freshnessState, freshUntil, resetAt, capacityClass, correctionOfId?.toLowerCase() ?? null, observedAt);
+        (id,source_observation_id,account_id,conversation_id,model_id,scope,metric,numeric_value,unit,source,quality,freshness_state,fresh_until,reset_at,capacity_class,correction_of_id,observed_at,provider,period_kind,period_start,label,source_fetch_id)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .run(id.toLowerCase(), sourceObservationId, accountId.toLowerCase(), conversationId?.toLowerCase() ?? null, modelId, scope, metric, numericValue, unit, source, quality, freshnessState, freshUntil, resetAt, capacityClass, correctionOfId?.toLowerCase() ?? null, observedAt, provider, periodKind, periodStart, label, sourceFetchId);
       return Object.freeze({ inserted: result.changes === 1, id: id.toLowerCase() });
     } catch (error) { throw sqliteError(error); }
+  }
+
+  recordQuotaCollectionRun({
+    id, runId, accountId, provider, collectionTrigger, route, attempt = 1, outcome,
+    httpStatus = null, reason = null, unavailableFields = [], observedAt,
+  }) {
+    this.#writeGuard(); uuid(id, 'quotaCollectionRunId'); uuid(runId, 'runId'); uuid(accountId, 'accountId'); timestamp(observedAt, 'observedAt');
+    const triggers = new Set(['authorization', 'periodic', 'management-refresh']);
+    const outcomes = new Set(['ok', 'empty', 'authorization', 'unsupported', 'rate-limit-or-exhaustion', 'upstream-server', 'client-error', 'timeout', 'network-error', 'malformed']);
+    if (!triggers.has(collectionTrigger)) throw new StorageError('invalid-collection-trigger', 'collection trigger is invalid');
+    if (!outcomes.has(outcome)) throw new StorageError('invalid-collection-outcome', 'collection outcome is invalid');
+    if (typeof provider !== 'string' || provider.length < 1 || provider.length > 100) throw new StorageError('invalid-quota-window-field', 'provider is invalid', { field: 'provider' });
+    if (typeof route !== 'string' || route.length < 1 || route.length > 100) throw new StorageError('invalid-collection-route', 'collection route is invalid');
+    if (!Number.isSafeInteger(attempt) || attempt < 1) throw new StorageError('invalid-collection-attempt', 'collection attempt is invalid');
+    if (httpStatus !== null && (!Number.isSafeInteger(httpStatus) || httpStatus < 100 || httpStatus > 599)) throw new StorageError('invalid-collection-status', 'collection HTTP status is invalid');
+    if (reason !== null && (typeof reason !== 'string' || reason.length > 200)) throw new StorageError('invalid-collection-reason', 'collection reason is invalid');
+    try {
+      this.#database.prepare(`INSERT INTO quota_collection_runs
+        (id,run_id,account_id,provider,collection_trigger,route,attempt,outcome,http_status,reason,unavailable_fields_json,observed_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .run(id.toLowerCase(), runId.toLowerCase(), accountId.toLowerCase(), provider, collectionTrigger, route, attempt, outcome, httpStatus, reason, json(unavailableFields), observedAt);
+      return Object.freeze({ inserted: true, id: id.toLowerCase() });
+    } catch (error) { throw sqliteError(error); }
+  }
+
+  listQuotaCollectionRuns({ accountId = null, runId = null, afterId = '', limit = 1000 } = {}) {
+    boundedLimit(limit);
+    const clauses = ['id > ?'];
+    const parameters = [afterId.toLowerCase()];
+    if (accountId !== null) { uuid(accountId, 'accountId'); clauses.push('account_id=?'); parameters.push(accountId.toLowerCase()); }
+    if (runId !== null) { uuid(runId, 'runId'); clauses.push('run_id=?'); parameters.push(runId.toLowerCase()); }
+    return Object.freeze(this.#database.prepare(`SELECT * FROM quota_collection_runs WHERE ${clauses.join(' AND ')} ORDER BY id LIMIT ?`).all(...parameters, limit).map(mapRow));
   }
 
   recordUsageObservation({ id, sourceObservationId, attemptId, modelId = null, category, tokenCount = null, source, quality, freshnessState = 'unknown', correctionOfId = null, observedAt }) {
@@ -1134,13 +1297,15 @@ export class Phase2Store {
     return mapRow(this.#database.prepare('SELECT * FROM usage_observations WHERE id=?').get(id.toLowerCase()));
   }
 
-  listQuotaObservations({ accountId = null, conversationId = null, modelId = undefined, observedFrom = null, observedTo = null, afterId = '', limit = 1000 } = {}) {
+  listQuotaObservations({ accountId = null, conversationId = null, modelId = undefined, provider = undefined, periodKind = undefined, observedFrom = null, observedTo = null, afterId = '', limit = 1000 } = {}) {
     boundedLimit(limit);
     const clauses = ['id > ?'];
     const parameters = [afterId.toLowerCase()];
     if (accountId !== null) { uuid(accountId, 'accountId'); clauses.push('account_id=?'); parameters.push(accountId.toLowerCase()); }
     if (conversationId !== null) { uuid(conversationId, 'conversationId'); clauses.push('conversation_id=?'); parameters.push(conversationId.toLowerCase()); }
     if (modelId !== undefined) { clauses.push(modelId === null ? 'model_id IS NULL' : 'model_id=?'); if (modelId !== null) parameters.push(modelId); }
+    if (provider !== undefined) { clauses.push(provider === null ? 'provider IS NULL' : 'provider=?'); if (provider !== null) parameters.push(provider); }
+    if (periodKind !== undefined) { clauses.push(periodKind === null ? 'period_kind IS NULL' : 'period_kind=?'); if (periodKind !== null) parameters.push(periodKind); }
     if (observedFrom !== null) { timestamp(observedFrom, 'observedFrom'); clauses.push('observed_at>=?'); parameters.push(observedFrom); }
     if (observedTo !== null) { timestamp(observedTo, 'observedTo'); clauses.push('observed_at<?'); parameters.push(observedTo); }
     return Object.freeze(this.#database.prepare(`SELECT * FROM quota_observations WHERE ${clauses.join(' AND ')} ORDER BY id LIMIT ?`).all(...parameters, limit).map(mapRow));
@@ -1284,13 +1449,14 @@ export class Phase2Store {
       ORDER BY audit_id LIMIT ?`).all(targetType, targetPseudonym, afterAuditId.toLowerCase(), limit).map(mapRow));
   }
 
-  listAuditForManagement({ limit = 100, afterObservedAt = '', afterAuditId = '', action = null, targetType = null } = {}) {
+  listAuditForManagement({ limit = 100, afterObservedAt = '', afterAuditId = '', action = null, targetType = null, targetPseudonym = null } = {}) {
     boundedLimit(limit);
     if (afterObservedAt !== '') timestamp(afterObservedAt, 'afterObservedAt');
     if (afterAuditId && !UUID.test(afterAuditId)) throw new StorageError('invalid-cursor', 'audit cursor is invalid');
     const clauses = ["(?='' OR observed_at>? OR (observed_at=? AND audit_id>?))"];
     const values = [afterObservedAt, afterObservedAt, afterObservedAt, afterAuditId.toLowerCase()];
     for (const [value, column] of [[action, 'action'], [targetType, 'target_type']]) if (value !== null) { if (typeof value !== 'string' || value.length > 128) throw new StorageError('invalid-audit-query', 'audit filter is invalid'); clauses.push(`${column}=?`); values.push(value); }
+    if (targetPseudonym !== null) { if (typeof targetPseudonym !== 'string' || !/^acct-[0-9a-f]{16}$/.test(targetPseudonym)) throw new StorageError('invalid-audit-query', 'audit account filter is invalid'); clauses.push('target_pseudonym=?'); values.push(targetPseudonym); }
     return Object.freeze(this.#database.prepare(`SELECT * FROM audit_events WHERE ${clauses.join(' AND ')} ORDER BY observed_at,audit_id LIMIT ?`).all(...values, limit).map(mapRow));
   }
 
@@ -1317,6 +1483,11 @@ export class Phase2Store {
   listUnreleasedBindings(accountId) {
     uuid(accountId, 'accountId');
     return Object.freeze(this.#database.prepare("SELECT * FROM bindings WHERE account_id=? AND state<>'released' ORDER BY bound_at,conversation_id").all(accountId.toLowerCase()).map(mapRow));
+  }
+
+  listUnreleasedBindingsForManagement(accountId, { limit = 20 } = {}) {
+    uuid(accountId, 'accountId'); boundedLimit(limit);
+    return Object.freeze(this.#database.prepare("SELECT * FROM bindings WHERE account_id=? AND state<>'released' ORDER BY bound_at,conversation_id LIMIT ?").all(accountId.toLowerCase(), limit).map(mapRow));
   }
 
   accountBindingCounts(accountId) {

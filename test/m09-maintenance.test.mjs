@@ -19,6 +19,12 @@ import { currentSchemaVersion } from '../src/storage/schema.mjs';
 import { Phase2Store } from '../src/storage/store.mjs';
 
 const at = '2026-07-17T19:00:00.000Z';
+const dropDashboardAnalyticsSql = `
+DROP TABLE request_operational_facts;
+DROP TABLE session_operational_facts;
+DROP INDEX requests_received_idx;
+DROP INDEX usage_request_idx;
+DROP INDEX attempts_request_idx;`;
 const ids = {
   account: 'a0000000-0000-4000-8000-000000000001', accountLater: 'a0000000-0000-4000-8000-000000000002',
   accountB: 'a0000000-0000-4000-8000-000000000008',
@@ -85,7 +91,7 @@ async function createV2Fixture(root) {
   store.createAccount({ id: ids.account, upstreamIdentityHash: 'a'.repeat(64), at });
   await store.close();
   const database = new DatabaseSync(path.join(dataDir, 'phase2.sqlite'));
-  database.exec("DROP TRIGGER pool_policy_activations_no_delete; DROP TRIGGER pool_policy_activations_no_update; DROP TRIGGER pool_policy_versions_no_delete; DROP TRIGGER pool_policy_versions_no_update; DROP TABLE pool_policy_state; DROP TABLE pool_policy_activations; DROP TABLE pool_policy_versions; DROP INDEX migration_transitions_history_idx; DROP TABLE migration_transitions; DROP TABLE session_migration_links; DROP TABLE session_usage_links; DROP TABLE turn_recovery_records; DROP TABLE conversation_identity_mappings; DROP INDEX turns_one_active_conversation_idx; DROP TABLE scheduler_service_state; DROP TABLE scheduler_candidate_evaluations; DROP TABLE scheduler_decisions; DROP INDEX scheduler_admissions_queue_idx; DROP INDEX scheduler_admissions_active_idx; DROP TABLE scheduler_admissions; DROP TABLE scheduler_health; DROP INDEX authorization_metadata_freshness_idx; DROP TABLE account_authorization_metadata; DROP INDEX oauth_transactions_key_idx; DROP INDEX oauth_transactions_expiry_idx; DROP TABLE oauth_transactions; DROP INDEX credential_envelopes_key_idx; DROP TABLE credential_envelopes; DELETE FROM schema_migrations WHERE version>=3;");
+  database.exec(`${dropDashboardAnalyticsSql} DROP TRIGGER pool_policy_activations_no_delete; DROP TRIGGER pool_policy_activations_no_update; DROP TRIGGER pool_policy_versions_no_delete; DROP TRIGGER pool_policy_versions_no_update; DROP TABLE pool_policy_state; DROP TABLE pool_policy_activations; DROP TABLE pool_policy_versions; DROP INDEX migration_transitions_history_idx; DROP TABLE migration_transitions; DROP TABLE session_migration_links; DROP TABLE session_usage_links; DROP TABLE turn_recovery_records; DROP TABLE conversation_identity_mappings; DROP INDEX turns_one_active_conversation_idx; DROP TABLE scheduler_service_state; DROP TRIGGER scheduler_decision_envelopes_no_delete; DROP TRIGGER scheduler_decision_envelopes_no_update; DROP TABLE scheduler_decision_envelopes; DROP TABLE scheduler_candidate_evaluations; DROP TABLE scheduler_decisions; DROP INDEX scheduler_admissions_queue_idx; DROP INDEX scheduler_admissions_active_idx; DROP TABLE scheduler_admissions; DROP TABLE scheduler_health; DROP INDEX authorization_metadata_freshness_idx; DROP TABLE account_authorization_metadata; DROP INDEX oauth_transactions_key_idx; DROP INDEX oauth_transactions_expiry_idx; DROP TABLE oauth_transactions; DROP INDEX credential_envelopes_key_idx; DROP TABLE credential_envelopes; DELETE FROM schema_migrations WHERE version>=3;`);
   database.prepare('INSERT INTO schema_migrations(version,contract_version,applied_at) VALUES (2,?,?)').run('grok-pool-domain-schema/v2', at);
   database.close();
   await fs.writeFile(path.join(dataDir, 'schema.json'), `${JSON.stringify({ contractVersion: 'grok-pool-writer-schema/v1', schemaVersion: 2 })}\n`, { mode: 0o600 });
@@ -95,9 +101,26 @@ async function createV2Fixture(root) {
 async function createV3Fixture(root) {
   const dataDir = path.join(root, `v3-${crypto.randomUUID()}`); const store = await Phase2Store.open({ dataDir, now: () => new Date(at) }); store.createAccount({ id: ids.account, upstreamIdentityHash: 'a'.repeat(64), at }); await store.close();
   const database = new DatabaseSync(path.join(dataDir, 'phase2.sqlite'));
-  database.exec("DROP TRIGGER pool_policy_activations_no_delete; DROP TRIGGER pool_policy_activations_no_update; DROP TRIGGER pool_policy_versions_no_delete; DROP TRIGGER pool_policy_versions_no_update; DROP TABLE pool_policy_state; DROP TABLE pool_policy_activations; DROP TABLE pool_policy_versions; DROP INDEX migration_transitions_history_idx; DROP TABLE migration_transitions; DROP TABLE session_migration_links; DROP TABLE session_usage_links; DROP TABLE turn_recovery_records; DROP TABLE conversation_identity_mappings; DROP INDEX turns_one_active_conversation_idx; DROP TABLE scheduler_service_state; DROP TABLE scheduler_candidate_evaluations; DROP TABLE scheduler_decisions; DROP INDEX scheduler_admissions_queue_idx; DROP INDEX scheduler_admissions_active_idx; DROP TABLE scheduler_admissions; DROP TABLE scheduler_health; DROP INDEX account_refresh_status_idx; DROP INDEX account_refresh_one_active_idx; DROP TABLE account_refresh_operations; DROP INDEX authorization_metadata_freshness_idx; DROP TABLE account_authorization_metadata; DROP INDEX oauth_transactions_key_idx; DROP INDEX oauth_transactions_expiry_idx; DROP TABLE oauth_transactions; DELETE FROM schema_migrations WHERE version>=4;");
+  database.exec(`${dropDashboardAnalyticsSql} DROP TRIGGER pool_policy_activations_no_delete; DROP TRIGGER pool_policy_activations_no_update; DROP TRIGGER pool_policy_versions_no_delete; DROP TRIGGER pool_policy_versions_no_update; DROP TABLE pool_policy_state; DROP TABLE pool_policy_activations; DROP TABLE pool_policy_versions; DROP INDEX migration_transitions_history_idx; DROP TABLE migration_transitions; DROP TABLE session_migration_links; DROP TABLE session_usage_links; DROP TABLE turn_recovery_records; DROP TABLE conversation_identity_mappings; DROP INDEX turns_one_active_conversation_idx; DROP TABLE scheduler_service_state; DROP TRIGGER scheduler_decision_envelopes_no_delete; DROP TRIGGER scheduler_decision_envelopes_no_update; DROP TABLE scheduler_decision_envelopes; DROP TABLE scheduler_candidate_evaluations; DROP TABLE scheduler_decisions; DROP INDEX scheduler_admissions_queue_idx; DROP INDEX scheduler_admissions_active_idx; DROP TABLE scheduler_admissions; DROP TABLE scheduler_health; DROP INDEX account_refresh_status_idx; DROP INDEX account_refresh_one_active_idx; DROP TABLE account_refresh_operations; DROP INDEX authorization_metadata_freshness_idx; DROP TABLE account_authorization_metadata; DROP INDEX oauth_transactions_key_idx; DROP INDEX oauth_transactions_expiry_idx; DROP TABLE oauth_transactions; DELETE FROM schema_migrations WHERE version>=4;`);
   database.prepare('INSERT INTO schema_migrations(version,contract_version,applied_at) VALUES (3,?,?)').run('grok-pool-domain-schema/v3', at);
   database.close(); await fs.writeFile(path.join(dataDir, 'schema.json'), `${JSON.stringify({ contractVersion: 'grok-pool-writer-schema/v1', schemaVersion: 3 })}\n`, { mode: 0o600 }); return dataDir;
+}
+
+async function createV4Fixture(root) {
+  const dataDir = path.join(root, `v4-${crypto.randomUUID()}`);
+  const store = await Phase2Store.open({ dataDir, now: () => new Date(at) });
+  createGraph(store);
+  const completedAt = '2026-07-17T19:00:01.000Z';
+  store.completeAttempt(ids.attempt, { state: 'failed', failureClass: 'timeout', outputBoundary: 'no-output', sideEffectState: 'none', at: completedAt });
+  store.transitionRequest(ids.request, 'admitted', 'failed', completedAt);
+  store.recordUsageObservation({ id: crypto.randomUUID(), sourceObservationId: 'v4-usage-input', attemptId: ids.attempt, category: 'input', tokenCount: 7, source: 'v4-fixture', quality: 'authoritative', freshnessState: 'fresh', observedAt: completedAt });
+  await store.close();
+  const database = new DatabaseSync(path.join(dataDir, 'phase2.sqlite'));
+  database.exec(`${dropDashboardAnalyticsSql} DROP TRIGGER pool_policy_activations_no_delete; DROP TRIGGER pool_policy_activations_no_update; DROP TRIGGER pool_policy_versions_no_delete; DROP TRIGGER pool_policy_versions_no_update; DROP TABLE pool_policy_state; DROP TABLE pool_policy_activations; DROP TABLE pool_policy_versions; DELETE FROM schema_migrations WHERE version>=5;`);
+  database.prepare('INSERT INTO schema_migrations(version,contract_version,applied_at) VALUES (4,?,?)').run('grok-pool-domain-schema/v4', at);
+  database.close();
+  await fs.writeFile(path.join(dataDir, 'schema.json'), `${JSON.stringify({ contractVersion: 'grok-pool-writer-schema/v1', schemaVersion: 4 })}\n`, { mode: 0o600 });
+  return dataDir;
 }
 
 test('consistent backup has authenticated manifest private files and no plaintext credential bytes', async t => {
@@ -231,7 +254,29 @@ test('supported v3 to current migration adds OAuth lifecycle state without chang
   const root = await rootFixture(t); const dataDir = await createV3Fixture(root); const keyProvider = new FileMasterKeyProvider({ keyDir: path.join(root, 'keys-v3') });
   const result = await migrateStore({ dataDir, keyProvider, backupRoot: path.join(root, 'migration-backups-v3'), now: () => new Date(at) }); assert.equal(result.fromVersion, 3); assert.equal(result.toVersion, currentSchemaVersion);
   assert.equal((await validateBackup({ bundleDir: result.backup, keyProvider, acceptedSchemaVersions: [3] })).manifest.schemaVersion, 3);
-  const migrated = await Phase2Store.open({ dataDir }); assert.notEqual(migrated.getAccount(ids.account), null); for (const table of ['oauth_transactions', 'account_authorization_metadata', 'account_refresh_operations', 'scheduler_health', 'scheduler_admissions', 'scheduler_decisions', 'scheduler_candidate_evaluations', 'scheduler_service_state', 'conversation_identity_mappings', 'turn_recovery_records', 'session_usage_links', 'session_migration_links', 'migration_transitions', 'pool_policy_versions', 'pool_policy_activations', 'pool_policy_state']) assert.equal(migrated.rawForVerification("SELECT count(*) AS count FROM sqlite_master WHERE type='table' AND name=?", table)[0].count, 1); await migrated.close();
+  const migrated = await Phase2Store.open({ dataDir }); assert.notEqual(migrated.getAccount(ids.account), null); for (const table of ['oauth_transactions', 'account_authorization_metadata', 'account_refresh_operations', 'scheduler_health', 'scheduler_admissions', 'scheduler_decisions', 'scheduler_candidate_evaluations', 'scheduler_decision_envelopes', 'scheduler_service_state', 'conversation_identity_mappings', 'turn_recovery_records', 'session_usage_links', 'session_migration_links', 'migration_transitions', 'pool_policy_versions', 'pool_policy_activations', 'pool_policy_state']) assert.equal(migrated.rawForVerification("SELECT count(*) AS count FROM sqlite_master WHERE type='table' AND name=?", table)[0].count, 1); await migrated.close();
+});
+
+test('supported v4 to current migration backfills dashboard facts and creates production analytics indexes', async t => {
+  const root = await rootFixture(t); const dataDir = await createV4Fixture(root);
+  const keyProvider = new FileMasterKeyProvider({ keyDir: path.join(root, 'keys-v4') });
+  const result = await migrateStore({ dataDir, keyProvider, backupRoot: path.join(root, 'migration-backups-v4'), now: () => new Date(at) });
+  assert.equal(result.fromVersion, 4); assert.equal(result.toVersion, currentSchemaVersion);
+  const migrated = await Phase2Store.open({ dataDir });
+  const indexes = new Set(migrated.rawForVerification("SELECT name FROM sqlite_master WHERE type='index'").map(row => row.name));
+  for (const name of ['requests_received_idx', 'usage_request_idx', 'attempts_request_idx', 'request_operational_received_idx', 'request_operational_rollup_idx', 'request_operational_duration_idx', 'request_operational_failure_idx']) assert.equal(indexes.has(name), true, name);
+  assert.deepEqual(migrated.rawForVerification('SELECT request_id,state,duration_ms,attempt_count,failure_class,input_total,input_known,input_rows FROM request_operational_facts'), [{ request_id: ids.request, state: 'failed', duration_ms: 1000, attempt_count: 1, failure_class: 'timeout', input_total: 7, input_known: 1, input_rows: 1 }]);
+  const verification = new DatabaseSync(path.join(dataDir, 'phase2.sqlite'), { readOnly: true });
+  try {
+    const aggregatePlan = verification.prepare(`EXPLAIN QUERY PLAN SELECT substr(received_at,1,10),count(*),sum(attempt_count),sum(input_total)
+      FROM request_operational_facts WHERE received_at>=? AND received_at<? GROUP BY substr(received_at,1,10)`).all('2026-07-17T00:00:00.000Z', '2026-07-18T00:00:00.000Z').map(row => row.detail);
+    assert.ok(aggregatePlan.some(detail => detail.includes('request_operational_rollup_idx')), aggregatePlan.join('; '));
+    const ledgerPlan = verification.prepare(`EXPLAIN QUERY PLAN SELECT u.category,sum(u.token_count) FROM requests r JOIN usage_observations u ON u.request_id=r.id
+      WHERE r.received_at>=? AND r.received_at<? GROUP BY u.category`).all('2026-07-17T00:00:00.000Z', '2026-07-18T00:00:00.000Z').map(row => row.detail);
+    assert.ok(ledgerPlan.some(detail => detail.includes('requests_received_idx')), ledgerPlan.join('; '));
+    assert.ok(ledgerPlan.some(detail => detail.includes('usage_request_idx')), ledgerPlan.join('; '));
+  } finally { verification.close(); }
+  await migrated.close();
 });
 
 test('migration rollback and committed-marker recovery are restart safe at both database boundaries', async t => {

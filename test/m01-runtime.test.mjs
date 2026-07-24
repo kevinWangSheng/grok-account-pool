@@ -86,7 +86,7 @@ test('writer conflict is enforced across real processes', async t => {
 
 test('lifecycle starts dependencies in order and shuts down flush-stop in reverse before lease release', async t => {
   const root = await temporaryDirectory(t);
-  await writeSchemaFixture(root, 4);
+  await writeSchemaFixture(root, 6);
   const events = [];
   const modules = ['storage', 'events', 'protocol'].map(name => ({
     name,
@@ -114,7 +114,7 @@ test('first boot lets the M09 schema preparer initialize only after the writer l
   let leaseHeld = false;
   const runtime = new RuntimeLifecycle(config, { schemaPreparer: async ({ dataDir, lease }) => {
     leaseHeld = await lease.assertHeld();
-    await writeSchemaFixture(dataDir, 4);
+    await writeSchemaFixture(dataDir, 6);
   } });
   await runtime.start();
   assert.equal(leaseHeld, true);
@@ -124,7 +124,7 @@ test('first boot lets the M09 schema preparer initialize only after the writer l
 
 test('partial startup rolls back started modules and writer lease without false readiness', async t => {
   const root = await temporaryDirectory(t);
-  await writeSchemaFixture(root, 4);
+  await writeSchemaFixture(root, 6);
   const events = [];
   const config = (await loadRuntimeConfig({ overrides: { dataDir: root } })).values;
   const runtime = new RuntimeLifecycle(config, { modules: [
@@ -140,7 +140,7 @@ test('partial startup rolls back started modules and writer lease without false 
 
 test('health separates liveness readiness degraded module state and lost writer lease', async t => {
   const root = await temporaryDirectory(t);
-  await writeSchemaFixture(root, 4);
+  await writeSchemaFixture(root, 6);
   let moduleReady = true;
   const config = (await loadRuntimeConfig({ overrides: { dataDir: root } })).values;
   const runtime = new RuntimeLifecycle(config, { modules: [{ name: 'dependency', check: async () => ({ ready: moduleReady }) }] });
@@ -161,7 +161,7 @@ test('health separates liveness readiness degraded module state and lost writer 
 
 test('drain closes admission waits for completed work and cancels work beyond deadline', async t => {
   const root = await temporaryDirectory(t);
-  await writeSchemaFixture(root, 4);
+  await writeSchemaFixture(root, 6);
   const config = (await loadRuntimeConfig({ overrides: { dataDir: root, shutdownGraceMs: 30 } })).values;
   const runtime = new RuntimeLifecycle(config);
   await runtime.start();

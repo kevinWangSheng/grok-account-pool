@@ -16,11 +16,12 @@ import { SchedulerService } from '../src/scheduling/service.mjs';
 import { CredentialVault } from '../src/security/credential-vault.mjs';
 import { InMemoryMasterKeyProvider } from '../src/security/key-provider.mjs';
 import { SessionService } from '../src/sessions/service.mjs';
+import { currentSchemaVersion } from '../src/storage/schema.mjs';
 import { Phase2Store } from '../src/storage/store.mjs';
 
 const config = dataDir => ({
   dataDir, host: '127.0.0.1', modelPort: 0, managementPort: 0,
-  schemaMinVersion: 5, schemaMaxVersion: 5,
+  schemaMinVersion: 6, schemaMaxVersion: 6,
   requestTimeoutMs: 1000, idleStreamTimeoutMs: 500, shutdownGraceMs: 1000,
   modelConcurrency: 8, managementConcurrency: 2,
   modelBodyBytes: 1024, managementBodyBytes: 1024, headerBytes: 8192,
@@ -315,13 +316,34 @@ test('assembled admission queues FIFO and rejects bounded overload without leaki
 
 test('production application boots a clean v5 store, serves the assembled gateway, reports health, and shuts down', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grok-pool-application-')); const dataDir = path.join(root, 'state');
-  const upstream = http.createServer((_request, response) => { response.writeHead(200, { 'content-type': 'text/event-stream' }); response.end('data: {"type":"response.completed"}\n\n'); });
+  let upstreamAuthorization = null;
+  const upstream = http.createServer((request, response) => { upstreamAuthorization = request.headers.authorization; response.writeHead(200, { 'content-type': 'text/event-stream' }); response.end('data: {"type":"response.completed"}\n\n'); });
   const upstreamUrl = await listen(upstream); const modelPort = await freePort(); const managementPort = await freePort(); const keyProvider = new InMemoryMasterKeyProvider();
   const application = await startPhase2Application({ config: { ...config(dataDir), modelPort, managementPort }, upstreamBaseUrl: upstreamUrl, keyProvider, pseudonymKey: 'application-pseudonym-key-32-bytes' });
   t.after(async () => { if (application.runtime.state !== 'stopped') await application.shutdown(); await close(upstream); await fs.rm(root, { recursive: true, force: true }); });
   const account = application.store.createAccount({ upstreamIdentityHash: crypto.createHash('sha256').update('application-account').digest('hex'), authorizationState: 'authorized', healthState: 'healthy' });
+  const preferred = application.store.createAccount({ upstreamIdentityHash: crypto.createHash('sha256').update('application-preferred').digest('hex'), authorizationState: 'authorized', healthState: 'healthy' });
   await application.vault.put({ accountId: account.id, expectedGeneration: 0, credentials: { accessToken: 'application-access', expiresAt: '2099-01-01T00:00:00.000Z' } });
+  await application.vault.put({ accountId: preferred.id, expectedGeneration: 0, credentials: { accessToken: 'application-preferred-access', expiresAt: '2099-01-01T00:00:00.000Z' } });
+  application.poolPolicy.activate({
+    draft: { accountOverrides: { [preferred.id]: { priority: 10, weight: 3, perAccountLimit: 1 } } },
+    expectedActivationSequence: 0, actor: 'application-test', reason: 'prefer production account', idempotencyKey: 'application-policy-activation-01',
+  });
   const response = await fetch(`http://127.0.0.1:${modelPort}/responses`, { method: 'POST', headers: wrapperHeaders({ clientId: crypto.randomUUID(), conversationId: crypto.randomUUID() }), body: '{}' });
-  assert.equal(response.status, 200); await response.arrayBuffer(); const health = await application.runtime.checkHealth(); assert.equal(health.ready, true); assert.equal(health.schemaVersion, 5);
+  assert.equal(response.status, 200); await response.arrayBuffer();
+  assert.equal(upstreamAuthorization, 'Bearer application-preferred-access');
+  const decision = application.store.rawForVerification('SELECT * FROM scheduler_decisions')[0];
+  assert.equal(decision.selected_account_id, preferred.id);
+  assert.match(decision.policy_version, /grok-pool-policy\/v1\/r1$/);
+  const preferredHandle = application.management.accountManagement.accountHandle(preferred.id);
+  const detailResponse = await fetch(`${application.managementOrigin()}/api/management/v1/operator/accounts/${preferredHandle}`);
+  assert.equal(detailResponse.status, 200);
+  const detail = await detailResponse.json();
+  assert.equal(detail.scheduling.priority, 10);
+  assert.equal(detail.scheduling.configuredWeight, 3);
+  assert.equal(detail.scheduling.limit, 1);
+  assert.match(detail.scheduling.policyVersion, /grok-pool-policy\/v1\/r1$/);
+  assert.equal(detail.scheduling.activePolicyVersion, 'grok-pool-policy/v1/r1');
+  const health = await application.runtime.checkHealth(); assert.equal(health.ready, true); assert.equal(health.schemaVersion, currentSchemaVersion);
   const stopped = await application.shutdown(); assert.equal(stopped.state, 'stopped'); await assert.rejects(fetch(`http://127.0.0.1:${modelPort}/responses`));
 });
