@@ -9,3 +9,4 @@ playwright-product-report/
 playwright-scale-report/
 playwright-e2e-report/
 .claude/worktrees/
+.DS_Store
