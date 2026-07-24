@@ -347,6 +347,147 @@ export const getReadiness = () => read<unknown>('getReadiness').then(outcome => 
 export const listAccounts = (query: Record<string, string | number> = {}) => read<unknown>('listAccounts', { query: { limit: 50, ...query } }).then(outcome => ({ ...outcome, data: normalizeAccountPage(outcome.data) }));
 export const getAccount = (accountId: string) => read<unknown>('getAccount', { path: { accountId } }).then(outcome => ({ ...outcome, data: normalizeAccount(outcome.data) }));
 
+/* ------------------------------------------------------------------ *
+ * M10-T06 operator projections (list/detail/OAuth) — M11-T06 consumes *
+ * only these typed owner-read snapshots; nothing is recomputed here.  *
+ * ------------------------------------------------------------------ */
+
+const QUALITIES = ['authoritative', 'derived', 'estimated', 'unknown'] as const;
+const qualityOf = (value: unknown): import('./types').Quality => (QUALITIES.includes(value as never) ? value as import('./types').Quality : 'unknown');
+const planFreshness = (value: unknown): 'fresh' | 'stale' | 'unknown' => (value === 'fresh' || value === 'stale' ? value : 'unknown');
+
+function normalizeOperatorRow(entry: unknown): import('./types').OperatorAccountRow {
+  const row = obj(entry);
+  const load = obj(row.load);
+  const plan = obj(row.plan);
+  return {
+    id: str(row.id) ?? 'acct-unknown',
+    label: str(row.label),
+    administrativeState: str(row.administrativeState) ?? 'unknown',
+    authorizationState: str(row.authorizationState) ?? 'unknown',
+    schedulerState: str(row.schedulerState) ?? 'unknown',
+    healthState: str(row.healthState) ?? 'unknown',
+    capacityClass: (str(row.capacityClass) ?? 'unknown') as import('./types').OperatorCapacityClass,
+    load: { active: num(load.active) ?? 0, limit: num(load.limit) },
+    priority: num(row.priority) ?? 0,
+    weight: num(row.weight) ?? 0,
+    plan: { class: str(plan.class), source: str(plan.source) ?? 'unobserved', quality: qualityOf(plan.quality), freshness: planFreshness(plan.freshness), observedAt: str(plan.observedAt) },
+    attentionReason: str(row.attentionReason),
+    revision: str(row.revision) ?? 'revision-0',
+    updatedAt: str(row.updatedAt) ?? '',
+    observedAt: str(row.observedAt) ?? '',
+  } as import('./types').OperatorAccountRow;
+}
+
+export const normalizeOperatorAccountPage = (value: unknown): Page<import('./types').OperatorAccountRow> => page(value, normalizeOperatorRow);
+
+export function normalizeOperatorAccountDetail(value: unknown): import('./types').OperatorAccountDetail {
+  const row = obj(value);
+  const base = normalizeOperatorRow(row);
+  const consistency = obj(row.consistency);
+  const authorization = obj(row.authorization);
+  const capacity = obj(row.capacity);
+  const tokens = obj(row.tokens);
+  const requests = obj(row.requests);
+  const scheduling = obj(row.scheduling);
+  const schedulerHealth = scheduling.schedulerHealth ? obj(scheduling.schedulerHealth) : null;
+  const bindings = obj(row.bindings);
+  const counts = obj(bindings.counts);
+  const recentFailures = obj(row.recentFailures);
+  const related = obj(row.related);
+  const relatedLink = (entry: unknown): import('./types').OperatorRelatedLink => {
+    const link = obj(entry);
+    const target = obj(link.link);
+    return { count: num(link.count) ?? 0, link: { path: str(target.path) ?? '', query: Object.fromEntries(Object.entries(obj(target.query)).map(([key, item]) => [key, String(item)])) } };
+  };
+  const capabilities = obj(row.capabilities);
+  return {
+    ...base,
+    consistency: { version: str(consistency.version) ?? 'unknown', mode: str(consistency.mode) ?? 'unknown', accountRevision: str(consistency.accountRevision) ?? base.revision, observedAt: str(consistency.observedAt) ?? '' },
+    profile: row.profile ? normalizeAccount({ profile: row.profile }).profile : null,
+    capabilities: { values: arr(capabilities.values).map(String), source: str(capabilities.source) ?? 'unobserved', quality: str(capabilities.quality) ?? 'unknown', freshness: str(capabilities.freshness) ?? 'unknown', observedAt: str(capabilities.observedAt) },
+    authorization: {
+      state: (str(authorization.state) ?? 'unknown') as import('./types').AuthorizationState,
+      credentialPresent: bool(authorization.credentialPresent),
+      authorizedAt: str(authorization.authorizedAt), refreshedAt: str(authorization.refreshedAt), freshUntil: str(authorization.freshUntil),
+      accessTokenExpiresAt: str(authorization.accessTokenExpiresAt), tokenType: str(authorization.tokenType),
+      expiryQuality: str(authorization.expiryQuality) ?? 'unknown', lastErrorClass: str(authorization.lastErrorClass),
+    },
+    capacity: {
+      capacityClass: (str(capacity.capacityClass) ?? 'unknown') as import('./types').OperatorCapacityClass,
+      quality: str(capacity.quality) ?? 'unknown', freshness: str(capacity.freshness) ?? 'unknown',
+      observedAt: str(capacity.observedAt), source: str(capacity.source) ?? 'unobserved', resetAt: str(capacity.resetAt),
+    },
+    quota: arr(row.quota).map(entry => {
+      const window_ = obj(entry);
+      return {
+        metric: str(window_.metric) ?? 'unknown', scope: str(window_.scope) ?? 'unknown', model: str(window_.model),
+        value: num(window_.value), unit: str(window_.unit) ?? '', source: str(window_.source) ?? 'unobserved',
+        quality: str(window_.quality) ?? 'unknown', freshness: str(window_.freshness) ?? 'unknown',
+        observedAt: str(window_.observedAt) ?? '', freshUntil: str(window_.freshUntil), resetAt: str(window_.resetAt),
+        capacityClass: str(window_.capacityClass) ?? 'unknown',
+      };
+    }),
+    tokens: {
+      totals: Object.fromEntries(Object.entries(obj(tokens.totals)).map(([key, entry]) => [key, num(entry)])),
+      observationCount: num(tokens.observationCount) ?? 0,
+      qualities: arr(tokens.qualities).map(String), freshness: arr(tokens.freshness).map(String),
+    },
+    requests: { requests: num(requests.requests) ?? 0, attempts: num(requests.attempts) ?? 0, failedAttempts: num(requests.failedAttempts) ?? 0 },
+    scheduling: {
+      contractVersion: str(scheduling.contractVersion) ?? 'unknown',
+      policyVersion: str(scheduling.policyVersion) ?? 'unknown', activePolicyVersion: str(scheduling.activePolicyVersion) ?? 'unknown',
+      activationSequence: num(scheduling.activationSequence) ?? 0,
+      eligible: bool(scheduling.eligible), reasons: arr(scheduling.reasons).map(String),
+      priority: num(scheduling.priority) ?? 0, configuredWeight: num(scheduling.configuredWeight) ?? 0, effectiveWeight: num(scheduling.effectiveWeight) ?? 0,
+      capacityClass: str(scheduling.capacityClass) ?? 'unknown', capacityQuality: str(scheduling.capacityQuality) ?? 'unknown',
+      capacityFreshness: str(scheduling.capacityFreshness) ?? 'unknown', capacityTreatment: str(scheduling.capacityTreatment) ?? 'unknown',
+      active: num(scheduling.active) ?? 0, limit: num(scheduling.limit),
+      schedulerHealth: schedulerHealth ? { state: str(schedulerHealth.state) ?? 'unknown', cooldownUntil: str(schedulerHealth.cooldownUntil), probeInFlight: bool(schedulerHealth.probeInFlight), consecutiveFailures: num(schedulerHealth.consecutiveFailures) ?? 0 } : null,
+      whyNotServing: str(scheduling.whyNotServing),
+    },
+    bindings: {
+      preview: arr(bindings.preview).map(entry => {
+        const binding = obj(entry);
+        return { sessionId: str(binding.sessionId) ?? '', state: str(binding.state) ?? 'unknown', version: num(binding.version) ?? 0, boundAt: str(binding.boundAt) ?? '', updatedAt: str(binding.updatedAt) ?? '' };
+      }),
+      previewLimit: num(bindings.previewLimit) ?? 20, total: num(bindings.total) ?? 0, truncated: bool(bindings.truncated),
+      counts: { active: num(counts.active) ?? 0, draining: num(counts.draining) ?? 0, migrationPending: num(counts.migrationPending) ?? 0, released: num(counts.released) ?? 0, total: num(counts.total) ?? 0 },
+    },
+    recentFailures: {
+      consecutive: num(recentFailures.consecutive) ?? 0,
+      items: arr(recentFailures.items).map(entry => {
+        const failure = obj(entry);
+        return { attemptId: str(failure.attemptId) ?? '', requestId: str(failure.requestId) ?? '', state: str(failure.state) ?? 'unknown', failureClass: str(failure.failureClass), occurredAt: str(failure.occurredAt) };
+      }),
+    },
+    related: { requests: relatedLink(related.requests), sessions: relatedLink(related.sessions), usage: relatedLink(related.usage), audit: relatedLink(related.audit) },
+  };
+}
+
+export function normalizeOperatorAuthorization(value: unknown): import('./types').OperatorAuthorization {
+  const row = obj(value);
+  const capabilities = obj(row.capabilities);
+  return {
+    workflowId: str(row.workflowId) ?? 'oauth-unknown',
+    method: str(row.method) ?? 'unknown',
+    status: str(row.status) ?? 'unknown',
+    revision: num(row.revision) ?? 0,
+    createdAt: str(row.createdAt) ?? '',
+    expiresAt: str(row.expiresAt) ?? '',
+    completedAt: str(row.completedAt),
+    countdownSeconds: num(row.countdownSeconds),
+    capabilities: { launchUrl: str(capabilities.launchUrl), manualCodeEntry: bool(capabilities.manualCodeEntry), callback: bool(capabilities.callback) },
+    actions: arr(row.actions).map(entry => { const action = obj(entry); return { action: str(action.action) ?? '', method: str(action.method) ?? 'GET', path: str(action.path) ?? '' }; }),
+    finalAccount: str(row.finalAccount),
+    errorClass: str(row.errorClass),
+  };
+}
+
+export const listOperatorAccounts = (query: Record<string, string | number> = {}) => read<unknown>('listOperatorAccounts', { query: { limit: 50, ...query } }).then(outcome => ({ ...outcome, data: normalizeOperatorAccountPage(outcome.data) }));
+export const getOperatorAccount = (accountId: string) => read<unknown>('getOperatorAccount', { path: { accountId } }).then(outcome => ({ ...outcome, data: normalizeOperatorAccountDetail(outcome.data) }));
+export const getOperatorAuthorization = (authorizationId: string) => read<unknown>('getOperatorAuthorization', { path: { authorizationId } }).then(outcome => ({ ...outcome, data: normalizeOperatorAuthorization(outcome.data) }));
+
 export const listRequests = (query: Record<string, string | number> = {}) => read<unknown>('listRequests', { query: { limit: 50, ...query } }).then(outcome => ({ ...outcome, data: normalizeRequestPage(outcome.data) }));
 export const getRequest = (requestId: string) => read<unknown>('getRequest', { path: { requestId } }).then(outcome => ({ ...outcome, data: normalizeRequestDetail(outcome.data) }));
 export const getRequestTimeline = (requestId: string) => read<unknown>('getRequestTimeline', { path: { requestId } }).then(outcome => ({ ...outcome, data: arr(obj(outcome.data).items).map(entry => { const event = obj(entry); return { id: str(event.id) ?? '', type: str(event.type) ?? 'unknown', sequence: num(event.sequence) ?? 0, occurredAt: str(event.occurredAt) ?? '', causalEventId: str(event.causalEventId) }; }) }));

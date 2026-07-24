@@ -1,6 +1,6 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import {
-  LiveCoordinator, getAuthorizationStatus, loadMetadata, runDomainMutation, stateForError,
+  LiveCoordinator, getOperatorAuthorization, loadMetadata, runDomainMutation, stateForError,
 } from './api';
 import { invalidateRouteCache, routeCacheSize } from './hooks';
 import { currentPreference, cyclePreference, watchSystemTheme, type ThemePreference } from './theme';
@@ -358,11 +358,14 @@ function ControlRoom() {
 
   // Manual copy-code completion: x.ai shows a code the operator pastes back. The
   // code lives only in the in-flight request (and briefly in the card's own input
-  // state) — it is never written to storage, the URL, or logs.
+  // state) — it is never written to storage, the URL, or logs. A deduplicated
+  // result means the identity was already pooled: the existing account was
+  // refreshed instead of adding a duplicate.
   const completeWithCode = useCallback(async (code: string) => {
     if (!oauth) return;
-    await runDomainMutation('completeAuthorization', { body: { workflowId: oauth.workflowId, code }, ifMatch: 'revision-0' });
-    const next = { ...oauth, status: 'consumed' };
+    const outcome = await runDomainMutation('completeAuthorization', { body: { workflowId: oauth.workflowId, code }, ifMatch: 'revision-0' });
+    const result = outcome.data as { account?: { id?: string }; deduplicated?: boolean };
+    const next = { ...oauth, status: 'consumed', finalAccount: result?.account?.id ?? oauth.accountId ?? null, deduplicated: result?.deduplicated === true };
     storeWorkflow(null);
     setOauth(next);
     setLive(current => ({ ...current, accountsTick: current.accountsTick + 1 }));
@@ -370,23 +373,25 @@ function ControlRoom() {
 
   const dismissWorkflow = useCallback(() => { storeWorkflow(null); setOauth(null); }, []);
 
-  // Poll an in-flight authorization so cross-tab completion updates the card.
+  // Poll the typed operator projection of an in-flight authorization so cross-tab
+  // completion, denial, expiry and failure update the card (M10-T06 contract).
   useEffect(() => {
     if (!oauth || !['pending', 'exchanging'].includes(oauth.status)) return;
     let cancelled = false;
     const poll = async () => {
       try {
-        const outcome = await getAuthorizationStatus(oauth.workflowId);
+        const outcome = await getOperatorAuthorization(oauth.workflowId);
         if (cancelled) return;
-        const status = String((outcome.data as { status?: string }).status ?? oauth.status);
+        const projection = outcome.data;
+        const status = String(projection.status ?? oauth.status);
         if (status !== oauth.status) {
           if (['consumed', 'completed'].includes(status)) {
             storeWorkflow(null);
-            setOauth(null);
+            setOauth({ ...oauth, status: 'consumed', finalAccount: projection.finalAccount ?? oauth.accountId ?? null, deduplicated: false });
             setLive(current => ({ ...current, accountsTick: current.accountsTick + 1 }));
             return;
           }
-          const next = { ...oauth, status };
+          const next = { ...oauth, status, errorClass: projection.errorClass ?? null, expiresAt: projection.expiresAt ?? oauth.expiresAt };
           storeWorkflow(next);
           setOauth(next);
         }
@@ -436,7 +441,7 @@ function ControlRoom() {
       <main id="main" tabIndex={-1} ref={main}>
         <div className="sr-only" role="status" aria-live="polite">{announcement}</div>
         {route.name !== 'oauth-callback' && oauth ? (
-          <OAuthCard workflow={oauth} onCancel={() => void cancelAuthorization()} onDismiss={dismissWorkflow} onComplete={completeWithCode}
+          <OAuthCard workflow={oauth} navigate={navigate} onCancel={() => void cancelAuthorization()} onDismiss={dismissWorkflow} onComplete={completeWithCode}
             onStartOver={() => { dismissWorkflow(); void startAuthorization(oauth.accountId ?? undefined).catch(() => {}); }} />
         ) : null}
         {(live.state === 'gap' || live.state === 'overflow') && (
@@ -465,7 +470,7 @@ function ControlRoom() {
   );
 }
 
-function OAuthCard({ workflow, onCancel, onDismiss, onStartOver, onComplete }: { workflow: OAuthWorkflow; onCancel: () => void; onDismiss: () => void; onStartOver: () => void; onComplete: (code: string) => Promise<void> }) {
+function OAuthCard({ workflow, navigate, onCancel, onDismiss, onStartOver, onComplete }: { workflow: OAuthWorkflow; navigate: Navigate; onCancel: () => void; onDismiss: () => void; onStartOver: () => void; onComplete: (code: string) => Promise<void> }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
   const expires = workflow.expiresAt ? Math.max(0, Math.round((Date.parse(workflow.expiresAt) - now) / 1000)) : null;
@@ -501,20 +506,30 @@ function OAuthCard({ workflow, onCancel, onDismiss, onStartOver, onComplete }: {
     catch (cause) { setError(stateForError(cause).message); }
     finally { setSubmitting(false); }
   };
+  // Failure copy names the typed lifecycle outcome and the recovery action; the
+  // operator projection's errorClass is shown as small mono provenance.
   const statusCopy: Record<string, string> = {
     cancelled: 'Authorization cancelled — the account was not added.',
-    denied: 'The provider denied this sign-in.',
-    expired: 'This authorization expired before sign-in completed.',
-    failed: 'The provider handoff failed.',
+    denied: 'The provider denied this sign-in. Start over to retry, or authorize a different account.',
+    expired: 'This authorization expired before sign-in completed. Start over to get a fresh one.',
+    failed: 'The provider handoff failed. Start over to retry — nothing was stored.',
   };
+  const failureReason = workflow.errorClass ? ` (${workflow.errorClass})` : '';
+  const finalAccount = workflow.finalAccount ?? workflow.accountId ?? null;
   return (
-    <section className={`oauth-card ${active ? '' : succeeded ? 'done' : 'failed'}`} data-surface="oauth-workflow" data-surface-state={active || succeeded ? 'ready' : 'recovery'} data-oauth-workflow={workflow.workflowId} aria-label={`Authorization ${status}`}>
+    <section className={`oauth-card ${active ? '' : succeeded ? 'done' : 'failed'}`} data-surface="oauth-workflow" data-surface-state={active || succeeded ? 'ready' : 'recovery'} data-oauth-workflow={workflow.workflowId} data-oauth-status={status} aria-label={`Authorization ${status}`}>
       <span aria-hidden="true">{active ? '⏳' : succeeded ? '⚡' : '⛔'}</span>
       <div className="txt">
         {/* Action-first headline (G13); the plain status + timer are secondary, never a frozen 00:00. */}
         <strong>{active ? 'Continue sign-in to add this account' : succeeded ? 'Authorization completed' : `Authorization ${status}`}</strong>
         {active ? <p className="oauth-status">Authorization in progress{countdown ? <span className="oauth-timer"> · expires in {countdown}</span> : null}</p> : null}
-        <p>{active ? 'Approve the sign-in in the provider tab. It normally completes automatically once you authorize. If x.ai shows a code instead, paste it below to finish — the account joins the pool only after sign-in is verified.' : succeeded ? 'The account is signed in and joins the pool rotation.' : statusCopy[status] ?? 'This authorization is no longer active.'}</p>
+        <p>{active
+          ? 'Approve the sign-in in the provider tab. It normally completes automatically once you authorize. If x.ai shows a code instead, paste it below to finish — the account joins the pool only after sign-in is verified.'
+          : succeeded
+            ? workflow.deduplicated
+              ? 'This identity was already in the pool — the existing account was refreshed instead of adding a duplicate.'
+              : 'The account is signed in and joins the pool rotation.'
+            : `${statusCopy[status] ?? 'This authorization is no longer active.'}${failureReason}`}</p>
         <p className="mono id">{workflow.workflowId}</p>
       </div>
       <div className="acts">
@@ -525,7 +540,13 @@ function OAuthCard({ workflow, onCancel, onDismiss, onStartOver, onComplete }: {
             <button type="button" className="btn" data-action="cancelAuthorization" onClick={onCancel}>Cancel</button>
           </>
         ) : succeeded ? (
-          <button type="button" className="btn btn-primary" onClick={onDismiss}>Dismiss</button>
+          <>
+            {finalAccount ? (
+              <a className="btn btn-primary" data-action="viewFinalAccount" href={`/accounts?selected=${encodeURIComponent(finalAccount)}`}
+                onClick={event => { event.preventDefault(); onDismiss(); navigate(`/accounts?selected=${encodeURIComponent(finalAccount)}`); }}>View account</a>
+            ) : null}
+            <button type="button" className={finalAccount ? 'btn' : 'btn btn-primary'} onClick={onDismiss}>Dismiss</button>
+          </>
         ) : (
           <>
             <button type="button" className="btn btn-primary" data-action="startAuthorization" onClick={onStartOver}>Start over</button>

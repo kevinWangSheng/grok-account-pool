@@ -1,8 +1,8 @@
 # M11 — Web management UI
 
 Status: M11-E01/V02 accepted; M11-T01–T04 executed; 2026-07-18 Direction-C redesign implemented with A–E
-automated evidence (evidence/M11-REDESIGN); M11-T05 Dashboard and M11-T06–T09 full-product completion
-planned; M11-V01 human visual/screen-reader acceptance pending.
+automated evidence (evidence/M11-REDESIGN); M11-T06 Accounts/OAuth completion is ready from executed
+M10-T06, while M11-T05/T07–T09 remain planned; M11-V01 human visual/screen-reader acceptance pending.
 
 ## Goal
 

@@ -84,6 +84,9 @@ function RequestsView({ navigate, live, snapshotTick, requestId }: { navigate: N
   const [routeClass, setRouteClass] = useState('');
   const [windowKey, setWindowKey] = useState('');
   const [rows, setRows] = useState(20);
+  // Account deep link from the account detail's Related resources (M10-T06
+  // account-filtered collection); clearing returns to the unfiltered route.
+  const accountFilter = useMemo(() => new URLSearchParams(location.search).get('account'), []);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const [exporting, setExporting] = useState(false);
   const [extraPages, setExtraPages] = useState<RequestItem[]>([]);
@@ -95,7 +98,8 @@ function RequestsView({ navigate, live, snapshotTick, requestId }: { navigate: N
     limit: rows, sort: '-receivedAt',
     ...(state ? { state } : {}), ...(routeClass ? { routeClass } : {}),
     ...(observedFrom ? { observedFrom } : {}),
-  }), [state, routeClass, rows, observedFrom]);
+    ...(accountFilter ? { account: accountFilter } : {}),
+  }), [state, routeClass, rows, observedFrom, accountFilter]);
 
   const list = useResource<Page<RequestItem>>(`activity:requests:${JSON.stringify(query)}`, () => listRequests(query), [snapshotTick, live.reconcileTick, query]);
   useEffect(() => { setExtraPages([]); setNextCursor(null); }, [query, snapshotTick, live.reconcileTick]);
@@ -121,6 +125,7 @@ function RequestsView({ navigate, live, snapshotTick, requestId }: { navigate: N
       if (state) exportQuery.state = state;
       if (routeClass) exportQuery.routeClass = routeClass;
       if (observedFrom) exportQuery.observedFrom = observedFrom;
+      if (accountFilter) exportQuery.account = accountFilter;
       const { filename, blob } = await downloadAttachment('requests', exportQuery);
       const href = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
@@ -132,7 +137,7 @@ function RequestsView({ navigate, live, snapshotTick, requestId }: { navigate: N
       const mapped = stateForError(cause);
       setNotice({ tone: 'bad', text: mapped.problem?.code === 'export-limit-exceeded' ? 'Export exceeds the 10k-line / 25 MiB limit — narrow the filters and try again.' : `Couldn't export · ${mapped.message}` });
     } finally { setExporting(false); }
-  }, [state, routeClass, observedFrom]);
+  }, [state, routeClass, observedFrom, accountFilter]);
 
   const items = useMemo(() => [...(list.data?.items ?? []), ...extraPages], [list.data, extraPages]);
   const listState = resolveSurfaceState(list, { isEmpty: page => page.items.length === 0 });
@@ -147,6 +152,13 @@ function RequestsView({ navigate, live, snapshotTick, requestId }: { navigate: N
       ) : null}
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
+        {accountFilter ? (
+          <span data-filter="account" className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium">
+            account <span className="privacy-blur font-mono">{accountFilter}</span>
+            <button type="button" aria-label="Clear account filter" data-action="clearAccountFilter" className="text-muted-foreground hover:text-foreground"
+              onClick={() => navigate('/activity/requests')}>×</button>
+          </span>
+        ) : null}
         <select aria-label="Filter by state" data-action="filterState" value={state} onChange={event => setState(event.target.value)} className={selectClass}>
           {STATE_OPTIONS.map(option => <option key={option} value={option}>{option || 'All states'}</option>)}
         </select>
@@ -314,7 +326,10 @@ function SessionDialog({ sessionId, navigate, live, snapshotTick, onClose }: { s
 }
 
 function SessionsSubview({ navigate, live, snapshotTick, sessionId }: { navigate: Navigate; live: LiveSnapshot; snapshotTick: number; sessionId?: string }) {
-  const { resource: list, items } = usePagedList<SessionItem>('activity:sessions', q => listSessions(q), [snapshotTick, live.reconcileTick]);
+  // Account deep link from the account detail's Related resources (M10-T06
+  // account-filtered collection); clearing returns to the unfiltered route.
+  const accountFilter = useMemo(() => new URLSearchParams(location.search).get('account'), []);
+  const { resource: list, items } = usePagedList<SessionItem>(`activity:sessions:${accountFilter ?? ''}`, q => listSessions(accountFilter ? { ...q, account: accountFilter } : q), [snapshotTick, live.reconcileTick]);
   const listState = resolveSurfaceState(list, { isEmpty: page => page.items.length === 0 });
   const [openSession, setOpenSession] = useState<string | null>(sessionId ?? null);
   useEffect(() => { setOpenSession(sessionId ?? null); }, [sessionId]);
@@ -322,10 +337,19 @@ function SessionsSubview({ navigate, live, snapshotTick, sessionId }: { navigate
 
   return (
     <div data-surface="sessions-table" data-surface-state={listState} data-data-source={list.simulated ? 'fixture' : 'live'} className="rounded-xl border bg-card shadow-xs">
+      {accountFilter ? (
+        <div className="border-b px-3 py-2">
+          <span data-filter="account" className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium">
+            account <span className="privacy-blur font-mono">{accountFilter}</span>
+            <button type="button" aria-label="Clear account filter" data-action="clearAccountFilter" className="text-muted-foreground hover:text-foreground"
+              onClick={() => navigate('/activity/sessions')}>×</button>
+          </span>
+        </div>
+      ) : null}
       {listState === 'loading' ? (
         <div className="space-y-2 p-3">{Array.from({ length: 5 }, (_, i) => <div key={i} className="h-8 animate-pulse rounded-md bg-muted" />)}</div>
       ) : listState === 'empty' ? (
-        <p className="p-6 text-center text-sm text-muted-foreground">No conversations are bound to the pool yet.</p>
+        <p className="p-6 text-center text-sm text-muted-foreground">{accountFilter ? 'No sessions are bound to this account.' : 'No conversations are bound to the pool yet.'}</p>
       ) : !list.data ? (
         <div className="p-4 text-sm" role="alert">
           Couldn't load sessions · {list.failure?.message ?? 'unknown failure'}

@@ -316,6 +316,12 @@ export interface OAuthWorkflow {
   launchUrl: string | null;
   expiresAt: string | null;
   accountId?: string | null;
+  /** Set once the operator projection reports completion — links to the joined account. */
+  finalAccount?: string | null;
+  /** Typed failure class from the operator projection (denied/expired/failed). */
+  errorClass?: string | null;
+  /** True when completeAuthorization matched an already-pooled identity. */
+  deduplicated?: boolean;
 }
 
 export interface OperationResult {
@@ -330,4 +336,143 @@ export interface OperationResult {
 export interface FetchOutcome<T> {
   data: T;
   simulated: boolean;
+}
+
+/* ---------------- M10-T06 operator projections (M11-T06) ---------------- */
+
+export type AdministrativeState = 'enabled' | 'disabled' | 'draining' | 'removed';
+export type AuthorizationState = 'unknown' | 'authorized' | 'refreshing' | 'reauthorization-required' | 'invalid' | 'revoked';
+export type SchedulerState = 'healthy' | 'cooldown' | 'circuit-open' | 'half-open' | 'unknown';
+export type HealthState = 'unknown' | 'healthy' | 'degraded' | 'cooldown' | 'unavailable';
+export type OperatorCapacityClass =
+  | 'available' | 'quota-exhausted' | 'rate-limit-or-exhaustion' | 'concurrency-limited'
+  | 'authorization-invalid' | 'plan-restricted' | 'upstream-overload' | 'unknown';
+
+export interface OperatorPlan {
+  class: string | null;
+  source: string;
+  quality: Quality;
+  freshness: 'fresh' | 'stale' | 'unknown';
+  observedAt: string | null;
+}
+
+/** Typed operator list row (GET /operator/accounts) — M10-T06 contract. */
+export interface OperatorAccountRow {
+  id: string;
+  label: string | null;
+  administrativeState: AdministrativeState;
+  authorizationState: AuthorizationState;
+  schedulerState: SchedulerState;
+  healthState: HealthState;
+  capacityClass: OperatorCapacityClass;
+  load: { active: number; limit: number | null };
+  priority: number;
+  weight: number;
+  plan: OperatorPlan;
+  attentionReason: string | null;
+  revision: string;
+  updatedAt: string;
+  observedAt: string;
+}
+
+export interface OperatorQuotaWindow {
+  metric: string;
+  scope: string;
+  model: string | null;
+  value: number | null;
+  unit: string;
+  source: string;
+  quality: string;
+  freshness: string;
+  observedAt: string;
+  freshUntil: string | null;
+  resetAt: string | null;
+  capacityClass: string;
+}
+
+export interface OperatorBinding {
+  sessionId: string;
+  state: 'active' | 'draining' | 'migration-pending' | 'released' | string;
+  version: number;
+  boundAt: string;
+  updatedAt: string;
+}
+
+export interface OperatorFailure {
+  attemptId: string;
+  requestId: string;
+  state: string;
+  failureClass: string | null;
+  occurredAt: string | null;
+}
+
+export interface OperatorRelatedLink {
+  count: number;
+  link: { path: string; query: Record<string, string> };
+}
+
+/** Typed operator account detail (GET /operator/accounts/{id}) — M10-T06 contract. */
+export interface OperatorAccountDetail extends OperatorAccountRow {
+  consistency: { version: string; mode: string; accountRevision: string; observedAt: string };
+  profile: AccountProfile | null;
+  capabilities: { values: string[]; source: string; quality: string; freshness: string; observedAt: string | null };
+  authorization: {
+    state: AuthorizationState;
+    credentialPresent: boolean;
+    authorizedAt: string | null;
+    refreshedAt: string | null;
+    freshUntil: string | null;
+    accessTokenExpiresAt: string | null;
+    tokenType: string | null;
+    expiryQuality: string;
+    lastErrorClass: string | null;
+  };
+  capacity: { capacityClass: OperatorCapacityClass; quality: string; freshness: string; observedAt: string | null; source: string; resetAt: string | null };
+  quota: OperatorQuotaWindow[];
+  tokens: { totals: Record<string, number | null>; observationCount: number; qualities: string[]; freshness: string[] };
+  requests: { requests: number; attempts: number; failedAttempts: number };
+  scheduling: {
+    contractVersion: string;
+    policyVersion: string;
+    activePolicyVersion: string;
+    activationSequence: number;
+    eligible: boolean;
+    reasons: string[];
+    priority: number;
+    configuredWeight: number;
+    effectiveWeight: number;
+    capacityClass: string;
+    capacityQuality: string;
+    capacityFreshness: string;
+    capacityTreatment: string;
+    active: number;
+    limit: number | null;
+    schedulerHealth: { state: string; cooldownUntil: string | null; probeInFlight: boolean; consecutiveFailures: number } | null;
+    whyNotServing: string | null;
+  };
+  bindings: {
+    preview: OperatorBinding[];
+    previewLimit: number;
+    total: number;
+    truncated: boolean;
+    counts: { active: number; draining: number; migrationPending: number; released: number; total: number };
+  };
+  recentFailures: { consecutive: number; items: OperatorFailure[] };
+  related: { requests: OperatorRelatedLink; sessions: OperatorRelatedLink; usage: OperatorRelatedLink; audit: OperatorRelatedLink };
+}
+
+/** Typed operator OAuth workflow detail (GET /operator/oauth/authorizations/{id}); never carries tokens/codes/state. */
+export interface OperatorAuthorization {
+  workflowId: string;
+  method: string;
+  status: 'pending' | 'exchanging' | 'consumed' | 'denied' | 'expired' | 'failed' | 'cancelled' | string;
+  revision: number;
+  createdAt: string;
+  expiresAt: string;
+  completedAt: string | null;
+  countdownSeconds: number | null;
+  capabilities: { launchUrl: string | null; manualCodeEntry: boolean; callback: boolean };
+  actions: Array<{ action: string; method: string; path: string }>;
+  finalAccount: string | null;
+  errorClass: string | null;
 }

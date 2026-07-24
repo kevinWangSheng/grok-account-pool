@@ -14,8 +14,13 @@ interface AuditProps {
 }
 
 export function AuditPage({ navigate, live, snapshotTick }: AuditProps) {
+  // Account deep link from the account detail's Related resources (M10-T06
+  // account-filtered audit collection: ?targetType=account&account=acct-…).
+  const initialParams = useMemo(() => new URLSearchParams(location.search), []);
+  const initialAccount = initialParams.get('account');
   const [action, setAction] = useState('');
-  const [targetType, setTargetType] = useState('');
+  const [targetType, setTargetType] = useState(() => initialParams.get('targetType') ?? '');
+  const [account, setAccount] = useState(initialAccount ?? '');
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad' | 'info'; text: string } | null>(null);
   const [exporting, setExporting] = useState(false);
   const [extra, setExtra] = useState<AuditItem[]>([]);
@@ -23,7 +28,7 @@ export function AuditPage({ navigate, live, snapshotTick }: AuditProps) {
   const [busy, setBusy] = useState(false);
   const [acknowledgedAuditCount, setAcknowledgedAuditCount] = useState(live.auditNew);
 
-  const query = useMemo(() => ({ limit: 50, ...(action ? { action } : {}), ...(targetType ? { targetType } : {}) }), [action, targetType]);
+  const query = useMemo(() => ({ limit: 50, ...(action ? { action } : {}), ...(targetType ? { targetType } : {}), ...(account ? { account } : {}) }), [action, targetType, account]);
   const list = useResource<Page<AuditItem>>(`audit:list:${JSON.stringify(query)}`, () => listAuditEvents(query), [snapshotTick, live.reconcileTick, query]);
   useEffect(() => { setExtra([]); setCursor(null); }, [query, snapshotTick, live.reconcileTick]);
   useEffect(() => { if (list.version) setCursor(list.data?.nextCursor ?? null); }, [list.version]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -47,6 +52,7 @@ export function AuditPage({ navigate, live, snapshotTick }: AuditProps) {
       const exportQuery: Record<string, string> = {};
       if (action) exportQuery.action = action;
       if (targetType) exportQuery.targetType = targetType;
+      if (account) exportQuery.account = account;
       const { filename, blob } = await downloadAttachment('audit', exportQuery);
       const href = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
@@ -81,6 +87,12 @@ export function AuditPage({ navigate, live, snapshotTick }: AuditProps) {
       ) : null}
 
       <div className="filters">
+        {account ? (
+          <span data-filter="account" className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium">
+            account <span className="privacy-blur mono">{account}</span>
+            <button type="button" aria-label="Clear account filter" data-action="clearAccountFilter" onClick={() => setAccount('')}>×</button>
+          </span>
+        ) : null}
         <div className="search">🔍<input aria-label="Filter by action" placeholder="action e.g. settings.update" value={action} onChange={event => setAction(event.target.value)} /></div>
         <div className="search">🔍<input aria-label="Filter by target type" placeholder="target type e.g. account" value={targetType} onChange={event => setTargetType(event.target.value)} /></div>
         <button type="button" className="btn" data-action="exportAuditEvents" disabled={exporting} onClick={() => void exportAudit()}>{exporting ? 'Exporting…' : 'Export JSONL'}</button>

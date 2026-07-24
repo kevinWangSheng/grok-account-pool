@@ -37,6 +37,22 @@ export function accountStatus(account: AccountView): { key: AccountStatusKey; la
   return { key, label: STATUS_LABELS[key], title };
 }
 
+/* M11-T06 — the same 6-class badge derived from the typed operator row
+   (administrativeState/authorizationState/healthState/capacityClass). Pure
+   presentation mapping of owner states; no scheduling logic is re-derived. */
+export function operatorAccountStatus(row: import('../types').OperatorAccountRow): { key: AccountStatusKey; label: string; title: string } {
+  const title = `state: ${row.administrativeState} · auth: ${row.authorizationState} · health: ${row.healthState} · scheduler: ${row.schedulerState}`;
+  let key: AccountStatusKey;
+  if (row.administrativeState === 'disabled' || row.administrativeState === 'removed') key = 'deactivated';
+  else if (row.administrativeState === 'draining') key = 'paused';
+  else if (['reauthorization-required', 'invalid', 'revoked'].includes(row.authorizationState)) key = 'reauth';
+  else if (row.capacityClass === 'quota-exhausted') key = 'exceeded';
+  else if (row.healthState === 'cooldown' || row.schedulerState === 'cooldown' || row.schedulerState === 'circuit-open' || row.schedulerState === 'half-open' || row.capacityClass === 'rate-limit-or-exhaustion') key = 'limited';
+  else if (row.attentionReason !== null) key = 'limited';
+  else key = 'active';
+  return { key, label: STATUS_LABELS[key], title };
+}
+
 export function StatusBadge({ status, label, title, className }: { status: AccountStatusKey; label?: string; title?: string; className?: string }) {
   const style = STATUS_STYLES[status];
   return (

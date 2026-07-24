@@ -353,6 +353,128 @@ function newWorkflow(accountId = null) {
   return workflow;
 }
 
+/* ------------------------------------------------------------------ *
+ * M10-T06 operator projections (fixture instrument; derivation mirrors *
+ * src/accounts/management-service.mjs #operatorRow/#attentionReason).  *
+ * ------------------------------------------------------------------ */
+
+function attentionReason(account) {
+  if (['reauthorization-required', 'invalid', 'revoked'].includes(account.authorization)) return `authorization-${account.authorization}`;
+  if (account.state === 'enabled' && account.scheduling && !account.scheduling.eligible) return account.scheduling.reasons[0] ?? 'scheduler-excluded';
+  if (['degraded', 'unavailable', 'cooldown'].includes(account.health)) return `health-${account.health}`;
+  return null;
+}
+
+function operatorRow(account, observedAt = T0) {
+  const profile = account.profile;
+  return {
+    id: account.id, label: account.label,
+    administrativeState: account.state, authorizationState: account.authorization,
+    schedulerState: account.scheduling?.schedulerHealth?.state ?? 'unknown', healthState: account.health,
+    capacityClass: account.capacity?.capacityClass ?? 'unknown',
+    load: { active: account.scheduling?.active ?? 0, limit: account.scheduling?.limit ?? null },
+    priority: account.priority, weight: account.weight,
+    plan: {
+      class: profile?.planClass ?? null, source: profile?.planSource ?? 'unobserved',
+      quality: profile?.quality ?? 'unknown', freshness: ['fresh', 'stale'].includes(profile?.freshness) ? profile.freshness : 'unknown',
+      observedAt: profile?.observedAt ?? null,
+    },
+    attentionReason: attentionReason(account),
+    revision: account.revision, updatedAt: account.updatedAt, observedAt,
+  };
+}
+
+function operatorDetail(account) {
+  const attempts = [];
+  for (const request of baseRequests()) for (const attempt of request.attempts ?? []) if (attempt.account === account.id) attempts.push({ request, attempt });
+  const failed = attempts.filter(({ attempt }) => attempt.state === 'failed');
+  const bindings = baseSessions()
+    .filter(session => sessionDetail(session.id)?.binding?.account === account.id)
+    .map(session => ({ sessionId: session.id, state: sessionDetail(session.id).binding.state, version: sessionDetail(session.id).binding.version, boundAt: T0, updatedAt: session.updatedAt }));
+  const quota = quotaRows().filter(row => row.account === account.id)
+    .map(row => ({ metric: row.metric, scope: row.scope, model: row.model, value: row.value, unit: row.unit, source: row.source, quality: row.quality, freshness: row.freshness, observedAt: row.observedAt, freshUntil: row.freshUntil, resetAt: row.resetAt, capacityClass: row.capacityClass }));
+  const auditCount = [...auditRows(), ...fixtureState.auditExtra].filter(row => row.targetPseudonym === account.id).length;
+  const link = (path, query) => ({ path: `/api/management/v1${path}`, query });
+  const credential = account.credentialPresent;
+  return {
+    contractVersion: 'grok-pool-account-management/v1',
+    ...operatorRow(account),
+    consistency: { version: 'owner-read-snapshot/v1', mode: 'sqlite-read-snapshot-plus-post-snapshot-credential-metadata', accountRevision: account.revision, observedAt: T0 },
+    profile: account.profile,
+    capabilities: {
+      values: account.profile?.capabilities ?? [], source: account.profile?.capabilitiesSource ?? 'unobserved',
+      quality: account.profile?.quality ?? 'unknown', freshness: ['fresh', 'stale'].includes(account.profile?.freshness) ? account.profile.freshness : 'unknown',
+      observedAt: account.profile?.observedAt ?? null,
+    },
+    authorization: {
+      state: account.authorization, credentialPresent: credential,
+      authorizedAt: account.profile?.authorizedAt ?? null, refreshedAt: account.profile?.refreshedAt ?? null,
+      freshUntil: account.profile?.freshUntil ?? null,
+      accessTokenExpiresAt: credential ? '2026-07-18T10:41:22.000Z' : null,
+      tokenType: credential ? 'bearer' : null,
+      expiryQuality: credential ? 'authoritative' : 'unknown',
+      lastErrorClass: account.profile?.lastErrorClass ?? null,
+    },
+    capacity: { resetAt: null, ...account.capacity },
+    quota,
+    tokens: account.usage ?? { totals: {}, observationCount: 0, qualities: ['unknown'], freshness: ['unknown'] },
+    requests: { requests: new Set(attempts.map(({ request }) => request.id)).size, attempts: attempts.length, failedAttempts: failed.length },
+    scheduling: {
+      contractVersion: 'grok-pool-scheduler-query/v1', policyVersion: 'policy-v1', activePolicyVersion: 'policy-v1', activationSequence: 1,
+      ...(account.scheduling ?? { eligible: false, reasons: ['scheduler-unavailable'], priority: account.priority, configuredWeight: account.weight, effectiveWeight: 0, capacityClass: 'unknown', capacityQuality: 'unknown', capacityFreshness: 'missing', capacityTreatment: 'unavailable', active: 0, limit: null, schedulerHealth: null }),
+      limit: account.scheduling?.limit ?? null,
+      schedulerHealth: account.scheduling?.schedulerHealth ? { consecutiveFailures: 0, ...account.scheduling.schedulerHealth } : null,
+      whyNotServing: account.scheduling && !account.scheduling.eligible ? (account.scheduling.reasons[0] ?? 'scheduler-excluded') : null,
+    },
+    bindings: {
+      preview: bindings.slice(0, 20), previewLimit: 20, total: bindings.length, truncated: bindings.length > 20,
+      counts: {
+        active: bindings.filter(binding => binding.state === 'active').length,
+        draining: bindings.filter(binding => binding.state === 'draining').length,
+        migrationPending: bindings.filter(binding => binding.state === 'migration-pending').length,
+        released: bindings.filter(binding => binding.state === 'released').length,
+        total: bindings.length,
+      },
+    },
+    recentFailures: {
+      consecutive: failed.length,
+      items: failed.slice(0, 50).map(({ request, attempt }) => ({ attemptId: attempt.id, requestId: request.id, state: attempt.state, failureClass: attempt.failureClass ?? null, occurredAt: attempt.completedAt ?? attempt.startedAt ?? null })),
+    },
+    related: {
+      requests: { count: new Set(attempts.map(({ request }) => request.id)).size, link: link('/requests', { account: account.id }) },
+      sessions: { count: bindings.length, link: link('/sessions', { account: account.id }) },
+      usage: { count: account.usage?.observationCount ?? 0, link: link('/usage', { account: account.id }) },
+      audit: { count: auditCount, link: link('/audit', { targetType: 'account', account: account.id }) },
+    },
+  };
+}
+
+function operatorAuthorization(workflow) {
+  const pending = workflow.status === 'pending';
+  const launch = pending ? `${origin}/api/management/v1/oauth/authorizations/${workflow.workflowId}/launch` : null;
+  const errorClass = workflow.status === 'failed' ? 'exchange-or-commit-failed'
+    : workflow.status === 'denied' ? 'provider-denied'
+      : workflow.status === 'expired' ? 'authorization-expired' : null;
+  const actions = [];
+  if (pending) {
+    if (launch) actions.push({ action: 'launch', method: 'GET', path: launch });
+    actions.push({ action: 'complete-manual', method: 'POST', path: `${origin}/api/management/v1/oauth/callback` });
+    actions.push({ action: 'cancel', method: 'DELETE', path: `${origin}/api/management/v1/oauth/authorizations/${workflow.workflowId}` });
+  } else if (['failed', 'expired', 'denied', 'cancelled'].includes(workflow.status)) {
+    actions.push({ action: 'retry', method: 'POST', path: `${origin}/api/management/v1/oauth/authorizations` });
+  }
+  return {
+    contractVersion: 'grok-pool-account-management/v1',
+    workflowId: workflow.workflowId, method: 'authorization-code-pkce', status: workflow.status, revision: 1,
+    createdAt: workflow.createdAt, expiresAt: workflow.expiresAt, completedAt: workflow.completedAt,
+    countdownSeconds: pending ? Math.max(0, Math.round((Date.parse(workflow.expiresAt) - Date.now()) / 1000)) : null,
+    capabilities: { launchUrl: launch, manualCodeEntry: true, callback: true },
+    actions,
+    finalAccount: workflow.status === 'consumed' ? workflow.accountId ?? null : null,
+    errorClass,
+  };
+}
+
 async function readBody(request) {
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
@@ -411,6 +533,54 @@ async function api(request, response, url) {
     }
     if (state.startsWith('live-')) setTimeout(() => response.end(), 100);
     return;
+  }
+
+  // M10-T06 operator projections (must precede the generic /accounts matchers)
+  if (path.endsWith('/operator/accounts') && method === 'GET') {
+    if (state === 'partial') return problem(response, 503, 'partial-unavailable', 'Account collection is temporarily unavailable');
+    const limit = Math.min(Number(url.searchParams.get('limit') ?? 100), 1000);
+    const search = url.searchParams.get('search')?.trim().toLowerCase() || null;
+    const stateFilter = url.searchParams.get('state');
+    const sort = url.searchParams.get('sort') ?? 'label';
+    const cursor = url.searchParams.get('cursor');
+    let items = state === 'empty' ? [] : fixtureState.accounts.slice();
+    if (state === 'large') {
+      items = [];
+      for (let index = 0; index < 100; index += 1) {
+        const base = fixtureState.accounts[index % fixtureState.accounts.length];
+        items.push({ ...base, id: `acct-${String(index).padStart(16, '0')}`, label: `scale-${String(index).padStart(3, '0')}`, revision: 'revision-1' });
+      }
+    }
+    if (stateFilter) items = items.filter(account => account.state === stateFilter || account.authorization === stateFilter || account.health === stateFilter);
+    else items = items.filter(account => account.state !== 'removed');
+    if (search) items = items.filter(account => (account.label ?? '').toLowerCase().includes(search) || account.id.includes(search));
+    const compare = sort === 'state' ? (a, b) => a.state.localeCompare(b.state) || a.id.localeCompare(b.id)
+      : sort === 'priority' ? (a, b) => b.priority - a.priority || a.id.localeCompare(b.id)
+        : sort === 'updatedAt' ? (a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)) || a.id.localeCompare(b.id)
+          : (a, b) => (a.label ?? '').localeCompare(b.label ?? '') || a.id.localeCompare(b.id);
+    items.sort(compare);
+    const start = cursor ? Number(cursor) : 0;
+    const slice = items.slice(start, start + limit);
+    return json(response, 200, {
+      contractVersion: 'grok-pool-account-management/v1', snapshotId: 'snap_fixture_0042',
+      items: slice.map(account => operatorRow(account)), nextCursor: start + limit < items.length ? String(start + limit) : null,
+      total: items.length, observedAt: T0,
+    });
+  }
+  const operatorAccountMatch = /\/operator\/accounts\/(acct-[^/]+)$/.exec(path);
+  if (operatorAccountMatch && method === 'GET') {
+    const account = fixtureState.accounts.find(candidate => candidate.id === operatorAccountMatch[1]);
+    if (!account) return problem(response, 404, 'account-not-found', 'account does not exist', false);
+    return json(response, 200, operatorDetail(account));
+  }
+  const operatorAuthMatch = /\/operator\/oauth\/authorizations\/(oauth-[0-9a-f]{24})$/.exec(path);
+  if (operatorAuthMatch && method === 'GET') {
+    const workflow = fixtureState.workflows.get(operatorAuthMatch[1]) ?? { workflowId: operatorAuthMatch[1], status: 'pending', createdAt: T0, expiresAt: new Date(Date.now() + 600_000).toISOString(), completedAt: null, accountId: null };
+    // Fixture lifecycle states exercise the card's denial/expiry/failure recovery.
+    if (state === 'oauth-denied') workflow.status = 'denied';
+    else if (state === 'oauth-expired') workflow.status = 'expired';
+    else if (state === 'oauth-failed') workflow.status = 'failed';
+    return json(response, 200, operatorAuthorization(workflow));
   }
 
   // accounts collection
@@ -472,6 +642,11 @@ async function api(request, response, url) {
     }
   }
   if (path.endsWith('/oauth/callback') && method === 'POST') {
+    if (body.error === 'access_denied' || state === 'oauth-denied') return problem(response, 400, 'authorization-denied', 'The provider denied this sign-in', false);
+    if (state === 'oauth-duplicate') {
+      // Duplicate identity: the provider identity matches an already-pooled account.
+      return json(response, 200, { account: fixtureState.accounts[0], deduplicated: true, operationId: 'completeAuthorization', status: 'succeeded', auditId: 'aud-simulated-complete' });
+    }
     const account = { ...baseAccounts()[0], id: `acct-${crypto.randomBytes(8).toString('hex')}`, label: 'New account' };
     fixtureState.accounts.push(account);
     return json(response, 200, { account, deduplicated: false, operationId: 'completeAuthorization', status: 'succeeded', auditId: 'aud-simulated-complete' });
@@ -490,9 +665,11 @@ async function api(request, response, url) {
     const stateFilter = url.searchParams.get('state');
     const routeFilter = url.searchParams.get('routeClass');
     const search = url.searchParams.get('search')?.toLowerCase();
+    const accountFilter = url.searchParams.get('account');
     if (stateFilter) items = items.filter(item => item.state === stateFilter);
     if (routeFilter) items = items.filter(item => item.routeClass === routeFilter);
     if (search) items = items.filter(item => item.id.toLowerCase().includes(search));
+    if (accountFilter) items = items.filter(item => (item.attempts ?? []).some(attempt => attempt.account === accountFilter));
     if (state === 'large') {
       items = [];
       for (let index = 0; index < 120; index += 1) items.push({ id: `req-${String(index).padStart(12, '0')}`, turnId: `turn-${String(index).padStart(12, '0')}`, routeClass: index % 3 === 0 ? 'model' : 'model-auxiliary', state: index % 7 === 0 ? 'failed' : 'completed', receivedAt: T0 });
@@ -511,7 +688,9 @@ async function api(request, response, url) {
 
   // sessions
   if (path.endsWith('/sessions') && method === 'GET') {
-    const items = state === 'empty' ? [] : baseSessions();
+    const accountFilter = url.searchParams.get('account');
+    let items = state === 'empty' ? [] : baseSessions();
+    if (accountFilter) items = items.filter(session => sessionDetail(session.id)?.binding?.account === accountFilter);
     return json(response, 200, { contractVersion: 'fixture', items, nextCursor: null, snapshotId: 'snap_fixture_0042', total: items.length, limit: 50, sort: 'updatedAt,id' });
   }
   const sessionMatch = /\/sessions\/([^/]+)$/.exec(path);
@@ -537,14 +716,18 @@ async function api(request, response, url) {
   // usage / quota
   if (path.endsWith('/usage/analytics')) return json(response, 200, state === 'empty' ? { contractVersion: 'fixture', groupBy: ['model'], series: [], observationCount: 0, quality: 'unknown', freshness: 'fresh' } : analyticsFor(url.searchParams.get('groupBy') ?? 'model', state === 'unknown'));
   if (path.endsWith('/quota/history')) {
-    const items = state === 'empty' ? [] : quotaRows();
+    const accountFilter = url.searchParams.get('account');
+    let items = state === 'empty' ? [] : quotaRows();
+    if (accountFilter) items = items.filter(row => row.account === accountFilter);
     return json(response, 200, { contractVersion: 'fixture', snapshotId: 'quota:fixture', items, limit: 50, nextCursor: null, quality: state === 'unknown' ? 'unknown' : 'authoritative', freshness: state === 'stale' ? 'stale' : 'fresh' });
   }
   if (path.endsWith('/usage')) {
-    const rows = state === 'empty' ? [] : [
+    const accountFilter = url.searchParams.get('account');
+    let rows = state === 'empty' ? [] : [
       { id: 'use-0042', active: true, corrects: null, account: 'acct-3f9a2c81d4e5b706', sessionId: 'b2c4d6e8-1a2b-4c5d-8e9f-0a1b2c3d4e01', requestId: 'req-8f21c4a9b6e34d01', attemptId: 'att-01', model: 'grok-4', category: 'total', value: 1842, unit: 'tokens', source: 'upstream', quality: 'authoritative', freshness: 'fresh', observedAt: T0 },
       { id: 'use-0043', active: true, corrects: null, account: 'acct-8b16f0a9c2d3e415', sessionId: null, requestId: null, attemptId: null, model: 'grok-4-mini', category: 'total', value: 96, unit: 'tokens', source: 'upstream', quality: 'authoritative', freshness: 'fresh', observedAt: T0 },
     ];
+    if (accountFilter) rows = rows.filter(row => row.account === accountFilter);
     return json(response, 200, { contractVersion: 'fixture', snapshotId: 'usage:fixture', items: rows, limit: 50, nextCursor: null });
   }
 
@@ -558,8 +741,10 @@ async function api(request, response, url) {
     let items = [...auditRows(), ...fixtureState.auditExtra];
     const action = url.searchParams.get('action');
     const targetType = url.searchParams.get('targetType');
+    const accountFilter = url.searchParams.get('account');
     if (action) items = items.filter(item => item.action.includes(action));
     if (targetType) items = items.filter(item => item.targetType === targetType);
+    if (accountFilter) items = items.filter(item => item.targetPseudonym === accountFilter);
     if (state === 'empty') items = [];
     return json(response, 200, { contractVersion: 'fixture', items, nextCursor: null, snapshotId: 'audit:fixture' });
   }

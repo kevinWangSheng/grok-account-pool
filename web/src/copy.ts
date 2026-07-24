@@ -219,3 +219,38 @@ export const capacityClassCopy: Record<string, string> = {
   'upstream-overload': 'upstream-overload',
   unknown: 'unknown',
 };
+
+/* ---------------- M11-T06 operator-row copy ---------------- */
+
+/**
+ * One-line list-row summary for a typed operator row. The server's
+ * attentionReason is an owner fact (authorization-*, health-*, or the first
+ * scheduler exclusion reason); it maps through the same reasonCopy table as
+ * the detail, so the row and the why-block never disagree.
+ */
+export function operatorRowSummary(row: import('./types').OperatorAccountRow): string | null {
+  if (row.administrativeState === 'draining') {
+    const active = row.load.active;
+    return `draining · ${active} bound session${active === 1 ? '' : 's'} left`;
+  }
+  if (row.administrativeState === 'disabled' || row.administrativeState === 'removed') return 'disabled by operator';
+  if (!row.attentionReason) return null;
+  return reasonCopy(row.attentionReason) ?? `Excluded (${row.attentionReason})`;
+}
+
+/**
+ * The next action an operator can take for this row (the WHAT-TO-DO line):
+ * derived from the server-computed attentionReason, never re-computed here.
+ */
+export function operatorNextAction(row: import('./types').OperatorAccountRow): { label: string; action: 'reauthorize' | 'enable' | 'review' | 'wait' | 'none'; title: string } {
+  const reason = row.attentionReason;
+  if (row.administrativeState === 'removed') return { label: 'Removed', action: 'none', title: 'Removed accounts keep their history under the anonymous id' };
+  if (row.administrativeState === 'disabled') return { label: 'Enable', action: 'enable', title: 'Enable the account to make it schedulable again' };
+  if (row.administrativeState === 'draining') return { label: 'Finish draining', action: 'review', title: 'Drain releases bound sessions, then the account can be disabled' };
+  if (reason?.startsWith('authorization-')) return { label: 'Reauthorize', action: 'reauthorize', title: reasonCopy(reason) ?? 'Reauthorize to restore serving' };
+  if (reason === 'health-cooldown') return { label: 'Wait for cooldown', action: 'wait', title: reasonCopy(reason) ?? 'Back automatically when the cooldown elapses' };
+  if (reason?.startsWith('health-')) return { label: 'Investigate', action: 'review', title: reasonCopy(reason) ?? 'Back automatically when health recovers' };
+  if (reason?.startsWith('capacity-quota-exhausted') || reason === 'capacity-quota-exhausted') return { label: 'Wait for quota reset', action: 'wait', title: reasonCopy(reason) ?? 'Serving resumes when the quota window resets' };
+  if (reason) return { label: 'Review', action: 'review', title: reasonCopy(reason) ?? `Excluded (${reason})` };
+  return { label: 'Serving', action: 'none', title: 'Eligible for scheduling' };
+}

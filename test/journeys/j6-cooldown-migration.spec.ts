@@ -73,7 +73,7 @@ test('J6 sticky session, 429 → cooldown recorded + surfaced, new traffic avoid
   await expect(cooledRow.locator('[data-status="limited"]')).toBeVisible({ timeout: 15_000 });
   await cooledRow.click();
   const detail = page.locator('[data-surface="account-detail"]');
-  await expect(detail.locator('section:has(h3:text-is("Scheduling"))')).toContainText('Cooldown until');
+  await expect(detail.locator('section:has(h3:text-is("Scheduling & bindings"))')).toContainText('Cooldown until');
 
   // New conversations avoid the cooled account and are served by the other one.
   const r5 = await sendModelRequest(request, { conversationId: uuid(), clientId, operation: 'new' });
