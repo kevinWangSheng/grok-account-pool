@@ -1,0 +1,15 @@
+2026-07-21 M07-E03 producer and offline verification record
+
+LIVE (historical single execution; not repeated by M07-V03):
+Result: runId=df359635-3cd0-4596-83c2-f79a01ab2880; completed=true; 4 routes; refreshes=0; retries=0; redactionOk=true.
+
+env -u M07_E03_LIVE_ACK node scripts/m07-e03-clean-billing-discovery.mjs
+Result: dry-run; upstreamRequestsSent=0; credentialAccesses=0; four-route fixed plan.
+
+env -u M07_E03_LIVE_ACK node scripts/m07-e03-clean-billing-discovery.mjs --verify-classification
+Result: 10/10 deterministic cases pass; networkAccess=false; credentialAccess=false.
+
+env -u M07_E03_LIVE_ACK node scripts/m07-e03-clean-billing-discovery.mjs --reanalyze
+Result: 4/4 single-lineage correlations pass; budget, conditional route and redaction pass; networkAccess=false; credentialAccess=false.
+
+No live command was run by the independent verifier.

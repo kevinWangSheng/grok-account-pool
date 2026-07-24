@@ -1,0 +1,35 @@
+{
+  "taskId": "M07-V02",
+  "date": "2026-07-21",
+  "status": "in-progress",
+  "decision": "rejected-after-fresh-reverification",
+  "accepted": false,
+  "scope": "M07-E02 source decisions only",
+  "checks": {
+    "dryRunZeroUpstream": true,
+    "offlineClassificationPassed": true,
+    "privatePermissionsPassed": true,
+    "getRouteCorrelationsPassed": 3,
+    "getRouteCorrelationsTotal": 3,
+    "rawWrapperResponsesRouteCorrelationPassed": true,
+    "originalAttemptBundleCorrelationPassed": true,
+    "crossLineageResponsesCorrelationPassed": false,
+    "uniqueRetainedSourceEstablished": false,
+    "requestCountRepresentationsIndividuallyWithinDeclaredBudget": true,
+    "requestBudgetProvenancePassed": false,
+    "redactionPassed": true,
+    "m07TestsPassed": 17,
+    "m07TestsTotal": 17,
+    "evidenceCoverageErrors": 0,
+    "evidenceSecretFindings": 0
+  },
+  "stateUpdates": {
+    "M07-E02": "in-progress",
+    "M07-T03": "draft",
+    "moduleAcceptedDecisionsUpdated": false,
+    "researchCapabilityMatrixUpdated": false,
+    "M13-V06Entered": false
+  },
+  "repair": "Offline-reconcile the contradictory 03:53Z original attempt/bundle and 03:55Z raw-wrapper responses-minimal lineages, establish one auditable source for the authorized request, align refresh-count semantics, then run another independent M07-V02 verification.",
+  "rawCleanupPerformed": false
+}

@@ -1,0 +1,105 @@
+{
+  "taskId": "M07-V02",
+  "date": "2026-07-21",
+  "networkAccess": false,
+  "credentialAccess": false,
+  "upstreamRequestsSent": 0,
+  "privateEvidencePermissions": {
+    "filesMode0600": true,
+    "directoriesMode0700": true
+  },
+  "repairedRawWrapperToLocalAndTracked": {
+    "billing-credits": {
+      "statusMatches": true,
+      "bodyHashMatches": true,
+      "bodyBytesMatch": true,
+      "fieldPathTypesMatch": true,
+      "numericShapesValid": true,
+      "periodShapeValid": true,
+      "allowlistedHeadersMatch": true
+    },
+    "billing": {
+      "statusMatches": true,
+      "bodyHashMatches": true,
+      "bodyBytesMatch": true,
+      "fieldPathTypesMatch": true,
+      "numericShapesValid": true,
+      "periodShapeValid": true,
+      "allowlistedHeadersMatch": true
+    },
+    "user-subscription": {
+      "statusMatches": true,
+      "bodyHashMatches": true,
+      "bodyBytesMatch": true,
+      "fieldPathTypesMatch": true,
+      "planPresenceAndTypeValid": true,
+      "capabilityTypesValid": true,
+      "allowlistedHeadersMatch": true
+    },
+    "responses-minimal": {
+      "retainedCaptureMatchesOfflineReanalysis": true,
+      "statusMatchesTracked": true,
+      "bodyHashMatchesTracked": true,
+      "bodyBytesMatchTracked": true,
+      "fieldPathTypesMatchTracked": true,
+      "requiredUsageNumericShapesValid": true,
+      "allowlistedHeadersMatch": true,
+      "resetHeaderAbsent": true,
+      "trackedMissingFieldPathCount": 0
+    }
+  },
+  "originalAttemptCaptureToSanitizedBundle": {
+    "captureWindow": "03:53Z",
+    "routeCount": 4,
+    "statusMatches": 4,
+    "bodyHashMatches": 4,
+    "bodyBytesMatch": 4,
+    "observedAtMatches": 4,
+    "pass": true
+  },
+  "crossLineageComparison": {
+    "rawWrapperWindow": "03:55Z",
+    "getRouteBodyHashMatches": 3,
+    "getRouteBodyHashTotal": 3,
+    "responsesMinimalBodyHashMatches": false,
+    "responsesMinimalBodyBytesMatch": false,
+    "trackedObservedAtFromOriginalLineage": true,
+    "trackedResponsesBodyMetadataFromRawWrapperLineage": true,
+    "uniqueRetainedSourceEstablished": false
+  },
+  "requestBudget": {
+    "authorizedRequests": 4,
+    "recordedRequests": 4,
+    "onePerRoute": true,
+    "credentialRefreshesOriginalBundle": 1,
+    "credentialRefreshesTrackedBudget": 1,
+    "credentialRefreshesReanalysisBudget": 0,
+    "refreshCountRepresentationsAgree": false,
+    "retryRequests": 0,
+    "representationsIndividuallyWithinDeclaredBudget": true,
+    "provenanceUniquelyEstablished": false
+  },
+  "offlineClassification": {
+    "cases": 9,
+    "passed": 9,
+    "includes": [
+      "204",
+      "401",
+      "403",
+      "404",
+      "429",
+      "5xx",
+      "malformed-json",
+      "timeout",
+      "network-error"
+    ]
+  },
+  "redaction": {
+    "offlineReanalysisPassed": true,
+    "repositoryEvidenceScanPassed": true,
+    "secretFindings": 0
+  },
+  "pass": false,
+  "defectOwner": "M07-E02 retained-source lineage reconciliation",
+  "defect": "responses-minimal original attempt/bundle body conflicts with repaired raw-wrapper/local/tracked body"
+}

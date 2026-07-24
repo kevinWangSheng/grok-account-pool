@@ -1,15 +1,15 @@
 # M07-T03 — Grok billing, quota history, and eligible projections
 
-Status: draft
+Status: executed
 Module: M07
 Requirements: M07-R01, M07-R02, M07-R03, M07-R06, M07-R07, M07-R08
-Depends on: M07-E02 accepted with at least one supported/conditional quota window; M07-T01/T02 accepted; M09 persistence contracts
+Depends on: M07-E03 accepted by M07-V03 with at least one supported/conditional quota window; M07-T01/T02 accepted; M09 persistence contracts
 Verified by: M13-V06
 Test plan: [DSH-U07/DB](../../../DASHBOARD_TEST_PLAN.md#m07-unitintegration)
 
 ## What to build
 
-Implement provider-scoped collection and normalization of the exact M07-E02-accepted CLI billing/rate-limit
+Implement provider-scoped collection and normalization of the exact M07-E03/V03-accepted CLI billing/rate-limit
 signals, persist quota-window history, expose current/history aggregates, detect reset boundaries, and
 produce depletion/pace only when declared prerequisites are satisfied.
 
@@ -37,7 +37,7 @@ No projection may combine units across these domains.
 - Extend `src/accounting/query-service.mjs` and reconciliation code with current window, history, aggregate,
   reset detection and projection eligibility.
 - Wire bounded refresh on account authorization/refresh, periodic observation, explicit management refresh,
-  and post-response header ingestion as supported by M07-E02. Deduplicate concurrent refresh per account.
+  and post-response header ingestion as supported by M07-E03/V03. Deduplicate concurrent refresh per account.
 - Do not add UI or management HTTP response shaping in this task.
 
 ## Expected behavior
@@ -54,7 +54,7 @@ No projection may combine units across these domains.
 
 ## How to verify
 
-Use a programmable upstream, fake clock and isolated SQLite. Replay sanitized M07-E02 structures plus
+Use a programmable upstream, fake clock and isolated SQLite. Replay sanitized M07-E03 structures plus
 independently authored negative payloads. Independently recompute every aggregate and projection from rows.
 
 Commands expected after implementation:
@@ -96,6 +96,43 @@ migration failure restores the generated pre-migration backup; never use `git re
 
 Update M07 accepted decisions/coverage, M10 quota schema input contract, M04 capacity input notes and the
 research capability matrix with only verified fields.
+
+Readiness update 2026-07-21: M07-V03 accepted the clean E03 source contract. Implementation may consume
+ordered billing-period metadata, provider-scoped subscription labels and the explicitly conditional
+history/on-demand/cost/rate-limit shapes. Unknown units remain provider-raw unknown; cost ticks are not USD;
+reset headers and plan-specific exhaustion are unavailable; projections still require multiple ordered
+same-period observations and every prerequisite declared above. Product acceptance remains M13-V06.
+
+## Execution record 2026-07-24
+
+Built this session:
+
+- Management-refresh trigger wired as a domain service method: `AccountManagementService.refreshQuota`
+  (`src/accounts/management-service.mjs`) resolves the pseudonymous handle, calls the collector with trigger
+  `management-refresh`, and returns a sanitized per-route summary (no raw account id, no bodies). Threaded through
+  `src/management/runtime-services.mjs` and `src/runtime/application.mjs`. No HTTP route/contract op added, per
+  the task's prohibition on response shaping.
+- Fixed a latent collector defect: `#ingestRoute` iterated `normalized.metrics` for every route, but the
+  `user-subscription` normalizer returns no `metrics` array — any successful subscription-tier response threw
+  inside the ingest transaction. Now `normalized.metrics ?? []` (`src/accounting/grok-quota.mjs`). This would
+  have failed in production, not only tests.
+- New `test/m07-t03-quota.test.mjs` (28 tests): normalizer shapes/negatives/drift, route classification
+  (401-refresh-once, 403/404, 429, 502-retry-once, timeout, malformed), partial success, concurrency dedup,
+  header ingestion, idempotency + late correction, restart, monotonic progression, reset rollover, stale
+  transition, projection (0/1/2 samples, zero-burn, reset-elapsed, missing-capacity, precedence, pace),
+  aggregates, management-refresh trigger recording, redaction scan, and an in-file v5→v6 migration test with
+  pre-migration backup.
+
+Verification: `npm run check` (exit 0); `node --test test/m07-t03-quota.test.mjs` (28/28);
+`npm run test:m07` (52/52); `npm run test:m09` (41/41); `npm test` (399/400).
+
+Executed-flip withheld: the single full-suite failure is `test/m01-gateway.test.mjs:346`, which asserts
+`health.schemaVersion === 5` while the working tree's `currentSchemaVersion` is 6 (the M07-T03 quota-window
+bump). That assertion is stale collateral of the already-landed v6 schema change, read from
+`src/runtime/lifecycle.mjs:78`; none of this session's edits touch that path. Corrected 2026-07-24 (`test/m01-gateway.test.mjs` now asserts
+`currentSchemaVersion`); the full suite is 400/400 and Status is `executed`. M13-V06 product acceptance remains open.
+
+Evidence: `evidence/M07-T03/index.md`.
 
 ## Completion condition
 

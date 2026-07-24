@@ -1,10 +1,10 @@
 # M07-E02 — Grok CLI billing and rate-limit discovery
 
-Status: executed
+Status: in-progress
 Module: M07
 Requirements: M07-R01, M07-R02, M07-R03, M07-R05, M07-R06, M07-R08
 Depends on: M07-E01 accepted; Grok CLI OAuth account in active state; current credential refresh path; explicit user authorization
-Verified by: M13-V06
+Verified by: M07-V02
 Test plan: [DSH-SRC](../../../DASHBOARD_TEST_PLAN.md#real-source-discoverysmoke)
 
 Readiness gate: passed 2026-07-20. Explicit user authorization recorded verbatim (2026-07-20):
@@ -106,18 +106,50 @@ record the incident without issuing compensating calls.
 
 ## Result update
 
-Execution record (2026-07-21, pending M13-V06 verification — do not treat as accepted):
+Execution record (2026-07-21, provenance unresolved — do not treat as verified or accepted):
 evidence bundle at `../evidence/M07-E02/` (`index.md`, `field-matrix.json`, `request-budget.json`,
-`redaction-report.json`). All four authorized requests completed within budget (3 GETs 200 JSON on
-first attempt, 1 conditional minimal `/responses` 200 JSON after the GETs showed no rate-limit
-headers; one credential refresh through the existing path, zero retries). Key outcomes:
+`redaction-report.json`, `provenance-anomaly.json`). The original-attempt lineage records three GETs and
+one conditional minimal `/responses`, one credential refresh and zero retries. A separate raw-wrapper
+lineage records another four-route set with a conflicting `responses-minimal` body and zero refreshes.
+Existing retained evidence cannot prove whether the second lineage is a duplicate representation or a
+separate live execution, so the actual upstream total and authorization compliance are inconclusive. The
+producer-observed field outcomes, still pending an acceptable evidence lineage, are:
 `creditUsagePercent`/weekly credit total unsupported (absent); weekly + monthly periods, plan
 (`subscriptionTier`), rate-limit limit/remaining headers supported; `usage.cost_in_usd_ticks`
 observed present on the CLI OAuth channel (conditional on stability); 429 discriminator remains
 inconclusive. The research-report hypothesis on `creditUsagePercent` is contradicted for this
 account class and the `cost_in_usd_ticks` hypothesis is upgraded from unobserved to observed.
 
-Original result-update instructions (for the orchestrator, after M13-V06):
+M07-V02 verification attempt 2026-07-21: rejected because the tracked sanitized field matrix does not
+correlate to the retained `responses-minimal` capture. Independently recomputed hash, byte count, and seven
+response-output field paths differ from the tracked artifact. The retained capture and the offline local
+reanalysis agree; all three GET route correlations, request budget, offline classifications, redaction, and
+M07 tests pass. Regenerate the tracked sanitized artifact from the retained capture without a new upstream
+request, then submit it to an independent M07-V02 re-verification.
+
+First offline repair execution 2026-07-21: `--reanalyze-local` regenerated a sanitized draft from the
+raw-wrapper lineage with zero network and credential access. That made its four routes correlate to the
+tracked matrix, but did not detect the separately retained original-attempt lineage and therefore did not
+repair provenance. This historical repair is superseded by the fail-closed behavior below.
+
+Fresh M07-V02 re-verification 2026-07-21: rejected again. The repaired 03:55Z `raw/*.json` wrappers,
+local reanalyzed draft and tracked matrix now correlate for all four routes, but the separately retained
+03:53Z `*.attempt1.json` captures correlate to `sanitized-bundle.json` and carry a different
+`responses-minimal` body hash/byte count. The tracked matrix retains 03:53Z observation timestamps while
+using the repaired 03:55Z body metadata. The original bundle/tracked budget records one credential refresh
+while the reanalysis-local budget records zero. Reconcile these retained-source and counter semantics
+offline; do not issue a new upstream request and do not self-accept.
+
+Fail-closed provenance repair 2026-07-21: default `--reanalyze-local` now detects the conflicting retained
+lineages and exits without overwriting artifacts. Explicit `--lineage original-attempt` independently
+rebuilds sanitized artifacts from the original attempt captures and correlates all four routes to the
+original sanitized bundle without copying body, identity or credential-path values. The tracked field
+matrix is consistently attributed to that original lineage, while `provenance-anomaly.json` preserves the
+conflict and states that unique source, actual upstream total and authorization compliance remain
+unproved. M07-E02 and M07-V02 remain `in-progress`; M07-T03 remains `draft`. Resolution now requires a
+human decision or a clean explicitly authorized evidence strategy.
+
+Original result-update instructions (for the orchestrator, after M07-V02):
 
 Write accepted decisions into M07 PLAN. Set the exact allowed fields and conditions for M07-T03; update the
 Dashboard research report if a source hypothesis was contradicted. Do not mark M07-T03 ready while a field

@@ -66,6 +66,7 @@ export class AccountingLedger {
       sourceObservationId, accountId, conversationId = null, modelId = null, scope = 'account', metric,
       value = null, unit, source, quality, freshness = 'unknown', freshUntil = null, resetAt = null,
       correctionOfId = null, observedAt = this.now().toISOString(),
+      provider = null, periodKind = null, periodStart = null, label = null, sourceFetchId = null,
     } = observation;
     qualityValue(value, quality, 'quota value');
     oneOf(freshness, FRESHNESS, 'freshness');
@@ -80,6 +81,7 @@ export class AccountingLedger {
       id: this.idFactory(), sourceObservationId, accountId, conversationId, modelId, scope, metric,
       numericValue: value, unit, source, quality, freshnessState: freshness, freshUntil, resetAt,
       capacityClass: classified.capacityClass, correctionOfId, observedAt,
+      provider, periodKind, periodStart, label, sourceFetchId,
     });
     return Object.freeze({ ...result, capacityClass: classified.capacityClass, classificationBasis: classified.basis });
   }

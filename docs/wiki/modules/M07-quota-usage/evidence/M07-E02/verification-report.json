@@ -1,0 +1,55 @@
+{
+  "taskId": "M07-E02",
+  "status": "in-progress",
+  "fieldDecisionStatus": "blocked-by-unresolved-provenance",
+  "authorization": {
+    "declaredMaximumRequests": 4,
+    "actualUpstreamRequestTotalProvable": false,
+    "authorizationComplianceProvable": false
+  },
+  "retainedLineages": {
+    "original-attempt": {
+      "routeRecords": 4,
+      "bundleCorrelationPassed": true,
+      "recordedCredentialRefreshes": 1
+    },
+    "raw-wrapper": {
+      "routeRecords": 4,
+      "localDraftCorrelationPassed": true,
+      "recordedCredentialRefreshes": 0
+    },
+    "crossLineage": {
+      "getBodyMatches": 3,
+      "getBodyTotal": 3,
+      "responsesMinimalBodyMatches": false,
+      "uniqueRetainedSourceEstablished": false
+    }
+  },
+  "offlineVerification": {
+    "dryRunUpstreamRequests": 0,
+    "classificationCases": 9,
+    "classificationPassed": 9,
+    "testCases": 4,
+    "testPassed": 4,
+    "networkAccess": false,
+    "credentialAccess": false
+  },
+  "offlineLineageRepair": {
+    "defaultConflictDetectionFailClosed": true,
+    "defaultConflictDetectionWritesArtifacts": false,
+    "explicitOriginalLineageRouteCorrelationsPassed": 4,
+    "explicitOriginalLineageRouteCorrelationsTotal": 4,
+    "sanitizedOutputContainsRawOrIdentityValues": false,
+    "trackedMatrixAttributedTo": "original-attempt",
+    "provenanceResolved": false
+  },
+  "redaction": {
+    "findings": 0,
+    "rawCapturesTracked": false,
+    "repositoryEvidenceContainsRawIdentityOrCredential": false
+  },
+  "verifier": "M07-V02",
+  "accepted": false,
+  "rawCleanupPerformed": false,
+  "nextBoundary": "human decision or clean explicitly authorized evidence strategy"
+}

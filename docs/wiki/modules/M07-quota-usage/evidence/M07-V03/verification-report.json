@@ -1,0 +1,38 @@
+{
+  "taskId": "M07-V03",
+  "date": "2026-07-21",
+  "runId": "df359635-3cd0-4596-83c2-f79a01ab2880",
+  "status": "accepted",
+  "decision": "pass",
+  "accepted": true,
+  "checks": {
+    "singleLineage": true,
+    "routeCorrelationsPassed": 4,
+    "routeCorrelationsTotal": 4,
+    "budgetPassed": true,
+    "conditionalRoutePassed": true,
+    "permissionsPassed": true,
+    "redactionPassed": true,
+    "e02IsolationPassed": true,
+    "sourceRestrictionsComplete": true,
+    "m07CoreTestsPassed": 14,
+    "m07CoreTestsTotal": 14,
+    "e03SelectedOfflineTestsPassed": 4,
+    "e03SelectedOfflineTestsTotal": 4,
+    "evidenceCoverageErrors": 0,
+    "evidenceSecretFindings": 0,
+    "repositorySyntaxCheckPassed": true,
+    "diffCheckPassed": true,
+    "networkAccess": false,
+    "credentialAccess": false
+  },
+  "stateUpdates": {
+    "M07-E03": "accepted",
+    "M07-V03": "accepted",
+    "M07-T03": "ready",
+    "M07-E02": "in-progress",
+    "M07-V02": "in-progress",
+    "M13-V06Entered": false
+  },
+  "rawCleanupPerformed": false
+}

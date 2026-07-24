@@ -119,6 +119,7 @@ export class AssembledRequestGateway {
     eventIngestor = null, accountPseudonymizer = null, accountingLedger = null, fetchImpl = fetch,
     tokenAuth = 'xai-grok-cli', now = () => new Date(), maxFrameBytes = 1024 * 1024,
     credentialRefresher = null,
+    quotaCollector = null,
   } = {}) {
     if (!runtime || !store || !sessionService || !schedulerService || !credentialVault || !config || typeof upstreamBaseUrl !== 'string') {
       throw new GatewayError('gateway-config-invalid', 'gateway dependencies are incomplete');
@@ -139,6 +140,7 @@ export class AssembledRequestGateway {
     this.now = now;
     this.maxFrameBytes = maxFrameBytes;
     this.credentialRefresher = credentialRefresher;
+    this.quotaCollector = quotaCollector;
   }
 
   // Access tokens are short-lived (~15 min); the stored one is routinely stale by the time a
@@ -315,6 +317,7 @@ export class AssembledRequestGateway {
       emitOperational({ eventType: 'scheduler.binding.changed', producer: 'M04', sourceObservationId: `gateway-binding:${schedulerAdmission.admission.id}`, data: { state: binding.state, reasonCode: schedulerAdmission.bindingCreated ? 'first-assignment' : 'durable-affinity', version: binding.version } });
       ingest(conversation.event);
       let result;
+      let upstreamResponseHeaders = null;
       await this.#withAccessToken(activeAdmission.account_id, async accessToken => {
         let adapted;
         try {
@@ -343,6 +346,7 @@ export class AssembledRequestGateway {
           requestTimeoutMs: limits.requestTimeoutMs,
           idleTimeoutMs: this.config.idleStreamTimeoutMs,
           maxFrameBytes: this.maxFrameBytes,
+          onHeaders: headers => { upstreamResponseHeaders = headers; },
           now: () => this.now().toISOString(),
         });
       });
@@ -367,6 +371,18 @@ export class AssembledRequestGateway {
           this.sessions.linkUsage({ conversationId: conversation.identity.conversationId, usageObservationId: row.id });
           if (this.eventIngestor && this.accountPseudonymizer) this.eventIngestor.ingest(usageObservationEvent(this.store.getUsageObservation(row.id), { sequence: sequence++, pseudonymizer: this.accountPseudonymizer }));
         }
+      }
+      // M07-T03: response-scoped rate-limit header ingestion (E03/V03 allowlist only).
+      // Never blocks or alters the request path, and never feeds scheduler failure state.
+      if (this.quotaCollector && upstreamResponseHeaders) {
+        try {
+          this.quotaCollector.ingestResponseHeaders({
+            accountId: activeAdmission.account_id,
+            headers: upstreamResponseHeaders,
+            correlationId: `${conversation.context.requestId}:${attemptId}`,
+            observedAt: this.now().toISOString(),
+          });
+        } catch {}
       }
       if (turnStarted) this.sessions.complete({ turnId: conversation.identity.turnId, outcome: failed ? (classification === 'cancellation' ? 'cancelled' : 'failed') : 'completed' });
       if (failed) {

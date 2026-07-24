@@ -1,0 +1,65 @@
+{
+  "taskId": "M07-E03",
+  "runId": "df359635-3cd0-4596-83c2-f79a01ab2880",
+  "scope": "single CLI OAuth subscription account class and single completed run",
+  "routes": {
+    "billing-credits": {
+      "method": "GET",
+      "status": 200,
+      "observedAt": "2026-07-21T09:40:30.975Z",
+      "bodySha256": "fe019c2fdc1ffdc253acd50d15392b6507899801d3384fabce93667a3bf84cae",
+      "bodyBytes": 413,
+      "fieldPathTypeCount": 16,
+      "fieldPathTypeSetSha256": "e9a501056bee96f22530478c4b00db1382b5daa59a733799115fcceaee0abdad",
+      "allowlistedResponseHeaders": []
+    },
+    "billing": {
+      "method": "GET",
+      "status": 200,
+      "observedAt": "2026-07-21T09:40:31.557Z",
+      "bodySha256": "dcd807ad966ce3a16d4e9ea8e46e34a0563b38573a815407ebb737cd881c7959",
+      "bodyBytes": 529,
+      "fieldPathTypeCount": 21,
+      "fieldPathTypeSetSha256": "818c1ffced117d78d6be8c71cd359ad3d80aab8ef00554b8653178e8481612f4",
+      "allowlistedResponseHeaders": []
+    },
+    "user-subscription": {
+      "method": "GET",
+      "status": 200,
+      "observedAt": "2026-07-21T09:40:31.907Z",
+      "bodySha256": "749cc16768596c2eaad1938ed2da7f7eff5135b2e8f3a6bbd6c325ff5f627696",
+      "bodyBytes": 617,
+      "fieldPathTypeCount": 21,
+      "fieldPathTypeSetSha256": "7d1dd4bd50d4e573edd67dfbf398ec0592fe78ff052c677760c59b4610f452e2",
+      "allowlistedResponseHeaders": []
+    },
+    "responses-minimal": {
+      "method": "POST",
+      "status": 200,
+      "observedAt": "2026-07-21T09:40:33.180Z",
+      "bodySha256": "8821a26897b953890a3db24630d8d68cb34248b14bb6e43f3960781370dc9b21",
+      "bodyBytes": 1411,
+      "fieldPathTypeCount": 66,
+      "fieldPathTypeSetSha256": "231a06b73e51cfa72bff23b15b8159cb91f86d603a26069fd74961d723ea77ff",
+      "allowlistedResponseHeaders": [
+        { "name": "x-ratelimit-limit-requests", "shape": "integer" },
+        { "name": "x-ratelimit-limit-tokens", "shape": "integer" },
+        { "name": "x-ratelimit-remaining-requests", "shape": "integer" },
+        { "name": "x-ratelimit-remaining-tokens", "shape": "integer" },
+        { "name": "x-request-id", "shape": "opaque-string" },
+        { "name": "x-zero-data-retention", "shape": "boolean-string" }
+      ]
+    }
+  },
+  "candidateFields": [
+    { "field": "billing current period start/end", "route": "billing-credits+billing", "type": "timestamp strings", "outcome": "supported-observation" },
+    { "field": "billing history shape", "route": "billing", "type": "array with nonnegative numeric leaves", "outcome": "conditional-unit-unknown" },
+    { "field": "on-demand cap/used and prepaid balance", "route": "billing-credits", "type": "finite nonnegative numbers", "outcome": "conditional-unit-unknown" },
+    { "field": "subscriptionTier", "route": "user-subscription", "type": "nonempty string", "outcome": "supported-label-only" },
+    { "field": "input/output/reasoning/cached/total tokens", "route": "responses-minimal", "type": "finite nonnegative numbers", "outcome": "supported-single-nonstreaming-observation" },
+    { "field": "usage.cost_in_usd_ticks", "route": "responses-minimal", "type": "finite nonnegative number", "outcome": "conditional-presence-only" },
+    { "field": "request/token limit and remaining", "route": "responses-minimal headers", "type": "integer strings", "outcome": "conditional-response-scoped" },
+    { "field": "rate-limit reset header", "route": "responses-minimal headers", "type": "absent", "outcome": "inconclusive-unverified" },
+    { "field": "plan-specific exhaustion discriminator", "route": "none", "type": "not observed", "outcome": "inconclusive-unverified" }
+  ]
+}

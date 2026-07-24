@@ -1,0 +1,19 @@
+{
+  "taskId": "M07-E03",
+  "runId": "df359635-3cd0-4596-83c2-f79a01ab2880",
+  "producerState": "executed",
+  "singleLineage": true,
+  "singleLock": true,
+  "singleCompletedMarker": true,
+  "routeCorrelationsPassed": 4,
+  "routeCorrelationsTotal": 4,
+  "attemptsExactlyOnce": true,
+  "credentialPreflightRefreshes": 0,
+  "retries": 0,
+  "privateFilesMode0600": true,
+  "privateDirectoriesMode0700": true,
+  "redactionPassed": true,
+  "e02PrivateEvidenceTouched": false,
+  "accepted": false,
+  "verifiedBy": "M07-V03"
+}

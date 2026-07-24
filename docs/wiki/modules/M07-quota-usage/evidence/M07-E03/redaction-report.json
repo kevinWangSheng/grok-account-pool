@@ -1,0 +1,14 @@
+{
+  "taskId": "M07-E03",
+  "runId": "df359635-3cd0-4596-83c2-f79a01ab2880",
+  "privateSanitizedScanPassed": true,
+  "trackedPacketScanPassed": true,
+  "forbiddenKeysPresent": false,
+  "responseValuesPresent": false,
+  "identityValuesPresent": false,
+  "tokenOrCredentialValuesPresent": false,
+  "emailValuesPresent": false,
+  "privateCredentialPathsPresent": false,
+  "findings": 0,
+  "rawCapturesTracked": false
+}

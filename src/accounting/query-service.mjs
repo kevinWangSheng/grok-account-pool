@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 
+import { AccountingReconciler } from './reconciliation.mjs';
+
 export const accountingQueryContractVersion = 'grok-pool-accounting-query/v1';
 
 export class AccountingQueryError extends Error {
@@ -203,9 +205,55 @@ export class AccountingQueryService {
       .map(row => Object.freeze({ id: row.id, active: true, corrects: row.correction_of_id, account: this.#account(row.account_id), sessionId: row.conversation_id,
         model: row.model_id, scope: row.scope, metric: row.metric, value: row.numeric_value, unit: row.unit, source: row.source,
         quality: row.quality, freshness: row.freshness_state, capacityClass: row.capacity_class, observedAt: row.observed_at,
-        freshUntil: row.fresh_until, resetAt: row.reset_at }));
+        freshUntil: row.fresh_until, resetAt: row.reset_at,
+        provider: row.provider, periodKind: row.period_kind, periodStart: row.period_start, label: row.label, sourceFetchId: row.source_fetch_id }));
     const result = this.#page('quota', rows, filters, input);
     return Object.freeze({ ...result, quality: worstQuality(this.#activeQuota().filter(row => this.#matches(row, filters))),
       freshness: worstFreshness(this.#activeQuota().filter(row => this.#matches(row, filters))) });
+  }
+
+  // M07-T03: provider quota windows, collection status and subscription-credit
+  // projection for management consumers (M10). Domain formulas stay in the
+  // reconciler; this service only resolves the pseudonymous account handle.
+  #reconciler() {
+    this.reconcilerInstance ??= new AccountingReconciler({ store: this.store, now: this.now });
+    return this.reconcilerInstance;
+  }
+
+  #accountIdForHandle(handle) {
+    if (typeof handle !== 'string' || !/^acct-[0-9a-f]{16}$/.test(handle)) throw new AccountingQueryError('accounting-query-account-invalid', 'account filter must be an opaque account handle');
+    let afterId = '';
+    for (;;) {
+      const page = this.store.listAccounts({ afterId, limit: 100 });
+      const match = page.find(account => this.#account(account.id) === handle);
+      if (match) return match.id;
+      if (page.length < 100) break;
+      afterId = page.at(-1).id;
+    }
+    throw new AccountingQueryError('accounting-query-account-unknown', 'account handle does not resolve to a stored account');
+  }
+
+  quotaWindows({ account, provider = 'grok-cli-oauth', at = this.now().toISOString() } = {}) {
+    const accountId = this.#accountIdForHandle(account);
+    const { accountId: rawId, ...windows } = this.#reconciler().quotaWindows({ accountId, provider, at });
+    return Object.freeze({ ...windows, account });
+  }
+
+  quotaCollectionStatus({ account, provider = 'grok-cli-oauth' } = {}) {
+    const accountId = this.#accountIdForHandle(account);
+    const { accountId: rawId, ...status } = this.#reconciler().quotaCollectionStatus({ accountId, provider });
+    return Object.freeze({ ...status, account });
+  }
+
+  quotaAggregates({ account, provider = 'grok-cli-oauth', at = this.now().toISOString() } = {}) {
+    const accountId = this.#accountIdForHandle(account);
+    const { accountId: rawId, ...aggregates } = this.#reconciler().quotaAggregates({ accountId, provider, at });
+    return Object.freeze({ ...aggregates, account });
+  }
+
+  quotaProjection({ account, provider = 'grok-cli-oauth', metric = 'subscription-credit.monthly.used-percent', at = this.now().toISOString() } = {}) {
+    const accountId = this.#accountIdForHandle(account);
+    const { accountId: rawId, ...projection } = this.#reconciler().projectSubscriptionCredit({ accountId, provider, metric, at });
+    return Object.freeze({ ...projection, account });
   }
 }

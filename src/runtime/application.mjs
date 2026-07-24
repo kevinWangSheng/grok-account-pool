@@ -3,18 +3,21 @@ import http from 'node:http';
 import path from 'node:path';
 
 import { AccountingLedger } from '../accounting/ledger.mjs';
+import { GrokQuotaCollector } from '../accounting/grok-quota.mjs';
 import { createManagementRuntimeServices } from '../management/runtime-services.mjs';
 import { attachManagementClientError, createManagementHandler } from '../management/transport.mjs';
 import { createManagementWebHandler } from '../management/web-assets.mjs';
 import { AccountPseudonymizer, EventIngestor } from '../observability/events.mjs';
 import { LiveEventHub } from '../observability/query.mjs';
 import { SchedulerPolicy } from '../scheduling/policy.mjs';
+import { PoolPolicyService } from '../scheduling/pool-policy-service.mjs';
 import { SchedulerService } from '../scheduling/service.mjs';
 import { CredentialVault } from '../security/credential-vault.mjs';
 import { FileMasterKeyProvider } from '../security/key-provider.mjs';
 import { SessionService } from '../sessions/service.mjs';
 import { Phase2Store } from '../storage/store.mjs';
 import { AssembledRequestGateway } from './gateway.mjs';
+import { createGrokBillingProbe } from './grok-billing-probe.mjs';
 import { RuntimeLifecycle } from './lifecycle.mjs';
 
 export const phase2ApplicationContractVersion = 'grok-pool-phase2-application/v1';
@@ -57,11 +60,13 @@ export async function startPhase2Application({
   managementSecretWriter = async () => {},
   managementSecretConfigured = () => false,
   managementWebRoot = path.resolve('dist/web'),
+  quotaCollector = null,
 } = {}) {
   if (!config || typeof upstreamBaseUrl !== 'string' || !upstreamBaseUrl || (typeof pseudonymKey !== 'string' && !Buffer.isBuffer(pseudonymKey)) || pseudonymKey.length < 16) {
     throw new TypeError('phase2 application configuration is incomplete');
   }
-  let store = null; let vault = null; let server = null; let managementServer = null; let gateway = null; let sessions = null; let schedulerService = null; let management = null;
+  let store = null; let vault = null; let server = null; let managementServer = null; let gateway = null; let sessions = null; let poolPolicyService = null; let schedulerService = null; let management = null;
+  let quotaTimer = null; let activeQuotaCollector = quotaCollector;
   const module = {
     name: 'phase2-request-gateway',
     async start() {
@@ -70,11 +75,55 @@ export async function startPhase2Application({
         store = await Phase2Store.open({ dataDir: config.dataDir, lease: runtime.lease, acquireLease: false, now });
         vault = await CredentialVault.open({ store, keyProvider, now });
         sessions = new SessionService({ store, now });
-        schedulerService = new SchedulerService({ store, policy: new SchedulerPolicy({ seed: 'phase2-application' }), now, ...scheduler });
+        poolPolicyService = new PoolPolicyService({ store, now });
+        schedulerService = new SchedulerService({ store, policy: new SchedulerPolicy({ seed: 'phase2-application' }), poolPolicyService, now, ...scheduler });
         const pseudonymizer = new AccountPseudonymizer(pseudonymKey);
         const liveHub = new LiveEventHub({ latestCursor: store.eventDiagnostics().latestCursor });
         const derivedKey = label => crypto.createHmac('sha256', managementProtectionKey).update(label).digest();
         const activeOAuthService = oauthServiceFactory ? await oauthServiceFactory({ store, vault, keyProvider, now }) : oauthService;
+        // M07-T03: provider-scoped quota collection. The ledger instance is shared with
+        // the gateway; the collector deduplicates concurrent refreshes per account and
+        // never touches scheduler capacity state.
+        const accountingLedger = new AccountingLedger({ store, now });
+        if (!activeQuotaCollector) {
+          activeQuotaCollector = new GrokQuotaCollector({
+            store, ledger: accountingLedger,
+            probe: createGrokBillingProbe({ vault, fetchImpl, upstreamBaseUrl }),
+            credentialRefresher: activeOAuthService ? accountId => activeOAuthService.refresh(accountId) : null,
+            now,
+          });
+        }
+        const refreshWithQuota = activeOAuthService ? async accountId => {
+          const result = await activeOAuthService.refresh(accountId);
+          activeQuotaCollector.collectAccount(accountId, { trigger: 'authorization' }).catch(() => {});
+          return result;
+        } : null;
+        // Methods must be re-bound to the real instance: forwarding them with the proxy
+        // as receiver fails the private-field brand check inside the OAuth service class.
+        const quotaAwareOAuthService = activeOAuthService && refreshWithQuota
+          ? new Proxy(activeOAuthService, {
+            get: (target, property) => {
+              if (property === 'refresh') return refreshWithQuota;
+              const value = Reflect.get(target, property, target);
+              return typeof value === 'function' ? value.bind(target) : value;
+            },
+          })
+          : activeOAuthService;
+        const collectAll = async () => {
+          let afterId = '';
+          for (;;) {
+            const page = store.listAccounts({ afterId, limit: 100 });
+            for (const account of page) {
+              if (account.administrative_state !== 'enabled' || account.authorization_state !== 'authorized') continue;
+              await activeQuotaCollector.collectAccount(account.id, { trigger: 'periodic' }).catch(() => {});
+            }
+            if (page.length < 100) break;
+            afterId = page.at(-1).id;
+          }
+        };
+        const quotaIntervalMs = Number.isSafeInteger(config.quotaObservationIntervalMs) && config.quotaObservationIntervalMs > 0 ? config.quotaObservationIntervalMs : 900_000;
+        quotaTimer = setInterval(() => { void collectAll(); }, quotaIntervalMs);
+        quotaTimer.unref();
         // Lazily resolved so it reflects the actually-bound model port even when
         // config.modelPort is 0; the model server binds below before any request lands.
         const modelOrigin = () => {
@@ -84,16 +133,17 @@ export async function startPhase2Application({
         };
         management = createManagementRuntimeServices({
           store, vault, keyProvider, runtime, config, pseudonymizer, pseudonymKey, schedulerService, sessionService: sessions,
-          oauthService: activeOAuthService, liveHub, cursorKey: derivedKey('cursor'), handleKey: derivedKey('handle'),
+          oauthService: quotaAwareOAuthService, quotaCollector: activeQuotaCollector, liveHub, cursorKey: derivedKey('cursor'), handleKey: derivedKey('handle'),
           confirmationKey: derivedKey('restore-confirmation'), restoreExecutor: managementRestoreExecutor,
           restoreOrchestrator: managementRestoreOrchestrator, secretWriter: managementSecretWriter,
           secretConfigured: managementSecretConfigured, modelOrigin, now,
         });
         gateway = new AssembledRequestGateway({
           runtime, store, sessionService: sessions, schedulerService, credentialVault: vault,
-          accountingLedger: new AccountingLedger({ store, now }), eventIngestor: new EventIngestor(store, { liveHub }),
+          accountingLedger, eventIngestor: new EventIngestor(store, { liveHub }),
           accountPseudonymizer: pseudonymizer, upstreamBaseUrl, config, fetchImpl, now,
-          credentialRefresher: activeOAuthService ? accountId => activeOAuthService.refresh(accountId) : null,
+          credentialRefresher: refreshWithQuota,
+          quotaCollector: activeQuotaCollector,
         });
         server = http.createServer({ maxHeaderSize: config.headerBytes }, gateway.handle);
         await listen(server, { host: config.host, port: config.modelPort });
@@ -114,20 +164,24 @@ export async function startPhase2Application({
           web: createManagementWebHandler({ webRoot: managementWebRoot }),
         });
       } catch (error) {
+        if (quotaTimer) { clearInterval(quotaTimer); quotaTimer = null; }
         await close(managementServer); managementServer = null;
         await close(server); server = null;
         vault?.close(); vault = null;
         await store?.close(); store = null;
+        poolPolicyService = null;
         management = null;
         throw error;
       }
     },
     async check() { return { ready: Boolean(store && vault && server?.listening && managementServer?.listening) }; },
     async stop() {
+      if (quotaTimer) { clearInterval(quotaTimer); quotaTimer = null; }
       await close(managementServer); managementServer = null;
       await close(server); server = null;
       vault?.close(); vault = null;
       await store?.close(); store = null;
+      poolPolicyService = null;
       management = null;
     },
   };
@@ -152,8 +206,10 @@ export async function startPhase2Application({
     get vault() { return vault; },
     get gateway() { return gateway; },
     get sessions() { return sessions; },
+    get poolPolicy() { return poolPolicyService; },
     get scheduler() { return schedulerService; },
     get management() { return management; },
+    get quotaCollector() { return activeQuotaCollector; },
     shutdown: options => runtime.shutdown(options),
   });
 }
