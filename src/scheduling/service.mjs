@@ -1,7 +1,10 @@
 import { SchedulerPolicy } from './policy.mjs';
 
 export const schedulerRuntimeContractVersion = 'grok-pool-scheduler-runtime/v1';
+export const schedulerDecisionEnvelopeContractVersion = 'grok-pool-scheduler-decision-envelope/v1';
 export class SchedulerRuntimeError extends Error { constructor(code, message, details = {}) { super(message); this.name = 'SchedulerRuntimeError'; this.code = code; this.details = Object.freeze({ ...details }); } }
+
+const immutable = value => Array.isArray(value) ? Object.freeze(value.map(immutable)) : value && typeof value === 'object' ? Object.freeze(Object.fromEntries(Object.entries(value).map(([key, item]) => [key, immutable(item)]))) : value;
 
 export class SchedulerService {
   constructor({ store, policy = new SchedulerPolicy(), poolPolicyService = null, perAccountLimit = 4, globalLimit = 32, maxQueued = 256, queueTimeoutMs = 30000, pollIntervalMs = 10, circuitThreshold = 3, baseCooldownMs = 1000, maxCooldownMs = 60000, now = () => new Date() } = {}) {
@@ -32,11 +35,41 @@ export class SchedulerService {
     return this.#policyCache.policy;
   }
 
+  #perAccountLimits(config) {
+    return Object.freeze(Object.fromEntries(Object.entries(config.accountOverrides)
+      .filter(([, override]) => override.perAccountLimit !== undefined)
+      .map(([accountId, override]) => [accountId, override.perAccountLimit])));
+  }
+
+  #recordedResult(admission, { replayed, bindingCreated }) {
+    const recorded = this.store.getSchedulerDecision(admission.id);
+    if (!recorded) throw new SchedulerRuntimeError('decision-missing', 'scheduler admission has no recorded decision');
+    if (recorded.envelope_version === 1 && recorded.envelope) {
+      return Object.freeze({ admission, replayed, bindingCreated, decision: immutable(recorded.envelope) });
+    }
+    // v5 databases created before decision-envelope/v1 retain the analytical decision and
+    // evaluation rows. They remain readable and replayable through this explicit legacy
+    // projection; only new admissions claim the complete v1 DTO guarantee.
+    const evaluations = recorded.evaluations.map(item => Object.freeze({
+      accountId: item.account_id, included: item.included === 1, reasons: item.reasons,
+      priority: item.priority, configuredWeight: item.configured_weight, effectiveWeight: item.effective_weight,
+      capacityClass: item.capacity_class, capacityQuality: item.capacity_quality,
+      capacityFreshness: item.capacity_freshness, capacityTreatment: item.capacity_treatment,
+      active: item.active_count, limit: item.limit_count,
+    }));
+    return Object.freeze({ admission, replayed, bindingCreated, decision: Object.freeze({
+      policyVersion: recorded.policy_version, selectedAccountId: recorded.selected_account_id,
+      reasonCode: recorded.reason_code,
+      candidates: Object.freeze(evaluations.filter(item => item.included)),
+      exclusions: Object.freeze(evaluations.filter(item => !item.included)),
+      evaluatedCount: evaluations.length,
+    }) });
+  }
+
   // Normalize scheduler health onto the account for policy evaluation. A cooldown whose
   // window has already elapsed is treated as healthy (lazy recovery) so a recovered account
   // is eligible for selection even before the persisted state has been swept back.
-  #policyInputs(inputs) {
-    const config = this.#config();
+  #policyInputs(inputs, config) {
     const now = this.now().getTime();
     return inputs.map(input => {
       const health = this.store.getSchedulerHealth(input.account.id);
@@ -56,6 +89,14 @@ export class SchedulerService {
   }
 
   admit({ conversationId, requestKey, inputs, requiredCapabilities = [], manualAccountId = null, recovery = false }) {
+    // Idempotency is the first durable read. A replay must never run cooldown recovery,
+    // candidate selection or binding migration before returning the original decision.
+    const replay = typeof requestKey === 'string' && requestKey.length >= 8 && requestKey.length <= 256
+      ? this.store.getSchedulerAdmissionByRequestKey(requestKey) : null;
+    if (replay) {
+      if (replay.conversation_id !== conversationId?.toLowerCase?.()) throw new SchedulerRuntimeError('idempotency-conflict', 'scheduler request key conflicts');
+      return this.#recordedResult(replay, { replayed: true, bindingCreated: false });
+    }
     const stored = this.store.getBinding(conversationId);
     // Released bindings are cooldown-migration tombstones and no longer pin the conversation.
     let binding = stored && stored.state !== 'released' ? stored : null; let decision;
@@ -63,30 +104,34 @@ export class SchedulerService {
     // conversation's own bound account — a cooled bound account must still be migrated off
     // below even if its window has lapsed, rather than silently re-served.
     this.store.recoverElapsedSchedulerCooldowns(this.now().toISOString(), binding?.account_id ?? null);
+    // Capture exactly one active-policy snapshot for the whole decision/admission. A policy
+    // activation in another runtime may commit while candidate evaluation is in progress;
+    // that new version applies to the next decision, while this decision keeps one coherent
+    // set of selection inputs, limits and recorded policy version.
+    const config = this.#config();
     if (binding && !this.#boundAccountServable(binding.account_id)) {
       // The bound account is cooling down: migrate the conversation to a different healthy
       // account. Select only among the alternatives (never re-pick the cooled account, which
       // lazy recovery might otherwise make eligible again) and release the sticky binding
       // only when one is available; otherwise keep affinity and let the request retry.
       const alternatives = inputs.filter(input => input.account?.id !== binding.account_id);
-      const migrated = alternatives.length ? this.#select(alternatives, { requiredCapabilities, manualAccountId, recovery }) : { selectedAccountId: null };
+      const migrated = alternatives.length ? this.#select(alternatives, { requiredCapabilities, manualAccountId, recovery }, config) : { selectedAccountId: null };
       if (migrated.selectedAccountId) {
         this.store.bindConversation({ conversationId, accountId: binding.account_id, expectedVersion: binding.version, state: 'released', at: this.now().toISOString() });
         decision = Object.freeze({ ...migrated, reasonCode: 'cooldown-migration' }); binding = null;
       }
     }
     if (binding) {
-      const config = this.#config(); const policy = this.#policyFor(config);
-      const evaluated = policy.candidates(this.#policyInputs(inputs), { requiredCapabilities, allowQueue: true }); const found = [...evaluated.candidates, ...evaluated.exclusions].find(item => item.accountId === binding.account_id); if (!found) throw new SchedulerRuntimeError('bound-account-missing', 'bound account is absent from scheduler inputs');
-      decision = Object.freeze({ policyVersion: config.schedulerPolicyVersion, selectedAccountId: binding.account_id, reasonCode: 'durable-affinity', candidates: Object.freeze([Object.freeze({ ...found, included: true, reasons: Object.freeze(['durable-affinity']) })]), exclusions: Object.freeze([]), evaluatedCount: inputs.length });
+      const policy = this.#policyFor(config);
+      const evaluated = policy.candidates(this.#policyInputs(inputs, config), { requiredCapabilities, manualAccountId, recovery, allowQueue: true }); const found = [...evaluated.candidates, ...evaluated.exclusions].find(item => item.accountId === binding.account_id); if (!found) throw new SchedulerRuntimeError('bound-account-missing', 'bound account is absent from scheduler inputs');
+      decision = Object.freeze({ policyVersion: config.schedulerPolicyVersion, request: evaluated.request, selectedAccountId: binding.account_id, reasonCode: 'durable-affinity', candidates: Object.freeze([Object.freeze({ ...found, included: true, reasons: Object.freeze(['durable-affinity']) })]), exclusions: Object.freeze([]), evaluatedCount: inputs.length, selectedPriority: found.priority, selectedEffectiveWeight: found.effectiveWeight });
     }
     else if (!decision) {
-      decision = this.#select(inputs, { requiredCapabilities, manualAccountId, recovery });
+      decision = this.#select(inputs, { requiredCapabilities, manualAccountId, recovery }, config);
       if (!decision.selectedAccountId) throw new SchedulerRuntimeError('no-eligible-account', 'no account is eligible', { exclusions: decision.exclusions.map(item => ({ accountId: item.accountId, reasons: item.reasons })) });
     }
-    const config = this.#config();
-    const at = this.now(); const claimed = this.store.claimSchedulerAdmission({ requestKey, conversationId, selectedAccountId: decision.selectedAccountId, perAccountLimit: config.perAccountLimit, globalLimit: config.globalLimit, maxQueued: config.maxQueued, deadlineAt: new Date(at.getTime() + config.queueTimeoutMs).toISOString(), decision: { policyVersion: config.schedulerPolicyVersion, reasonCode: decision.reasonCode, evaluations: [...decision.candidates, ...decision.exclusions] }, at: at.toISOString() });
-    return Object.freeze({ ...claimed, decision: Object.freeze({ ...decision, selectedAccountId: claimed.admission.account_id, reasonCode: binding ? 'durable-affinity' : decision.reasonCode }) });
+    const at = this.now(); const claimed = this.store.claimSchedulerAdmission({ requestKey, conversationId, selectedAccountId: decision.selectedAccountId, perAccountLimit: config.perAccountLimit, perAccountLimits: this.#perAccountLimits(config), globalLimit: config.globalLimit, maxQueued: config.maxQueued, deadlineAt: new Date(at.getTime() + config.queueTimeoutMs).toISOString(), decision, at: at.toISOString() });
+    return this.#recordedResult(claimed.admission, claimed);
   }
 
   // Stateless account selection for pre-flight auxiliary GETs (/models, /settings, /user,
@@ -97,15 +142,40 @@ export class SchedulerService {
   // leaves no durable scheduler state.
   selectStateless({ inputs, requiredCapabilities = [] }) {
     this.store.recoverElapsedSchedulerCooldowns(this.now().toISOString(), null);
-    const decision = this.#select(inputs, { requiredCapabilities });
+    const config = this.#config();
+    const decision = this.#select(inputs, { requiredCapabilities }, config);
     if (!decision.selectedAccountId) throw new SchedulerRuntimeError('no-eligible-account', 'no account is eligible', { exclusions: decision.exclusions.map(item => ({ accountId: item.accountId, reasons: item.reasons })) });
     return Object.freeze({ accountId: decision.selectedAccountId, decision });
   }
 
-  #select(inputs, { requiredCapabilities = [], manualAccountId = null, recovery = false } = {}) {
-    const config = this.#config(); const policy = this.#policyFor(config);
+  // Read-only owner projection for management/query consumers. It captures the same
+  // active policy snapshot and applies the same overrides, health and capacity rules as
+  // an admission without mutating fairness, bindings, cooldowns or queue state.
+  accountPolicySnapshot(account, { capabilities = [], capacity = null } = {}) {
+    const config = this.#config();
+    const policy = this.#policyFor(config);
+    const input = this.#policyInputs([{
+      account, capabilities,
+      capacity: capacity ?? { capacityClass: 'unknown', quality: 'unknown', freshness: 'unknown' },
+      active: this.store.schedulerActiveCount(account.id), limit: config.perAccountLimit,
+      recoveryEligible: false,
+    }], config)[0];
+    const evaluated = policy.candidates([input], { allowQueue: true });
+    const evaluation = evaluated.candidates[0] ?? evaluated.exclusions[0];
+    const schedulerHealth = this.store.getSchedulerHealth(account.id);
+    return Object.freeze({
+      policyVersion: config.schedulerPolicyVersion,
+      activePolicyVersion: config.policyVersion,
+      activationSequence: config.activationSequence ?? 0,
+      evaluation,
+      schedulerHealth,
+    });
+  }
+
+  #select(inputs, { requiredCapabilities = [], manualAccountId = null, recovery = false } = {}, config = this.#config()) {
+    const policy = this.#policyFor(config);
     policy.restore(this.store.listSchedulerServiceState().map(row => ({ accountId: row.account_id, serviceCount: row.service_count })));
-    const decision = policy.select(this.#policyInputs(inputs), { requiredCapabilities, manualAccountId, recovery, allowQueue: true });
+    const decision = policy.select(this.#policyInputs(inputs, config), { requiredCapabilities, manualAccountId, recovery, allowQueue: true });
     return Object.freeze({ ...decision, policyVersion: config.schedulerPolicyVersion });
   }
 

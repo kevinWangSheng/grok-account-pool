@@ -9,10 +9,14 @@ export class SchedulerQueryError extends Error {
 export class SchedulerQueryService {
   constructor({ store, schedulerService = null, policy = schedulerService?.policy ?? new SchedulerPolicy(), perAccountLimit = schedulerService?.perAccountLimit ?? 4 } = {}) {
     if (!store) throw new SchedulerQueryError('scheduler-query-store-required', 'scheduler query store is required');
-    this.store = store; this.policy = policy; this.perAccountLimit = perAccountLimit;
+    this.store = store; this.schedulerService = schedulerService; this.policy = policy; this.perAccountLimit = perAccountLimit;
   }
 
   describeAccount(account, { capabilities = [], capacity = null } = {}) {
+    if (this.schedulerService?.accountPolicySnapshot) {
+      const snapshot = this.schedulerService.accountPolicySnapshot(account, { capabilities, capacity });
+      return this.#dto(snapshot.evaluation, snapshot.schedulerHealth, snapshot);
+    }
     const schedulerHealth = this.store.getSchedulerHealth(account.id);
     const active = this.store.schedulerActiveCount(account.id);
     const normalizedAccount = schedulerHealth ? { ...account, health_state: schedulerHealth.state === 'healthy' ? 'healthy' : schedulerHealth.state } : account;
@@ -22,8 +26,19 @@ export class SchedulerQueryService {
       active, limit: this.perAccountLimit,
     }], { allowQueue: true });
     const result = evaluated.candidates[0] ?? evaluated.exclusions[0];
+    return this.#dto(result, schedulerHealth, {
+      policyVersion: this.policy.version,
+      activePolicyVersion: this.policy.version,
+      activationSequence: 0,
+    });
+  }
+
+  #dto(result, schedulerHealth, policy) {
     return Object.freeze({
       contractVersion: schedulerQueryContractVersion,
+      policyVersion: policy.policyVersion,
+      activePolicyVersion: policy.activePolicyVersion,
+      activationSequence: policy.activationSequence,
       eligible: result.included,
       reasons: result.reasons,
       priority: result.priority,
@@ -35,7 +50,12 @@ export class SchedulerQueryService {
       capacityTreatment: result.capacityTreatment,
       active: result.active,
       limit: result.limit,
-      schedulerHealth: schedulerHealth ? Object.freeze({ state: schedulerHealth.state, cooldownUntil: schedulerHealth.cooldown_until, probeInFlight: Boolean(schedulerHealth.probe_in_flight) }) : null,
+      schedulerHealth: schedulerHealth ? Object.freeze({
+        state: schedulerHealth.state,
+        cooldownUntil: schedulerHealth.cooldown_until,
+        probeInFlight: Boolean(schedulerHealth.probe_in_flight),
+        consecutiveFailures: schedulerHealth.consecutive_failures,
+      }) : null,
     });
   }
 

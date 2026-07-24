@@ -1,7 +1,7 @@
 # M04 — Multi-account pool and scheduling
 
 Status: T01/T02 executed and V01 accepted for scheduler/affinity behavior; T03 configurable Pool policy
-ready, not started; D04 remains outside scheduler-owned claims.
+executed with task-level review passed and awaits M13-V07; D04 remains outside scheduler-owned claims.
 
 ## Goal
 
@@ -52,6 +52,10 @@ account authorization (M03), session identity (M05), migration execution (M06), 
 - [M04-V01](evidence/M04-V01/index.md) independently accepts the complete scheduler-owned eligibility,
   fairness, arbitrary-count, affinity, admission, health, restart, and crash matrix.
 - [Policy contract](POLICY_CONTRACT.md) fixes capacity treatment and predeclared performance/fairness gates.
+- [M04-T03](evidence/M04-T03/index.md) executes versioned Pool policy validation/activation/rollback,
+  policy-owned limits and overrides, complete immutable decision replay, and decision analytics. Fresh
+  adversarial review passed the repaired per-account limit, pre-side-effect replay, multi-reason and assembled
+  active-policy cases; M13-V07 acceptance remains open.
 
 These results do not infer D04 cross-account ownership or M06 replay/migration safety.
 

@@ -1,6 +1,6 @@
 # M04-T03 — Configurable pool policy and decision analytics
 
-Status: in-progress
+Status: executed
 Module: M04
 Requirements: M04-R01, M04-R02, M04-R05, M04-R06, M04-R07, M04-R08, M04-R09
 Depends on: M04-V01 accepted (covers executed M04-T01/T02); accepted policy contract
@@ -59,3 +59,23 @@ Record the accepted version/activation/rollback contract in M04 PLAN and POLICY_
 
 Operators can validate, atomically activate and roll back every accepted scheduling control, and scheduler
 decisions plus aggregate analytics remain deterministic, explainable, durable and independently reconciled.
+
+## Execution record under re-review
+
+Initial execution evidence was recorded on 2026-07-21 in
+[`evidence/M04-T03/index.md`](../evidence/M04-T03/index.md). The specialized suite passed 20/20, related
+M04/M09 regression passed 57/57, the full Node suite passed 340/340, configured 100,000-selection fairness
+had zero share error, and the configured 10,000-candidate 100-sample p99 was 5.677375 ms against the 50 ms
+gate. Independent integration review rejected the task-level result pending admission-limit, deep-idempotency,
+multi-reason analytics and production-wiring fixes, so status returned to `in-progress`. M13-V07 remains the
+independent management/UI and cross-product parity verifier after this repair loop.
+
+The follow-up integration review found one remaining Must: the canonical replay projection truncated fields
+that were present in `SchedulerPolicy.select`. The repair now persists a complete, versioned, database-immutable
+decision envelope in the admission transaction, returns that same envelope on the initial claim and before any
+side effect on replay, and retains an explicit legacy projection for pre-envelope v5 records. Tests compare the
+complete policy result—including request/manual/recovery fields, selected metrics, service count and candidate
+recovery/capability facts—across the initial admission and a Store/runtime restart. This repair candidate passed
+23/23 specialized tests and 85/85 focused M04/M01/M09 regressions. Fresh integration review then independently
+reproduced complete first/reopen replay equality, immutable envelope storage and unchanged replay side effects,
+so the task advanced to `executed`; M13-V07 remains the acceptance owner.
