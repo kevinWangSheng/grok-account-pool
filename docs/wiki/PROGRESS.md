@@ -75,7 +75,10 @@ detail (M11-T06 "R2 batch 3 result update"). Same commit: owner-feedback density
 dashboard/request-logs, and an M10-T05 composer fix aggregating periodKind-null quota windows (the
 live pool's empty Credits card defect). Gates: Node 405/405, fixture 106 (+6 pre-existing m12),
 product 20/20, journeys 24/24, tsc/build/CSP/evidence/contract clean; verified live on the real
-pool. Batch 4 (Usage Report) remains unplanned.
+pool and owner-accepted in a live walkthrough. Follow-up commit 62068db added chart entrance
+animation (reduced-motion gated) and visual softening on two rounds of owner feedback. Batch 4
+(Usage Report) remains unplanned — codex-lb Cost Report field-level audit is its hard
+prerequisite.
 
 ### Parity-extension task status
 

@@ -4,6 +4,29 @@
    localStorage bootstrap — not codex-lb's `.dark` class. */
 @custom-variant dark (&:is([data-theme="dark"] *));
 
+/* Self-hosted (CSP: font-src 'self') — latin subsets only, ~45KB total. */
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-mono-latin-600-normal.woff2") format("woff2");
+}
+
 @theme inline {
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -31,11 +54,11 @@
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
   --font-sans: ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
 }
 
 :root {
-  --radius: 0.375rem;
+  --radius: 0.5rem;
   --shadow-xs: 0 1px 2px oklch(0 0 0 / 0.04);
   --shadow-sm: 0 1px 3px oklch(0 0 0 / 0.06), 0 1px 2px oklch(0 0 0 / 0.04);
   --background: oklch(0.985 0.002 260);
@@ -93,6 +116,16 @@
   }
   body {
     @apply bg-background text-foreground antialiased;
+    /* Quiet instrument-console atmosphere: a faint accent wash at the top of the
+       viewport that dissolves into the page background. Image only — the base
+       background color stays on `body` so this never changes contrast. */
+    background-image:
+      radial-gradient(1200px 480px at 50% -160px, oklch(from var(--primary) l c h / 0.07), transparent 70%);
+    background-repeat: no-repeat;
+  }
+  [data-theme="dark"] body {
+    background-image:
+      radial-gradient(1200px 480px at 50% -160px, oklch(from var(--primary) l c h / 0.12), transparent 70%);
   }
 }
 
