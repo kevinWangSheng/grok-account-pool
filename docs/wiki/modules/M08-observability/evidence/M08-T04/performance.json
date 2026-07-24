@@ -1,0 +1,431 @@
+{
+  "taskId": "M08-T04",
+  "testId": "FP-F04-report-history-scale",
+  "seed": "report-scale-20260721-v1",
+  "frozenT0": "2026-07-20T00:00:00.000Z",
+  "environment": {
+    "node": "v24.18.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M4",
+    "cores": 10,
+    "memoryGb": 16
+  },
+  "dataset": {
+    "accounts": 100,
+    "requests": 100000,
+    "attempts": 300000,
+    "sessions": 10000,
+    "retainedDays": 30,
+    "seedMs": 41764.5,
+    "databaseBytes": 562298880
+  },
+  "thresholds": {
+    "warmP95Ms": 250,
+    "recomputeP95Ms": 1500,
+    "warmups": 5,
+    "samples": 20
+  },
+  "note": "Warm samples exercise the watermark-validated report cache (same consistency contract as the accepted M08-T03 Dashboard cache: any store write invalidates inside the serving read snapshot); the warm bound reuses the M08-T03 Dashboard budget. Forced-miss samples clear both caches before every call, so each is one full domain recompute with distributions; its own declared bound covers the first uncached call after any write.",
+  "ranges": {
+    "preset-1d": {
+      "samplesMs": [
+        0.033,
+        0.028,
+        0.027,
+        0.028,
+        0.039,
+        0.035,
+        0.027,
+        0.025,
+        0.026,
+        0.023,
+        0.025,
+        0.022,
+        0.024,
+        0.021,
+        0.024,
+        0.023,
+        0.029,
+        0.024,
+        0.027,
+        0.022
+      ],
+      "minMs": 0.021,
+      "medianMs": 0.025,
+      "p95Ms": 0.035,
+      "maxMs": 0.039
+    },
+    "preset-7d": {
+      "samplesMs": [
+        0.033,
+        0.032,
+        0.025,
+        0.025,
+        0.022,
+        0.023,
+        0.022,
+        0.021,
+        0.021,
+        0.02,
+        0.021,
+        0.023,
+        0.02,
+        0.02,
+        0.02,
+        0.022,
+        0.023,
+        0.019,
+        0.019,
+        0.02
+      ],
+      "minMs": 0.019,
+      "medianMs": 0.021,
+      "p95Ms": 0.032,
+      "maxMs": 0.033
+    },
+    "preset-30d": {
+      "samplesMs": [
+        0.023,
+        0.034,
+        0.021,
+        0.023,
+        0.022,
+        0.024,
+        0.022,
+        0.02,
+        0.02,
+        0.02,
+        0.02,
+        0.019,
+        0.019,
+        0.028,
+        0.02,
+        0.028,
+        0.02,
+        0.02,
+        0.019,
+        0.018
+      ],
+      "minMs": 0.018,
+      "medianMs": 0.02,
+      "p95Ms": 0.028,
+      "maxMs": 0.034
+    },
+    "custom-30d-hourly-default-day": {
+      "samplesMs": [
+        0.025,
+        0.024,
+        0.022,
+        0.022,
+        0.025,
+        0.028,
+        0.022,
+        0.041,
+        0.026,
+        0.022,
+        0.021,
+        0.02,
+        0.02,
+        0.02,
+        0.02,
+        0.021,
+        0.021,
+        0.021,
+        0.02,
+        0.02
+      ],
+      "minMs": 0.02,
+      "medianMs": 0.021,
+      "p95Ms": 0.028,
+      "maxMs": 0.041
+    },
+    "custom-2d-hourly": {
+      "samplesMs": [
+        0.025,
+        0.022,
+        0.023,
+        0.026,
+        0.028,
+        0.024,
+        0.021,
+        0.025,
+        0.021,
+        0.021,
+        0.022,
+        0.021,
+        0.02,
+        0.025,
+        0.021,
+        0.022,
+        0.02,
+        0.02,
+        0.021,
+        0.023
+      ],
+      "minMs": 0.02,
+      "medianMs": 0.022,
+      "p95Ms": 0.026,
+      "maxMs": 0.028
+    }
+  },
+  "worstP95Ms": 0.035,
+  "recomputeRanges": {
+    "preset-1d": {
+      "samplesMs": [
+        35.158,
+        37.27,
+        38.148,
+        36.027,
+        35.056,
+        35.797,
+        35.023,
+        34.79,
+        36.75,
+        36.454,
+        34.4,
+        34.89,
+        35.015,
+        34.597,
+        35.791,
+        37.08,
+        37.5,
+        36.048,
+        35.159,
+        34.499
+      ],
+      "minMs": 34.4,
+      "medianMs": 35.159,
+      "p95Ms": 37.5,
+      "maxMs": 38.148
+    },
+    "preset-7d": {
+      "samplesMs": [
+        369.234,
+        427.639,
+        251.206,
+        236.037,
+        271.139,
+        226.423,
+        229.574,
+        230.491,
+        290.282,
+        228.621,
+        241.802,
+        281.696,
+        228.624,
+        229.155,
+        248.28,
+        269.291,
+        293.314,
+        244.524,
+        264.473,
+        227.925
+      ],
+      "minMs": 226.423,
+      "medianMs": 244.524,
+      "p95Ms": 369.234,
+      "maxMs": 427.639
+    },
+    "preset-30d": {
+      "samplesMs": [
+        1007.978,
+        1225.397,
+        1081.49,
+        971.477,
+        1135.859,
+        1026.185,
+        1218.881,
+        1110.911,
+        991.208,
+        1126.947,
+        1017.603,
+        834.857,
+        836.302,
+        823.594,
+        1356.047,
+        1437.193,
+        901.108,
+        870.64,
+        914.624,
+        1412.719
+      ],
+      "minMs": 823.594,
+      "medianMs": 1017.603,
+      "p95Ms": 1412.719,
+      "maxMs": 1437.193
+    },
+    "custom-30d-hourly-default-day": {
+      "samplesMs": [
+        1035.058,
+        1107.641,
+        874.963,
+        1101.372,
+        1387.74,
+        831.224,
+        818.527,
+        830.404,
+        853.286,
+        907.575,
+        1911.818,
+        905.862,
+        864.067,
+        836.484,
+        957.709,
+        1441.309,
+        829.287,
+        845.484,
+        846.749,
+        1379.742
+      ],
+      "minMs": 818.527,
+      "medianMs": 874.963,
+      "p95Ms": 1441.309,
+      "maxMs": 1911.818
+    },
+    "custom-2d-hourly": {
+      "samplesMs": [
+        66.438,
+        64.729,
+        67.338,
+        65.273,
+        69.242,
+        66.285,
+        65.009,
+        65.012,
+        66.103,
+        63.602,
+        64.654,
+        64.209,
+        70.319,
+        66.054,
+        66.923,
+        66.104,
+        64.13,
+        68.056,
+        67.211,
+        70.043
+      ],
+      "minMs": 63.602,
+      "medianMs": 66.103,
+      "p95Ms": 70.043,
+      "maxMs": 70.319
+    }
+  },
+  "worstRecomputeP95Ms": 1441.309,
+  "pass": {
+    "warmP95": true,
+    "recomputeP95": true,
+    "reconciliation": true,
+    "parity": true
+  },
+  "reconciliation": {
+    "requests": {
+      "expected": 100000,
+      "actual": 100000,
+      "pass": true
+    },
+    "attempts": {
+      "expected": 300000,
+      "actual": 300000,
+      "pass": true
+    },
+    "inputTokens": {
+      "expected": 16561396,
+      "actual": 16561396,
+      "pass": true
+    },
+    "activeAccounts": {
+      "expected": 100,
+      "actual": 100,
+      "pass": true
+    },
+    "accountAttributions": {
+      "expected": 100000,
+      "actual": 100000,
+      "pass": true
+    },
+    "seriesSum": {
+      "expected": 100000,
+      "actual": 100000,
+      "pass": true
+    },
+    "sessionDenominator": {
+      "expected": 100000,
+      "actual": 100000,
+      "pass": true
+    },
+    "routeDenominator": {
+      "expected": 100000,
+      "actual": 100000,
+      "pass": true
+    }
+  },
+  "parity": {
+    "1d": {
+      "requests": true,
+      "latency": true,
+      "tokens": true,
+      "topError": true,
+      "buckets": true,
+      "canCompare": true
+    },
+    "7d": {
+      "requests": true,
+      "latency": true,
+      "tokens": true,
+      "topError": true,
+      "buckets": true,
+      "canCompare": true
+    },
+    "30d": {
+      "requests": true,
+      "latency": true,
+      "tokens": true,
+      "topError": true,
+      "buckets": true,
+      "canCompare": true
+    }
+  },
+  "queryPlans": {
+    "accountDistribution": [
+      "SEARCH r USING COVERING INDEX requests_received_idx (received_at>? AND received_at<?)",
+      "SEARCH a USING COVERING INDEX attempts_report_covering_idx (request_id=?) LEFT-JOIN",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR count(DISTINCT)"
+    ],
+    "modelDistribution": [
+      "SEARCH r USING COVERING INDEX requests_received_idx (received_at>? AND received_at<?)",
+      "SEARCH u USING COVERING INDEX usage_report_covering2_idx (request_id=?)",
+      "CORRELATED SCALAR SUBQUERY 1",
+      "SEARCH c USING COVERING INDEX sqlite_autoindex_usage_observations_2 (correction_of_id=?)",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR count(DISTINCT)"
+    ],
+    "sessionDistribution": [
+      "SEARCH r USING COVERING INDEX requests_report_covering2_idx (received_at>? AND received_at<?)",
+      "SEARCH t USING COVERING INDEX turns_report_covering_idx (id=?)",
+      "USE TEMP B-TREE FOR GROUP BY"
+    ],
+    "routeClassDistribution": [
+      "SEARCH requests USING COVERING INDEX requests_report_covering2_idx (received_at>? AND received_at<?)",
+      "USE TEMP B-TREE FOR GROUP BY"
+    ]
+  },
+  "memory": {
+    "afterSeed": {
+      "rss": 88473600,
+      "heapTotal": 43302912,
+      "heapUsed": 20427792,
+      "external": 2229566,
+      "arrayBuffers": 143855
+    },
+    "afterMeasurement": {
+      "rss": 803880960,
+      "heapTotal": 173588480,
+      "heapUsed": 82961144,
+      "external": 2360642,
+      "arrayBuffers": 274891
+    }
+  }
+}

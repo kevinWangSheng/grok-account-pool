@@ -1,7 +1,7 @@
 # M08 — Request logs and observability
 
-Status: M08-T01/T02/V01 accepted; M08-T03 Dashboard analytics and M08-T05 investigation queries ready;
-M08-T04 historical reports draft; no extension execution started.
+Status: M08-T01/T02/V01 accepted; M08-T03 Dashboard analytics executed with task-level review passed;
+M08-T04 historical reports and M08-T05 investigation queries ready; M13-V06 acceptance remains open.
 
 ## Goal
 
@@ -59,6 +59,10 @@ retention, export, and cross-event timelines.
 - [M08-T02](evidence/M08-T02/index.md) and M08-V01 accept signed snapshot cursors, bounded filters,
   reference-safe retention, sanitized bounded export, truthful diagnostics, and resumable bounded live
   delivery with explicit gaps. The 10,000-row query p99 is 0.828167 ms under a 50 ms bound.
+- [M08-T03](evidence/M08-T03/index.md) executes aligned Dashboard request/error/latency/token/session
+  analytics, transaction-maintained operational facts and v4-to-v5 backfill/index migration. Its uncontended
+  100,000-request forced aggregate-miss p95 is 12.357/46.415/83.475 ms for 1d/7d/30d against 250 ms; fresh
+  task-level review passed, while M13-V06 acceptance remains open.
 
 ## Requirement coverage
 

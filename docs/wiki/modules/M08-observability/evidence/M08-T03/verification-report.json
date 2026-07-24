@@ -1,0 +1,45 @@
+{
+  "taskId": "M08-T03",
+  "status": "in-progress",
+  "review": "pending-fresh-independent-review",
+  "executionDate": "2026-07-21",
+  "performance": {
+    "gate": "forced-aggregate-cache-miss-with-warm-sqlite-os-cache",
+    "dataset": {
+      "accounts": 100,
+      "requests": 100000,
+      "attempts": 300000,
+      "sessions": 10000
+    },
+    "forcedInvalidations": 75,
+    "boundP95Ms": 250,
+    "p95Ms": { "1d": 12.357, "7d": 46.415, "30d": 83.475 },
+    "pass": true
+  },
+  "migration": {
+    "fixture": "real-v4-to-v5",
+    "factsBackfilled": true,
+    "productionIndexesCreated": true,
+    "plansAsserted": true,
+    "pass": true
+  },
+  "checks": {
+    "syntax": { "command": "npm run check", "pass": true },
+    "m08": { "command": "npm run test:m08", "tests": 42, "pass": true },
+    "m09": { "command": "npm run test:m09", "tests": 41, "pass": true },
+    "full": { "command": "npm test", "tests": 351, "pass": true },
+    "evidence": {
+      "command": "npm run evidence:check",
+      "requirements": 132,
+      "tasks": 95,
+      "coverageErrors": 0,
+      "secretFindings": 0,
+      "pass": true
+    },
+    "diffWhitespace": {
+      "command": "git diff --check && git diff --cached --check",
+      "pass": true
+    }
+  },
+  "remainingGate": "fresh-independent-review"
+}

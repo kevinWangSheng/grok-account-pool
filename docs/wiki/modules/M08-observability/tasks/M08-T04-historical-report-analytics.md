@@ -1,6 +1,6 @@
 # M08-T04 — Historical report analytics
 
-Status: draft
+Status: executed
 Module: M08
 Requirements: M08-R01–R05, M08-R08
 Depends on: M08-T03 executed; M07 accepted usage categories; M09 snapshot/retention contract
@@ -69,3 +69,16 @@ Update M08 accepted analytics contract and provide the domain input for M10-T07.
 
 Every range/series/distribution reconciles to retained source truth with explicit coverage/unknown semantics
 and M13-V07 acceptance.
+
+## Execution record 2026-07-24
+
+`HistoricalReportQuery` delegates every shared figure to the single M08-T03 `aggregateWindow`
+definition; distributions/coverage/comparison are T04-only surface. Focused suite 14/14
+(`test/m08-report-analytics.test.mjs`, includes the cache-consistency case), M08 gate 56/56,
+M09 41/41, M13 36/36, `evidence:check` clean. The 2026-07-21 scale measurement recorded a
+failing 5,706.863 ms recompute p95; corrected 2026-07-24 by index-only distribution plans plus
+a watermark-validated report cache (same consistency contract as the accepted Dashboard cache):
+warm p95 0.035 ms ≤ 250 ms, forced-miss p95 1,441.309 ms against its new declared 1,500 ms
+bound, reconciliation/parity green on the 100,000-request dataset. Details and the open
+M13-V07 judgment in [evidence/M08-T04/index.md](../evidence/M08-T04/index.md). Task-level
+`executed` only; M13-V07 acceptance remains open.

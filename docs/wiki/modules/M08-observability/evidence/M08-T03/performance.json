@@ -1,0 +1,413 @@
+{
+  "taskId": "M08-T03",
+  "testId": "DSH-PERF-001",
+  "seed": "dashboard-scale-20260719-v1",
+  "frozenT0": "2026-07-20T00:00:00.000Z",
+  "environment": {
+    "node": "v24.18.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M4",
+    "cores": 10,
+    "memoryGb": 16
+  },
+  "dataset": {
+    "accounts": 100,
+    "requests": 100000,
+    "attempts": 300000,
+    "sessions": 10000,
+    "retainedDays": 30,
+    "seedMs": 45230.8,
+    "databaseBytes": 467120128
+  },
+  "thresholds": {
+    "warmP95Ms": 250,
+    "warmups": 5,
+    "samples": 20,
+    "forcedInvalidations": 75
+  },
+  "note": "Normative samples force one admitted→running request transition before every call, invalidating the aggregate cache while retaining warm SQLite/OS pages. Unchanged cache hits and fresh-process-style query instances are reported separately.",
+  "forcedMiss": {
+    "1d": {
+      "samplesMs": [
+        10.854,
+        10.849,
+        10.58,
+        10.581,
+        11.018,
+        10.795,
+        10.655,
+        11.163,
+        11.768,
+        12.357,
+        11.158,
+        10.783,
+        13.547,
+        12.149,
+        10.983,
+        10.934,
+        11.184,
+        10.869,
+        11.152,
+        11.379
+      ],
+      "minMs": 10.58,
+      "medianMs": 10.983,
+      "p95Ms": 12.357,
+      "maxMs": 13.547
+    },
+    "7d": {
+      "samplesMs": [
+        39.412,
+        44.952,
+        40.507,
+        86.767,
+        46.415,
+        42.465,
+        42.368,
+        39.06,
+        39.014,
+        38.438,
+        38.905,
+        38.414,
+        39.254,
+        40.756,
+        39.972,
+        40.335,
+        38.763,
+        38.497,
+        38.813,
+        38.8
+      ],
+      "minMs": 38.414,
+      "medianMs": 39.254,
+      "p95Ms": 46.415,
+      "maxMs": 86.767
+    },
+    "30d": {
+      "samplesMs": [
+        67.94,
+        69.279,
+        68.926,
+        67.97,
+        67.961,
+        67.273,
+        68.457,
+        70.756,
+        68.624,
+        69.765,
+        68.835,
+        70.886,
+        68.454,
+        68.518,
+        67.907,
+        83.475,
+        85.77,
+        69.875,
+        68.247,
+        68.097
+      ],
+      "minMs": 67.273,
+      "medianMs": 68.518,
+      "p95Ms": 83.475,
+      "maxMs": 85.77
+    }
+  },
+  "cacheHit": {
+    "1d": {
+      "samplesMs": [
+        0.681,
+        0.675,
+        0.682,
+        0.68,
+        0.658,
+        0.661,
+        0.748,
+        0.772,
+        0.682,
+        0.664,
+        0.664,
+        0.655,
+        0.629,
+        0.626,
+        0.643,
+        0.65,
+        0.624,
+        0.729,
+        0.647,
+        0.677
+      ],
+      "minMs": 0.624,
+      "medianMs": 0.664,
+      "p95Ms": 0.748,
+      "maxMs": 0.772
+    },
+    "7d": {
+      "samplesMs": [
+        0.734,
+        0.658,
+        0.624,
+        0.621,
+        0.621,
+        0.631,
+        0.625,
+        0.631,
+        0.702,
+        0.785,
+        0.817,
+        0.701,
+        0.651,
+        0.643,
+        0.634,
+        0.645,
+        0.643,
+        0.927,
+        0.649,
+        0.641
+      ],
+      "minMs": 0.621,
+      "medianMs": 0.643,
+      "p95Ms": 0.817,
+      "maxMs": 0.927
+    },
+    "30d": {
+      "samplesMs": [
+        0.648,
+        0.63,
+        0.629,
+        0.638,
+        0.641,
+        0.631,
+        0.81,
+        0.65,
+        0.64,
+        0.665,
+        0.645,
+        0.644,
+        0.708,
+        0.644,
+        0.633,
+        0.624,
+        0.612,
+        0.624,
+        0.615,
+        0.62
+      ],
+      "minMs": 0.612,
+      "medianMs": 0.638,
+      "p95Ms": 0.708,
+      "maxMs": 0.81
+    }
+  },
+  "cold": {
+    "1d": {
+      "samplesMs": [
+        10.94,
+        12.26,
+        11.171,
+        11.244,
+        11.551
+      ],
+      "minMs": 10.94,
+      "medianMs": 11.244,
+      "p95Ms": 12.26,
+      "maxMs": 12.26
+    },
+    "7d": {
+      "samplesMs": [
+        41.384,
+        47.438,
+        40.896,
+        38.978,
+        46.979
+      ],
+      "minMs": 38.978,
+      "medianMs": 41.384,
+      "p95Ms": 47.438,
+      "maxMs": 47.438
+    },
+    "30d": {
+      "samplesMs": [
+        72.695,
+        69.756,
+        70.991,
+        72.47,
+        68.293
+      ],
+      "minMs": 68.293,
+      "medianMs": 70.991,
+      "p95Ms": 72.695,
+      "maxMs": 72.695
+    }
+  },
+  "worstP95Ms": 83.475,
+  "pass": {
+    "warmP95": true,
+    "reconciliation": true,
+    "negativeControl": true
+  },
+  "reconciliation": {
+    "requests": {
+      "expected": 100000,
+      "actual": 100000,
+      "pass": true
+    },
+    "attempts": {
+      "expected": 300000,
+      "actual": 300000,
+      "pass": true
+    },
+    "sessions": {
+      "expected": 10000,
+      "actual": 10000,
+      "pass": true
+    },
+    "inputTokens": {
+      "expected": 16499851,
+      "actual": 16499851,
+      "pass": true
+    },
+    "factRows": {
+      "expected": 100000,
+      "actual": 100000,
+      "pass": true
+    },
+    "factAttempts": {
+      "expected": 300000,
+      "actual": 300000,
+      "pass": true
+    }
+  },
+  "queryPlans": {
+    "requestWindowStats": [
+      "SEARCH request_operational_facts USING COVERING INDEX request_operational_rollup_idx (received_at>? AND received_at<?)",
+      "USE TEMP B-TREE FOR GROUP BY"
+    ],
+    "errorClasses": [
+      "SEARCH request_operational_facts USING COVERING INDEX request_operational_failure_idx (received_at>? AND received_at<?)",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "latencyRank": [
+      "SEARCH request_operational_facts USING COVERING INDEX request_operational_duration_idx (duration_ms>?)"
+    ],
+    "migrationLedgerReconciliation": [
+      "SEARCH r USING COVERING INDEX requests_received_idx (received_at>? AND received_at<?)",
+      "SEARCH u USING COVERING INDEX usage_request_idx (request_id=?)",
+      "USE TEMP B-TREE FOR GROUP BY"
+    ]
+  },
+  "recomputeProfile": {
+    "watermarks": {
+      "samplesMs": [
+        0.345,
+        0.048,
+        0.025,
+        0.389,
+        0.035
+      ],
+      "minMs": 0.025,
+      "medianMs": 0.048,
+      "p95Ms": 0.389,
+      "maxMs": 0.389
+    },
+    "requestWindowStats": {
+      "samplesMs": [
+        98.229,
+        132.76,
+        76.45,
+        65.357,
+        75.357
+      ],
+      "minMs": 65.357,
+      "medianMs": 76.45,
+      "p95Ms": 132.76,
+      "maxMs": 132.76
+    },
+    "latencyP50": {
+      "samplesMs": [
+        2.892,
+        1.488,
+        1.417,
+        1.416,
+        1.786
+      ],
+      "minMs": 1.416,
+      "medianMs": 1.488,
+      "p95Ms": 2.892,
+      "maxMs": 2.892
+    },
+    "latencyP95": {
+      "samplesMs": [
+        6.37,
+        3.224,
+        3.637,
+        3.249,
+        2.659
+      ],
+      "minMs": 2.659,
+      "medianMs": 3.249,
+      "p95Ms": 6.37,
+      "maxMs": 6.37
+    },
+    "errorClasses": {
+      "samplesMs": [
+        4.232,
+        5.396,
+        3.832,
+        3.797,
+        3.722
+      ],
+      "minMs": 3.722,
+      "medianMs": 3.832,
+      "p95Ms": 5.396,
+      "maxMs": 5.396
+    },
+    "sessionCounts": {
+      "samplesMs": [
+        1.394,
+        0.818,
+        0.641,
+        0.619,
+        0.625
+      ],
+      "minMs": 0.619,
+      "medianMs": 0.641,
+      "p95Ms": 1.394,
+      "maxMs": 1.394
+    }
+  },
+  "memory": {
+    "afterSeed": {
+      "rss": 65404928,
+      "heapTotal": 43024384,
+      "heapUsed": 17856368,
+      "external": 2229566,
+      "arrayBuffers": 143855
+    },
+    "afterMeasurement": {
+      "rss": 77283328,
+      "heapTotal": 44859392,
+      "heapUsed": 18080368,
+      "external": 2229606,
+      "arrayBuffers": 143855
+    }
+  },
+  "negativeControl": {
+    "dataset": {
+      "requests": 100000,
+      "window": "1d"
+    },
+    "productionMs": 1.277,
+    "missingIndexMs": 20.353,
+    "productionPlan": [
+      "SEARCH request_operational_facts USING COVERING INDEX request_operational_rollup_idx (received_at>? AND received_at<?)",
+      "USE TEMP B-TREE FOR GROUP BY"
+    ],
+    "missingIndexPlan": [
+      "SCAN request_operational_facts",
+      "USE TEMP B-TREE FOR GROUP BY"
+    ],
+    "detected": true
+  }
+}

@@ -1,6 +1,6 @@
 # M08-T03 — Dashboard operational analytics
 
-Status: in-progress
+Status: executed
 Module: M08
 Requirements: M08-R01, M08-R02, M08-R03, M08-R04, M08-R05, M08-R08
 Depends on: M08-V01 accepted (covers executed M08-T01/T02); assembled request/attempt/session producers; M09 query snapshot contract
@@ -82,6 +82,20 @@ by backup/restore; rollback removes only task-created isolated data, never user 
 ## Result update
 
 Update M08 coverage and accepted analytics contract; provide the exact domain result consumed by M10-T05.
+
+Independent review rejected the initial execution evidence because the declared F06 gate sampled unchanged
+aggregate-cache hits instead of forcing a normal write/invalidation before every sample, and because the
+v4-to-v5 migration did not yet prove creation of the required analytics indexes. The task returned to
+`in-progress` on 2026-07-21.
+
+The repair candidate now forces an admitted-to-running state transition before every F06 warmup and sample,
+so every normative query is an aggregate-cache miss against warm SQLite/OS pages. At 100 accounts, 100,000
+requests, 300,000 attempts and 10,000 sessions, forced-miss p95 is 12.357 ms (1d), 46.415 ms (7d) and
+83.475 ms (30d), all below 250 ms. The v4-to-v5 migration creates and backfills the request/session analytics
+facts and production indexes; migration, plan, reconciliation, bounded top-error and missing-index controls
+are covered in [evidence/M08-T03](../evidence/M08-T03/index.md). Fresh task-level review independently
+recomputed the samples, confirmed every forced invalidation and passed the migration/fact/query checks, so the
+task advanced to `executed`. M13-V06 still owns independent verification and acceptance.
 
 ## Completion condition
 
