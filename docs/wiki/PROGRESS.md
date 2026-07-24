@@ -41,6 +41,27 @@ gates and M13-V07 acceptance remain open. Batch 1 addendum: a Plan badge column 
 review. R2 batch 2 (M10-T05/M11-T05) moved to ready with the 2026-07-24 R2 parity addenda; batches
 3–4 (account detail usage panes, M10-T07/M11-T07 usage report) remain draft.
 
+### R2 batch 2 — Dashboard snapshot + codex-lb layout (executed 2026-07-24)
+
+Executed in order M08-T03 result update → M10-T05 → M11-T05 per the R2 parity addenda (sections
+"R2 batch 2 result update" in the three task files; evidence in `M10-management-api/evidence/
+M10-T05` and `M11-web-management-ui/evidence/M11-T05`). Backend: `aggregateWindow` buckets gained
+per-bucket tokens + average latency (same source rows); `GET /dashboard?timeframe=1d|7d|30d`
+(default 7d) now returns the typed `grok-pool-dashboard-snapshot/v1` body composed inside one
+reentrant `readSnapshot` boundary — operational KPIs/trends/comparison (M08), pseudonymous quota
+windows/aggregates and prerequisites-gated projections (M07, plan via the tier-label fallback),
+typed `unavailable[]`; legacy `usage`/`capacity` fields removed with contract/client regenerated
+(49 ops). UI: DashboardV3 rebuilt to the codex-lb block layout (5 sparkline KPI cards with Δ
+badges — error-rate bad-up red is the recorded deviation; Credits card + observed-periodKind
+donuts + pace card; accounts grid with plan badges/usage bars/reset countdowns/persisted sort;
+batch-1 request logs; StatusBar obs-time + version; 5s poll kept + 30s snapshot refetch). Fixture
+server serves the schema-validated snapshot in every state. Gates 2026-07-24: Node 404/404 (incl.
+new `m10-t05-dashboard-snapshot` 4/4), tsc/build/CSP/evidence/contract clean, fixture 104 passed
+(the 6 m12-operations failures remain the documented pre-R2 baseline), product 19/20 + known
+webkit toast flake (passes solo), journeys 24/24 (new J11 dashboard-snapshot journey; J7 updated
+to the new accounts-header semantics). Candidate screenshots await the M13-V06 human visual gate;
+accepted baselines untouched. Batches 3–4 remain draft/unplanned.
+
 ### Parity-extension task status
 
 These are individual task states, not compressed module completion claims:
@@ -52,9 +73,9 @@ These are individual task states, not compressed module completion claims:
 | Dashboard | M07-E03 | accepted; one clean four-route lineage, zero refreshes and zero retries |
 | Dashboard | M07-V03 | accepted; restricted provider/account-class source decisions independently verified |
 | Dashboard | M07-T03 | executed 2026-07-24; awaits M13-V06 |
-| Dashboard | M08-T03 | executed; task-level review passed; awaits M13-V06 |
-| Dashboard | M10-T05 | ready (2026-07-24 R2 addendum) |
-| Dashboard | M11-T05 | ready (2026-07-24 R2 addendum; starts after M10-T05) |
+| Dashboard | M08-T03 | executed; R2 batch-2 result update (per-bucket tokens/latency) executed 2026-07-24; awaits M13-V06 |
+| Dashboard | M10-T05 | executed 2026-07-24 (R2 batch 2); awaits M13-V06 |
+| Dashboard | M11-T05 | executed 2026-07-24 (R2 batch 2); awaits M13-V06 human visual gate |
 | Dashboard | M13-T05 | ready |
 | Dashboard | M13-V06 | draft |
 | Full product | M04-T03 | executed; task-level review passed; awaits M13-V07 |

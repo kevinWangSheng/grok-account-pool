@@ -37,13 +37,13 @@ test('J7 invalid_grant on refresh drives reauthorization-required, and Reauthori
   await expect(detail.locator('[data-surface="why-not-serving"]')).toContainText('reauthorize');
 
   // Accounts row: resolved STATUS is reauth, and the row's one-line reason names the fix;
-  // the Dashboard subtitle and the Accounts nav pill both surface that something needs
-  // attention (REDESIGN_V3 drops the old verdict banner — this is its replacement).
+  // the Dashboard accounts header counts it as unavailable (M11-T05 R2 header:
+  // "N registered · N active · N unavailable") and the Accounts nav pill still badges it.
   const poolRow = page.locator(`[data-account-id="${accountId}"]`);
   await expect(poolRow.locator('[data-status="reauth"]')).toBeVisible();
   await expect(poolRow).toContainText(/reauthorize/i);
   await page.goto('/');
-  await expect(page.locator('[data-surface="dashboard"]')).toContainText(/need attention/);
+  await expect(page.locator('[data-surface="dashboard-accounts"] [data-metric="account-counts"]')).toContainText(/[1-9] unavailable/);
   await expect(page.locator('[data-nav="accounts"]')).toContainText(/[1-9]/);
 
   // Reauthorize: clear the injection, drive the account's own OAuth workflow to completion.

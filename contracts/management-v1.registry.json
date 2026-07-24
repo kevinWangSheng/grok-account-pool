@@ -191,9 +191,10 @@
         "M08"
       ],
       "m11Consumers": [
-        "M11-T02"
+        "M11-T02",
+        "M11-T05"
       ],
-      "implementationTask": "M10-T02"
+      "implementationTask": "M10-T05"
     },
     {
       "method": "GET",

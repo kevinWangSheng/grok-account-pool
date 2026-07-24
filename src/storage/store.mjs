@@ -98,6 +98,7 @@ export class Phase2Store {
   #lease;
   #ownsLease;
   #closed = false;
+  #snapshotDepth = 0;
   #mutationVersion = 0;
   constructor({ dataDir, database, lease, ownsLease = false, now = () => new Date() }) {
     this.dataDir = path.resolve(dataDir);
@@ -432,6 +433,11 @@ export class Phase2Store {
   // on other connections keep appending; the caller receives exactly one snapshot.
   readSnapshot(operation) {
     if (this.#closed) throw new StorageError('storage-closed', 'storage is closed');
+    // Reentrant: a nested readSnapshot joins the enclosing snapshot instead of issuing a
+    // second BEGIN, so composed reads (M10 dashboard snapshot over M07+M08 queries) observe
+    // exactly one consistent view.
+    if (this.#snapshotDepth > 0) return operation(this);
+    this.#snapshotDepth += 1;
     this.#database.exec('BEGIN');
     try {
       const result = operation(this);
@@ -441,6 +447,8 @@ export class Phase2Store {
     } catch (error) {
       try { this.#database.exec('ROLLBACK'); } catch {}
       throw sqliteError(error);
+    } finally {
+      this.#snapshotDepth -= 1;
     }
   }
 

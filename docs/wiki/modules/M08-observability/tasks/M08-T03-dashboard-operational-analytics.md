@@ -97,6 +97,18 @@ are covered in [evidence/M08-T03](../evidence/M08-T03/index.md). Fresh task-leve
 recomputed the samples, confirmed every forced invalidation and passed the migration/fact/query checks, so the
 task advanced to `executed`. M13-V06 still owns independent verification and acceptance.
 
+## R2 batch 2 result update (2026-07-24)
+
+Bounded extension executed with M10-T05 (decision recorded in the M10-T05 R2 parity addendum):
+`aggregateWindow` buckets now expose per-bucket `tokens` (input/output/reasoning/cached/total with
+the same known-zero/null semantics as the window totals — an unobserved category is a known 0, a
+category observed only with unknown values is null) and `averageLatencyMs`
+(`total_ms / eligible`, null when no eligible durations). Both come from the SAME
+`operationalRequestWindowStats` source rows already read per bucket — no new formula, no second
+pass, no new storage query. Golden and correction-chain coverage extended in
+`test/m08-dashboard-analytics.test.mjs` (per-bucket values, bucket-sum == window-total
+reconciliation per category, unknown-correction bucket goes null). `npm run test:m08` 56/56.
+
 ## Completion condition
 
 All metrics reconcile to independently computed source truth at the same snapshot, meet the performance

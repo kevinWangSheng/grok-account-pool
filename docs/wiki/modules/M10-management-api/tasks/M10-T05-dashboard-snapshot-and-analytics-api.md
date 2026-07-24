@@ -1,7 +1,7 @@
 # M10-T05 — Typed Dashboard snapshot and analytics API
 
-Status: ready (2026-07-24 — M08-T03 and M07-T03 are executed, M10-T01–T04 executed; R2 parity
-addendum below fixes the remaining field-level decisions)
+Status: executed (2026-07-24, R2 batch 2 — see "R2 batch 2 result update" below;
+M13-V06 owns independent verification and acceptance)
 Module: M10
 Requirements: M10-R01, M10-R02, M10-R04, M10-R05, M10-R09, M10-R12, M10-R13
 Depends on: M08-T03 executed; M07-T03 executed or an accepted unavailable quota capability; M10-T01–T04 executed
@@ -142,6 +142,28 @@ Source: owner R2 walkthrough + field-level audit of codex-lb (local checkout, `d
   (CODEXLB_FULL_PRODUCT_PARITY exclusions). Plan labels resolve with the R2 fallback: OAuth id-token
   plan claim, else the latest collected `provider.subscription.tier` observation (store
   `latestQuotaLabel`, added 2026-07-24 with the batch-1 addendum).
+
+## R2 batch 2 result update (2026-07-24)
+
+Executed exactly per the addendum. `GET /dashboard?timeframe=1d|7d|30d` (default `7d`, typed 400
+`dashboard-timeframe-invalid` otherwise) returns one `grok-pool-dashboard-snapshot/v1` body:
+`timeframe/accounts/requests/tokens/sessions/trends/comparison/quota/projections/unavailable`
+plus retained `pool`/`runtime`. Composition lives in `src/management/domains/t02-dashboard.mjs`
+(M10 maps owner results only; pool depletion is a selection of the earliest eligible projection).
+Consistency: `store.readSnapshot` is now reentrant, so the handler composes M08 summary, account
+views and M07 quota/projection reads inside ONE storage snapshot after the async runtime probe.
+`accounts.serving` = scheduler-eligible; legacy `usage`/`capacity`/`operational` fields removed
+(accepted backward-incompatible replacement; the only consumers — DashboardV3 and the fixture
+server — moved in the same batch, legacy unrouted `Pool.tsx` patched minimally). The typed OpenAPI
+schema (explicit required/nullability, `additionalProperties:false` on stable objects) plus new
+`MetricCell`/`TrendPoint`/`ComparisonPair`/`DashboardLatency`/`QuotaWindowView`/
+`DashboardQuotaAccount`/`DashboardProjectionRow`/`DashboardUnavailable` components regenerate a
+deterministic registry/client (49 operations, in sync). Quota rows are pseudonymous
+(handle + label + R2 plan fallback via `latestQuotaLabel`); projections carry mandatory
+`prerequisites {satisfied, missing[]}`. Evidence: [evidence/M10-T05](../evidence/M10-T05/index.md)
+(`test/m10-t05-dashboard-snapshot.test.mjs` — schema positive/negative matrix, timeframe matrix,
+quota/projection reconciliation against M07 source queries, privacy scan; `npm test` 404/404).
+M11-T05 became ready with the regenerated client and was executed in the same batch.
 
 ## Completion condition
 

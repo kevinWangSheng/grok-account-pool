@@ -211,7 +211,7 @@ export function PoolPage({ navigate, live, snapshotTick, startAuthorization, set
   // scheduler cooldown elapsing back to Serving) surface without a manual reload.
   const [refreshTick, setRefreshTick] = useState(0);
   useEffect(() => { const timer = window.setInterval(() => setRefreshTick(value => value + 1), 2_000); return () => window.clearInterval(timer); }, []);
-  const dashboard = useResource<DashboardView>('pool:dashboard', signal => getDashboard(signal), [snapshotTick, live.reconcileTick, refreshTick]);
+  const dashboard = useResource<DashboardView>('pool:dashboard', signal => getDashboard({ signal }), [snapshotTick, live.reconcileTick, refreshTick]);
   const accounts = useResource<Page<AccountView>>('pool:accounts', () => listAccounts({ limit: 50, sort: 'state' }), [snapshotTick, live.reconcileTick, live.accountsTick, refreshTick]);
   const health = useResource<HealthView>('pool:health', signal => getHealth(signal), [snapshotTick, live.reconcileTick]);
   const usage = useResource<UsageAnalytics>(`pool:usage:${windowStart}`, () => getUsageAnalytics({ groupBy: 'model', observedFrom: windowStart }), [snapshotTick, live.reconcileTick]);
@@ -257,7 +257,7 @@ export function PoolPage({ navigate, live, snapshotTick, startAuthorization, set
   const failed = Object.entries(resources).filter(([, resource]) => resource.status === 'error').map(([name]) => name);
   const loading = Object.values(resources).every(resource => resource.status === 'loading');
   const metricsLoading = dashboard.status === 'loading' && dashboard.data === null;
-  const stale = dashboard.data?.capacity.freshness === 'stale' || health.data?.status === 'degraded' || usage.data?.freshness === 'stale';
+  const stale = dashboard.data?.quota.quality.freshness === 'stale' || health.data?.status === 'degraded' || usage.data?.freshness === 'stale';
   const listState = resolveSurfaceState(accounts, { isEmpty: page => page.items.length === 0 });
   const pageState = loading ? 'loading' : failed.length === 4 ? (dashboard.failure?.state ?? 'error') : failed.length > 0 ? 'partial' : stale ? 'stale' : listState === 'empty' ? 'empty' : 'ready';
   const simulated = dashboard.simulated || accounts.simulated || usage.simulated || health.simulated;
@@ -342,11 +342,11 @@ export function PoolPage({ navigate, live, snapshotTick, startAuthorization, set
                 <>
                   <Metric metricKey="serving" label="Serving" value={total > 0 ? `${serving}/${total}` : null} quality="derived" tone={attention.count > 0 ? 'warn' : 'ok'}
                     sub={`${attention.count} need attention · ${off} off`} />
-                  <Metric metricKey="requests" label="Req / hr" value={dashData.requests.lastHour} quality={requestsUnknown ? 'unknown' : dashData.requests.quality ?? 'derived'}
+                  <Metric metricKey="requests" label="Req / hr" value={dashData.requests.lastHour} quality={requestsUnknown ? 'unknown' : dashData.requests.quality.quality}
                     sub={`err ${dashData.requests.errorRate === null ? 'unknown' : fmtPercent(dashData.requests.errorRate)}`} />
                   <Metric metricKey="tokens" label="Tokens / 24h" value={usage.data ? totals.total?.value ?? null : null} display={fmtTokens} quality={usage.data ? tokensUnknown ? 'unknown' : usage.data.quality : 'unknown'}
                     sub={usage.data ? `in ${fmtTokens(totals.input?.value ?? null)} · out ${fmtTokens(totals.output?.value ?? null)}` : '—'} />
-                  <Metric metricKey="sessions" label="Sessions" value={dashData.sessions.active} quality={sessionsUnknown ? 'unknown' : dashData.sessions.quality ?? 'derived'}
+                  <Metric metricKey="sessions" label="Sessions" value={dashData.sessions.active} quality={sessionsUnknown ? 'unknown' : dashData.sessions.quality.quality}
                     sub={health.data ? `operational · ${fmtClock(health.receivedAt)}` : '—'} />
                 </>
               )}

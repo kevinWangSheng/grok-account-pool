@@ -70,6 +70,8 @@ export class OperationalAnalyticsQuery {
         from: iso(startMs), to: iso(startMs + bucketMs),
         partial: startMs < fromMs || startMs + bucketMs > toMs,
         requests: 0, attempts: 0, success: 0, failed: 0, cancelled: 0, errorRate: null,
+        latencyEligible: 0, latencyTotalMs: 0, averageLatencyMs: null,
+        tokenTriplets: Object.fromEntries(TOKEN_CATEGORIES.map(category => [category, { total: 0, known: 0, rows: 0 }])),
       };
     });
     const bucketFor = key => {
@@ -82,17 +84,29 @@ export class OperationalAnalyticsQuery {
       const bucket = bucketFor(row.bucketKey);
       if (bucket) {
         bucket.requests += row.total; bucket.attempts += row.attempts; bucket.success += row.success; bucket.failed += row.failed; bucket.cancelled += row.cancelled;
+        bucket.latencyEligible += row.eligible; bucket.latencyTotalMs += row.total_ms;
       }
       latencyTotals.terminal += row.terminal; latencyTotals.eligible += row.eligible; latencyTotals.totalMs += row.total_ms;
       for (const category of TOKEN_CATEGORIES) {
         tokenTotals[category].total += row[`${category}_total`];
         tokenTotals[category].known += row[`${category}_known`];
         tokenTotals[category].rows += row[`${category}_rows`];
+        if (bucket) {
+          bucket.tokenTriplets[category].total += row[`${category}_total`];
+          bucket.tokenTriplets[category].known += row[`${category}_known`];
+          bucket.tokenTriplets[category].rows += row[`${category}_rows`];
+        }
       }
     }
     for (const bucket of buckets) {
       const terminal = bucket.success + bucket.failed;
       bucket.errorRate = terminal > 0 ? bucket.failed / terminal : null;
+      bucket.averageLatencyMs = bucket.latencyEligible > 0 ? bucket.latencyTotalMs / bucket.latencyEligible : null;
+      delete bucket.latencyEligible; delete bucket.latencyTotalMs;
+      // Same known/zero semantics as the window-level totals, applied per bucket.
+      bucket.tokens = Object.freeze(Object.fromEntries(TOKEN_CATEGORIES.map(category => [category,
+        bucket.tokenTriplets[category].rows === 0 ? 0 : bucket.tokenTriplets[category].known > 0 ? bucket.tokenTriplets[category].total : null])));
+      delete bucket.tokenTriplets;
     }
     const totals = buckets.reduce((sum, bucket) => ({
       requests: sum.requests + bucket.requests, attempts: sum.attempts + bucket.attempts,

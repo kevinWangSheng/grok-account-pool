@@ -8,7 +8,12 @@ import type {
   AccountView,
   AuditItem,
   BackupItem,
+  ComparisonPairView,
+  DashboardTimeframe,
   DashboardView,
+  MetricCellView,
+  QuotaWindowView,
+  TrendPointView,
   DiagnosticsView,
   FetchOutcome,
   HealthView,
@@ -124,29 +129,133 @@ function sourceQuality(value: unknown): SourceQuality {
   return { source: str(row.source) ?? 'unobserved', quality, freshness, observedAt: str(row.observedAt) };
 }
 
+function metricCell(value: unknown): MetricCellView | null {
+  if (!value || typeof value !== 'object') return null;
+  const row = obj(value);
+  const quality = sourceQuality(row);
+  return { value: num(row.value), unit: str(row.unit), source: quality.source, quality: quality.quality, freshness: quality.freshness, observedAt: quality.observedAt };
+}
+
+function quotaWindow(value: unknown): QuotaWindowView | null {
+  if (!value || typeof value !== 'object') return null;
+  const row = obj(value);
+  return {
+    periodKind: str(row.periodKind), periodStart: str(row.periodStart), resetAt: str(row.resetAt),
+    observationCount: num(row.observationCount) ?? 0,
+    limit: metricCell(row.limit), used: metricCell(row.used), usedPercent: metricCell(row.usedPercent), remaining: metricCell(row.remaining),
+  };
+}
+
+function trendPoints(value: unknown): TrendPointView[] {
+  return arr(value).map(entry => { const row = obj(entry); return { from: str(row.from) ?? '', to: str(row.to) ?? '', value: num(row.value) }; });
+}
+
+function comparisonPair(value: unknown): ComparisonPairView {
+  const row = obj(value);
+  return { current: num(row.current), previous: num(row.previous) };
+}
+
+function accountReason(value: unknown): { account: string; reason: string } {
+  const row = obj(value);
+  return { account: str(row.account) ?? 'acct-unknown', reason: str(row.reason) ?? 'unknown' };
+}
+
 export function normalizeDashboard(value: unknown): DashboardView {
   const row = obj(value);
+  const timeframe = obj(row.timeframe);
   const accounts = obj(row.accounts);
   const requests = obj(row.requests);
+  const topError = requests.topError ? obj(requests.topError) : null;
+  const latency = requests.latency ? obj(requests.latency) : null;
+  const tokens = obj(row.tokens);
   const sessions = obj(row.sessions);
+  const trends = obj(row.trends);
+  const comparison = obj(row.comparison);
+  const quota = obj(row.quota);
+  const aggregate = obj(quota.aggregate);
+  const projections = obj(row.projections);
+  const prerequisites = obj(projections.prerequisites);
+  const depletion = projections.depletion ? obj(projections.depletion) : null;
   const pool = obj(row.pool);
-  const states = obj(accounts.states);
-  const usage: Record<string, number | null> = {};
-  for (const [key, entry] of Object.entries(obj(row.usage))) usage[key] = num(entry);
+  const key = ['1d', '7d', '30d'].includes(String(timeframe.key)) ? timeframe.key as DashboardTimeframe : '7d';
   return {
     snapshotId: str(row.snapshotId) ?? 'dashboard-unknown',
     observedAt: str(row.observedAt),
+    timeframe: { key, from: str(timeframe.from), to: str(timeframe.to), bucketSeconds: num(timeframe.bucketSeconds), bucketCount: num(timeframe.bucketCount) },
     pool: row.pool ? { total: num(pool.total) ?? 0, eligible: num(pool.eligible) ?? 0, excluded: num(pool.excluded) ?? 0, active: num(pool.active) ?? 0 } : null,
     accounts: {
       total: num(accounts.total) ?? 0,
-      states: Object.fromEntries(Object.entries(states).map(([key, entry]) => [key, num(entry) ?? 0])),
+      serving: num(accounts.serving) ?? 0,
       active: num(accounts.active) ?? 0,
       attention: num(accounts.attention) ?? 0,
+      states: Object.fromEntries(Object.entries(obj(accounts.states)).map(([state, entry]) => [state, num(entry) ?? 0])),
+      quality: sourceQuality(accounts.quality),
     },
-    usage,
-    requests: { lastHour: num(requests.lastHour), errorRate: num(requests.errorRate), quality: str(requests.quality) ?? undefined },
-    sessions: { active: num(sessions.active), quality: str(sessions.quality) ?? undefined },
-    capacity: sourceQuality(row.capacity),
+    requests: {
+      total: num(requests.total), lastHour: num(requests.lastHour), success: num(requests.success), failed: num(requests.failed),
+      cancelled: num(requests.cancelled), attempts: num(requests.attempts), errorRate: num(requests.errorRate),
+      topError: topError ? { class: str(topError.class) ?? 'unknown', count: num(topError.count) ?? 0 } : null,
+      latency: latency ? { count: num(latency.count) ?? 0, missingCount: num(latency.missingCount) ?? 0, averageMs: num(latency.averageMs), p50Ms: num(latency.p50Ms), p95Ms: num(latency.p95Ms) } : null,
+      quality: sourceQuality(requests.quality),
+    },
+    tokens: { input: num(tokens.input), output: num(tokens.output), reasoning: num(tokens.reasoning), cached: num(tokens.cached), total: num(tokens.total), quality: sourceQuality(tokens.quality) },
+    sessions: { active: num(sessions.active), total: num(sessions.total), activityTtlSeconds: num(sessions.activityTtlSeconds), quality: sourceQuality(sessions.quality) },
+    trends: { requests: trendPoints(trends.requests), tokens: trendPoints(trends.tokens), errorRate: trendPoints(trends.errorRate), latency: trendPoints(trends.latency) },
+    comparison: {
+      canCompare: bool(comparison.canCompare), earliestRetainedAt: str(comparison.earliestRetainedAt),
+      requests: comparisonPair(comparison.requests), tokens: comparisonPair(comparison.tokens),
+      errors: comparisonPair(comparison.errors), latency: comparisonPair(comparison.latency),
+    },
+    quota: {
+      accounts: arr(quota.accounts).map(entry => {
+        const account = obj(entry);
+        return {
+          account: str(account.account) ?? 'acct-unknown', label: str(account.label),
+          plan: str(account.plan), planQuality: str(account.planQuality) ?? 'unknown', state: str(account.state) ?? 'unknown',
+          windows: arr(account.windows).map(quotaWindow).filter((window): window is QuotaWindowView => window !== null),
+          currentWindow: quotaWindow(account.currentWindow), reason: str(account.reason),
+        };
+      }),
+      aggregate: {
+        groups: arr(aggregate.groups).map(entry => {
+          const group = obj(entry);
+          return {
+            periodKind: str(group.periodKind), unit: str(group.unit), accountsIncluded: num(group.accountsIncluded) ?? 0,
+            limit: num(group.limit), used: num(group.used), remaining: num(group.remaining), usedPercent: num(group.usedPercent),
+            excluded: arr(group.excluded).map(accountReason),
+          };
+        }),
+        excludedAccounts: arr(aggregate.excludedAccounts).map(accountReason),
+      },
+      quality: sourceQuality(quota.quality),
+    },
+    projections: {
+      prerequisites: { satisfied: bool(prerequisites.satisfied), missing: arr(prerequisites.missing).map(accountReason) },
+      accounts: arr(projections.accounts).map(entry => {
+        const projection = obj(entry);
+        return {
+          account: str(projection.account) ?? 'acct-unknown', label: str(projection.label),
+          eligible: bool(projection.eligible), reason: str(projection.reason), quality: str(projection.quality) ?? 'unknown',
+          sampleCount: num(projection.sampleCount) ?? 0,
+          burnRatePercentPerHour: num(projection.burnRatePercentPerHour), usedPercent: num(projection.usedPercent),
+          remainingPercent: num(projection.remainingPercent), periodStart: str(projection.periodStart), resetAt: str(projection.resetAt),
+          projectedExhaustionAt: str(projection.projectedExhaustionAt), exhaustsBeforeReset: projection.exhaustsBeforeReset === null ? null : bool(projection.exhaustsBeforeReset),
+          pace: projection.pace && typeof projection.pace === 'object' ? obj(projection.pace) : null,
+        };
+      }),
+      depletion: depletion ? {
+        account: str(depletion.account) ?? 'acct-unknown', label: str(depletion.label),
+        burnRatePercentPerHour: num(depletion.burnRatePercentPerHour), projectedExhaustionAt: str(depletion.projectedExhaustionAt),
+        exhaustsBeforeReset: depletion.exhaustsBeforeReset === null ? null : bool(depletion.exhaustsBeforeReset),
+        resetAt: str(depletion.resetAt), quality: str(depletion.quality) ?? 'unknown',
+      } : null,
+      pace: projections.pace && typeof projections.pace === 'object' ? obj(projections.pace) : null,
+      quality: sourceQuality(projections.quality),
+    },
+    unavailable: arr(row.unavailable).map(entry => {
+      const item = obj(entry);
+      return { field: str(item.field) ?? 'unknown', reason: str(item.reason) ?? 'unknown', requiredEvidence: str(item.requiredEvidence) ?? '' };
+    }),
   };
 }
 
@@ -163,6 +272,8 @@ export function normalizeAccount(value: unknown): AccountView {
     state: str(row.state) ?? 'unknown',
     authorization: str(row.authorization) ?? 'unknown',
     health: str(row.health) ?? 'unknown',
+    plan: str(row.plan),
+    planQuality: str(row.planQuality) ?? 'unknown',
     priority: num(row.priority) ?? 0,
     weight: num(row.weight) ?? 0,
     revision: str(row.revision) ?? 'revision-0',
@@ -361,7 +472,8 @@ export function normalizeDiagnostics(value: unknown): DiagnosticsView {
  * Typed read operations (M10)    *
  * ------------------------------ */
 
-export const getDashboard = (signal?: AbortSignal) => read<unknown>('getDashboard', { signal }).then(outcome => ({ ...outcome, data: normalizeDashboard(outcome.data) }));
+export const getDashboard = (options: { timeframe?: DashboardTimeframe; signal?: AbortSignal } = {}) =>
+  read<unknown>('getDashboard', { query: options.timeframe ? { timeframe: options.timeframe } : {}, signal: options.signal }).then(outcome => ({ ...outcome, data: normalizeDashboard(outcome.data) }));
 export const getPool = () => read<Record<string, unknown>>('getPool');
 export const getHealth = (signal?: AbortSignal) => read<unknown>('getHealth', { signal }).then(outcome => ({ ...outcome, data: normalizeHealth(outcome.data) }));
 export const getReadiness = () => read<unknown>('getReadiness').then(outcome => ({ ...outcome, data: normalizeReadiness(outcome.data) }));

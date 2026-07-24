@@ -41,15 +41,105 @@ export interface ReadinessView {
   blockers: Array<{ code: string; status: string }>;
 }
 
+/* ---------------- M10-T05 dashboard snapshot (M11-T05) ---------------- */
+
+export type DashboardTimeframe = '1d' | '7d' | '30d';
+
+export interface MetricCellView {
+  value: number | null;
+  unit: string | null;
+  source: string;
+  quality: Quality;
+  freshness: Freshness;
+  observedAt: string | null;
+}
+
+export interface TrendPointView { from: string; to: string; value: number | null }
+export interface ComparisonPairView { current: number | null; previous: number | null }
+
+export interface QuotaWindowView {
+  periodKind: string | null;
+  periodStart: string | null;
+  resetAt: string | null;
+  observationCount: number;
+  limit: MetricCellView | null;
+  used: MetricCellView | null;
+  usedPercent: MetricCellView | null;
+  remaining: MetricCellView | null;
+}
+
+export interface DashboardQuotaAccount {
+  account: string;
+  label: string | null;
+  plan: string | null;
+  planQuality: string;
+  state: string;
+  windows: QuotaWindowView[];
+  currentWindow: QuotaWindowView | null;
+  reason: string | null;
+}
+
+export interface DashboardQuotaGroup {
+  periodKind: string | null;
+  unit: string | null;
+  accountsIncluded: number;
+  limit: number | null;
+  used: number | null;
+  remaining: number | null;
+  usedPercent: number | null;
+  excluded: Array<{ account: string; reason: string }>;
+}
+
+export interface DashboardProjectionRow {
+  account: string;
+  label: string | null;
+  eligible: boolean;
+  reason: string | null;
+  quality: string;
+  sampleCount: number;
+  burnRatePercentPerHour: number | null;
+  usedPercent: number | null;
+  remainingPercent: number | null;
+  periodStart: string | null;
+  resetAt: string | null;
+  projectedExhaustionAt: string | null;
+  exhaustsBeforeReset: boolean | null;
+  pace: Record<string, unknown> | null;
+}
+
 export interface DashboardView {
   snapshotId: string;
   observedAt: string | null;
+  timeframe: { key: DashboardTimeframe; from: string | null; to: string | null; bucketSeconds: number | null; bucketCount: number | null };
   pool: { total: number; eligible: number; excluded: number; active: number } | null;
-  accounts: { total: number; states: Record<string, number>; active: number; attention: number };
-  usage: Record<string, number | null>;
-  requests: { lastHour: number | null; errorRate: number | null; quality?: string };
-  sessions: { active: number | null; quality?: string };
-  capacity: SourceQuality;
+  accounts: { total: number; serving: number; active: number; attention: number; states: Record<string, number>; quality: SourceQuality };
+  requests: {
+    total: number | null; lastHour: number | null; success: number | null; failed: number | null;
+    cancelled: number | null; attempts: number | null; errorRate: number | null;
+    topError: { class: string; count: number } | null;
+    latency: { count: number; missingCount: number; averageMs: number | null; p50Ms: number | null; p95Ms: number | null } | null;
+    quality: SourceQuality;
+  };
+  tokens: { input: number | null; output: number | null; reasoning: number | null; cached: number | null; total: number | null; quality: SourceQuality };
+  sessions: { active: number | null; total: number | null; activityTtlSeconds: number | null; quality: SourceQuality };
+  trends: { requests: TrendPointView[]; tokens: TrendPointView[]; errorRate: TrendPointView[]; latency: TrendPointView[] };
+  comparison: {
+    canCompare: boolean; earliestRetainedAt: string | null;
+    requests: ComparisonPairView; tokens: ComparisonPairView; errors: ComparisonPairView; latency: ComparisonPairView;
+  };
+  quota: {
+    accounts: DashboardQuotaAccount[];
+    aggregate: { groups: DashboardQuotaGroup[]; excludedAccounts: Array<{ account: string; reason: string }> };
+    quality: SourceQuality;
+  };
+  projections: {
+    prerequisites: { satisfied: boolean; missing: Array<{ account: string; reason: string }> };
+    accounts: DashboardProjectionRow[];
+    depletion: { account: string; label: string | null; burnRatePercentPerHour: number | null; projectedExhaustionAt: string | null; exhaustsBeforeReset: boolean | null; resetAt: string | null; quality: string } | null;
+    pace: Record<string, unknown> | null;
+    quality: SourceQuality;
+  };
+  unavailable: Array<{ field: string; reason: string; requiredEvidence: string }>;
 }
 
 export interface AccountProfile {
@@ -88,6 +178,9 @@ export interface AccountView {
   state: string;
   authorization: string;
   health: string;
+  /** R2 plan fallback: OAuth id-token plan claim, else latest observed subscription tier. */
+  plan: string | null;
+  planQuality: string;
   priority: number;
   weight: number;
   revision: string;

@@ -32,6 +32,7 @@ function baseAccounts() {
   return [
     {
       id: 'acct-3f9a2c81d4e5b706', label: 'personal-main', state: 'enabled', authorization: 'authorized', health: 'healthy',
+      plan: 'GrokPro', planQuality: 'authoritative',
       priority: 0, weight: 1.0, revision: 'revision-12', credentialPresent: true,
       quota: { source: 'upstream', quality: 'authoritative', freshness: 'fresh', observedAt: T0 },
       usage: { totals: { input: 986_000, output: 471_000, total: 1_457_000 }, observationCount: 1204, qualities: ['authoritative'], freshness: ['fresh'] },
@@ -42,6 +43,7 @@ function baseAccounts() {
     },
     {
       id: 'acct-8b16f0a9c2d3e415', label: 'backup-pro', state: 'enabled', authorization: 'authorized', health: 'healthy',
+      plan: 'SuperGrokLite', planQuality: 'authoritative',
       priority: 0, weight: 1.0, revision: 'revision-7', credentialPresent: true,
       quota: { source: 'upstream', quality: 'authoritative', freshness: 'fresh', observedAt: T0 },
       usage: { totals: { input: 238_000, output: 147_000, total: 385_000 }, observationCount: 2891, qualities: ['authoritative'], freshness: ['fresh'] },
@@ -339,22 +341,149 @@ function accountPage(url, state) {
   return { contractVersion: 'fixture', items: slice, nextCursor, snapshotId: 'snap_fixture_0042', total: state === 'large' ? items.length : total, limit, sort: url.searchParams.get('sort') ?? 'label' };
 }
 
-function dashboardBody(state) {
+// M10-T05 snapshot contract (grok-pool-dashboard-snapshot/v1). Bucket specs mirror the
+// real composer's operational-analytics windows; everything is derived from T0 and the
+// bucket index so the payload stays byte-deterministic across runs.
+const dashboardTimeframes = {
+  '1d': { bucketSeconds: 3_600, bucketCount: 24 },
+  '7d': { bucketSeconds: 21_600, bucketCount: 28 },
+  '30d': { bucketSeconds: 86_400, bucketCount: 30 },
+};
+
+function dashboardBody(state, timeframeKey = '7d') {
   const empty = state === 'empty';
   const unknown = state === 'unknown';
   const stale = state === 'stale';
+  const freshness = stale ? 'stale' : 'fresh';
+  const t0Ms = Date.parse(T0);
+  const { bucketSeconds, bucketCount } = dashboardTimeframes[timeframeKey];
+  const bucketMs = bucketSeconds * 1000;
+  const windowTo = Math.floor(t0Ms / bucketMs) * bucketMs;
+  const windowFrom = windowTo - bucketCount * bucketMs;
+  const iso = ms => new Date(ms).toISOString();
+
+  const buckets = Array.from({ length: bucketCount }, (_, index) => {
+    const from = iso(windowFrom + index * bucketMs);
+    const to = iso(windowFrom + (index + 1) * bucketMs);
+    if (unknown) return { from, to, requests: null, tokens: null, errorRate: null, latency: null };
+    if (empty || index % 11 === 3) return { from, to, requests: 0, tokens: 0, errorRate: null, latency: null };
+    const requests = 6 + ((index * 7) % 13);
+    return {
+      from, to, requests,
+      tokens: requests * (2_600 + (index % 5) * 180),
+      errorRate: index % 9 === 4 ? 0.08 : 0,
+      latency: index % 13 === 6 ? null : 900 + ((index * 53) % 700),
+    };
+  });
+  const trend = pick => buckets.map(bucket => ({ from: bucket.from, to: bucket.to, value: pick(bucket) }));
+
   const accounts = empty ? [] : fixtureState.accounts;
   const states = {};
   for (const account of accounts) states[account.state] = (states[account.state] ?? 0) + 1;
+  const enabled = states.enabled ?? 0;
+
+  const operationalQuality = unknown
+    ? { source: 'M08.operational-analytics', quality: 'unknown', freshness: 'missing', observedAt: null }
+    : { source: 'M08.operational-analytics', quality: 'authoritative', freshness, observedAt: T0 };
+
+  const requests = unknown
+    ? { total: null, lastHour: null, success: null, failed: null, cancelled: null, attempts: null, errorRate: null, topError: null, latency: null, quality: operationalQuality }
+    : empty
+      ? { total: 0, lastHour: 0, success: 0, failed: 0, cancelled: 0, attempts: 0, errorRate: null, topError: null, latency: { count: 0, missingCount: 0, averageMs: null, p50Ms: null, p95Ms: null }, quality: operationalQuality }
+      : { total: 412, lastHour: 37, success: 396, failed: 12, cancelled: 4, attempts: 421, errorRate: 0.02, topError: { class: 'upstream-server', count: 5 }, latency: { count: 396, missingCount: 16, averageMs: 1240, p50Ms: 980, p95Ms: 3120 }, quality: operationalQuality };
+  const tokens = unknown
+    ? { input: null, output: null, reasoning: null, cached: null, total: null, quality: operationalQuality }
+    : empty
+      ? { input: 0, output: 0, reasoning: 0, cached: 0, total: 0, quality: operationalQuality }
+      : { input: 812_000, output: 386_000, reasoning: 86_000, cached: 210_000, total: 1_284_000, quality: operationalQuality };
+  const sessions = unknown
+    ? { active: null, total: null, activityTtlSeconds: null, definition: null, quality: operationalQuality }
+    : { active: empty ? 0 : 3, total: empty ? 0 : 9, activityTtlSeconds: 1_800, definition: { basis: 'binding-activity', activityTtlSeconds: 1_800 }, quality: operationalQuality };
+
+  const comparison = unknown
+    ? { canCompare: false, earliestRetainedAt: null, requests: { current: null, previous: null }, tokens: { current: null, previous: null }, errors: { current: null, previous: null }, latency: { current: null, previous: null } }
+    : empty
+      ? { canCompare: false, earliestRetainedAt: null, requests: { current: 0, previous: null }, tokens: { current: 0, previous: null }, errors: { current: null, previous: null }, latency: { current: null, previous: null } }
+      : { canCompare: true, earliestRetainedAt: '2026-05-19T00:00:00.000Z', requests: { current: 412, previous: 380 }, tokens: { current: 1_284_000, previous: 1_120_500 }, errors: { current: 0.02, previous: 0.03 }, latency: { current: 1240, previous: 1315 } };
+
+  // Quota + projections reuse the fixture pool identities (never emails or raw ids).
+  const [primary, secondary] = baseAccounts();
+  const cell = (value, quality) => ({ value, unit: 'provider-raw-unknown', source: 'grok-cli-oauth.billing', quality, freshness, observedAt: T0 });
+  const periodStart = '2026-06-25T00:00:00.000Z';
+  const resetAt = '2026-07-25T00:00:00.000Z';
+  const monthlyWindow = {
+    periodKind: 'monthly', periodStart, resetAt, observationCount: 2,
+    limit: cell(15_000, 'authoritative'), used: cell(8, 'authoritative'),
+    usedPercent: cell(0.05, 'derived'), remaining: cell(14_992, 'derived'),
+  };
+  const quota = empty
+    ? { accounts: [], aggregate: { groups: [], excludedAccounts: [] }, quality: { source: 'M07.quota-reconciliation', quality: 'unknown', freshness: 'missing', observedAt: null } }
+    : {
+      accounts: [
+        { account: primary.id, label: primary.label, plan: 'GrokPro', planQuality: 'authoritative', state: 'enabled', windows: [monthlyWindow], currentWindow: monthlyWindow, reason: null },
+        { account: secondary.id, label: secondary.label, plan: 'SuperGrokLite', planQuality: 'authoritative', state: 'enabled', windows: [], currentWindow: null, reason: 'no-quota-observations' },
+      ],
+      aggregate: {
+        groups: [{ periodKind: 'monthly', unit: 'provider-raw-unknown', accountsIncluded: 1, limit: 15_000, used: 8, remaining: 14_992, usedPercent: 0.05, excluded: [] }],
+        excludedAccounts: [{ account: secondary.id, reason: 'no-quota-observations' }],
+      },
+      quality: { source: 'M07.quota-reconciliation', quality: 'authoritative', freshness, observedAt: T0 },
+    };
+
+  const paceBody = {
+    scheduledUsedPercent: 23, paceDeltaPercent: -22.95, throttleToSchedulePercent: null,
+    absolute: { total: 15_000, used: 8, remaining: 14_992, unit: 'provider-raw-unknown' }, absoluteReason: null,
+  };
+  const projections = empty
+    ? { prerequisites: { satisfied: false, missing: [] }, accounts: [], depletion: null, pace: null, quality: { source: 'M07.quota-projection', quality: 'unknown', freshness: 'missing', observedAt: null } }
+    : {
+      prerequisites: { satisfied: true, missing: [{ account: secondary.id, reason: 'no-current-window' }] },
+      accounts: [
+        {
+          account: primary.id, label: primary.label, eligible: true, reason: 'linear-observed-rate', quality: 'estimated', sampleCount: 2, prerequisites: null,
+          burnRatePercentPerHour: 0.01, usedPercent: 0.05, remainingPercent: 99.95, periodStart, resetAt,
+          projectedExhaustionAt: null, exhaustsBeforeReset: false, pace: paceBody,
+        },
+        {
+          account: secondary.id, label: secondary.label, eligible: false, reason: 'no-current-window', quality: 'unknown', sampleCount: 0,
+          prerequisites: { observedWindows: 0, requiredObservations: 2 },
+          burnRatePercentPerHour: null, usedPercent: null, remainingPercent: null, periodStart: null, resetAt: null,
+          projectedExhaustionAt: null, exhaustsBeforeReset: null, pace: null,
+        },
+      ],
+      depletion: { account: primary.id, label: primary.label, burnRatePercentPerHour: 0.01, projectedExhaustionAt: null, exhaustsBeforeReset: false, resetAt, quality: 'estimated' },
+      pace: { account: primary.id, label: primary.label, ...paceBody },
+      quality: { source: 'M07.quota-projection', quality: 'estimated', freshness, observedAt: T0 },
+    };
+
+  const unavailable = empty
+    ? [
+      { field: 'quota', reason: 'no-quota-observations', requiredEvidence: 'M07-T03 provider quota collection run' },
+      { field: 'projections', reason: 'prerequisites-unmet', requiredEvidence: 'at least two ordered quota observations for one account' },
+    ]
+    : unknown
+      ? [{ field: 'requests', reason: 'operational-analytics-unavailable', requiredEvidence: 'M08-T03 operational analytics query' }]
+      : [];
+
   return {
-    contractVersion: 'fixture', snapshotId: 'snap_fixture_0042', observedAt: T0,
+    contractVersion: 'grok-pool-dashboard-snapshot/v1',
+    snapshotId: `dashboard-${timeframeKey}-${t0Ms}`,
+    observedAt: T0,
+    timeframe: { key: timeframeKey, from: iso(windowFrom), to: iso(windowTo), bucketSeconds, bucketCount },
     pool: { total: accounts.length, eligible: empty ? 0 : 2, excluded: empty ? 0 : 4, active: empty ? 0 : 4 },
-    accounts: { total: accounts.length, states, active: empty ? 0 : 1, attention: empty ? 0 : 5 },
-    usage: empty ? {} : { input: unknown ? null : 1_224_000, output: unknown ? null : 659_000, total: unknown ? null : 1_883_000 },
-    requests: { lastHour: empty || unknown ? null : 412, errorRate: empty || unknown ? null : 1.2, quality: unknown ? 'unknown' : 'authoritative' },
-    sessions: { active: empty || unknown ? null : 3, quality: unknown ? 'unknown' : 'authoritative' },
-    capacity: { source: stale ? 'derived-ledger' : unknown ? 'unobserved' : 'M04/M07', quality: stale ? 'estimated' : unknown ? 'unknown' : 'derived', freshness: stale ? 'stale' : unknown ? 'missing' : 'fresh', observedAt: unknown ? null : T0 },
-    runtime: null, operational: null,
+    runtime: null,
+    accounts: {
+      total: accounts.length, serving: empty ? 0 : 2, active: enabled, attention: accounts.length - enabled, states,
+      quality: { source: 'M03/M04', quality: 'authoritative', freshness, observedAt: T0 },
+    },
+    requests, tokens, sessions,
+    trends: {
+      requests: trend(bucket => bucket.requests),
+      tokens: trend(bucket => bucket.tokens),
+      errorRate: trend(bucket => bucket.errorRate),
+      latency: trend(bucket => bucket.latency),
+    },
+    comparison, quota, projections, unavailable,
   };
 }
 
@@ -522,7 +651,9 @@ async function api(request, response, url) {
     if (state === 'terminal') return problem(response, 410, 'terminal', 'Dashboard snapshot is no longer available', false);
     if (state === 'disconnected') return problem(response, 503, 'network-disconnected', 'Management transport disconnected');
     if (state === 'retrying') return problem(response, 503, 'dependency-unavailable', 'Dashboard dependency is retryable');
-    return json(response, 200, dashboardBody(state));
+    const timeframeKey = url.searchParams.get('timeframe') ?? '7d';
+    if (!Object.hasOwn(dashboardTimeframes, timeframeKey)) return problem(response, 400, 'dashboard-timeframe-invalid', `timeframe must be one of ${Object.keys(dashboardTimeframes).join(', ')}`, false);
+    return json(response, 200, dashboardBody(state, timeframeKey));
   }
   if (path.endsWith('/compatibility')) return json(response, 200, { apiVersion: state === 'incompatible' ? 'v2' : 'v1', productVersion: '0.1.0-fixture', status: state === 'incompatible' ? 'incompatible' : 'supported' });
   if (path.endsWith('/health')) return json(response, 200, { status: state === 'stale' ? 'degraded' : state === 'dependency' ? 'blocked' : 'healthy', live: true, ready: state !== 'stale' && state !== 'dependency', degraded: state === 'stale', activeRequests: 2, dependencies: state === 'dependency' ? [{ code: 'durable-store', status: 'degraded' }] : [] });

@@ -1,7 +1,7 @@
 # M11-T05 — Dashboard observability and quota UI
 
-Status: ready (2026-07-24 — becomes in-progress once M10-T05 is executed with its generated client;
-R2 parity addendum below supersedes the original hierarchy where they differ)
+Status: executed (2026-07-24, R2 batch 2 — see "R2 batch 2 result update" below; NOT accepted:
+M13-V06 human visual review still owns acceptance)
 Module: M11
 Requirements: M11-R01, M11-R02, M11-R03, M11-R04, M11-R07, M11-R09, M11-R13, M11-R14
 Depends on: M10-T05 executed with generated client; accepted Dashboard product decisions in DASHBOARD_EXECUTION_PACKET; M13-T05 browser fixtures available
@@ -143,6 +143,25 @@ with Grok data-boundary substitutions:
    wording is superseded.
 7. Refresh semantics: manual refresh + the existing 5s account poll (cooldown self-heal — must stay)
    plus snapshot refetch every 30s; atomic snapshot swap per the original task rules.
+
+## R2 batch 2 result update (2026-07-24)
+
+Executed per the addendum block-by-block; evidence and the exact command results are in
+[evidence/M11-T05](../evidence/M11-T05/index.md). Highlights: 5-KPI row with sparklines and
+`canCompare`-gated Δ badges (error-rate bad-up = red, the recorded deliberate codex-lb deviation);
+Credits card + per-observed-periodKind donuts + prerequisites-gated pace/depletion card (never a
+0% chart or hardcoded period names); accounts grid/list with plan badges, remaining-tone usage
+bars, reset countdowns, observed credits and persisted sort; batch-1 request logs unchanged;
+StatusBar carries last observation + product version; 5s account poll (cooldown self-heal)
+retained alongside 30s snapshot refetch and manual refresh with atomic swap. Browser contract
+items 1–6 and 8 automated (`v3-dashboard.spec.ts` fixture matrix + new
+`test/journeys/j11-dashboard-snapshot.spec.ts` on the real backend, Chromium+WebKit, axe
+serious/critical 0 both themes, 390px no overflow); item 7's simulated failure states remain
+covered by the fixture failure matrix (error/conflict/forbidden/terminal/disconnected/retrying).
+Gates: typecheck/build/CSP clean; fixture 104 passed (only the 6 pre-existing m12-operations
+failures remain); product 19/20 + known webkit toast flake (passes solo); e2e 24/24;
+`npm test` 404/404. Candidate screenshots for the M13-V06 visual gate are in
+`evidence/M11-T05/candidates/`; accepted baselines were left untouched.
 
 ## Completion condition
 

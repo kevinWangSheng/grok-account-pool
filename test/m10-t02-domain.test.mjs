@@ -194,6 +194,15 @@ test('T02 handlers export current and missing canonical operationIds and preserv
   assert.equal(listed.body.items[0].id, handle); assert.equal(listed.body.items[0].revision, 'revision-1');
   const updated = await handlers.updateAccount({ pathParameters: { accountId: handle }, body: { state: 'draining' }, mutationContext: { precondition: 'revision-1', idempotencyKey: 'm10-t02-handler-drain', actor: 'test' } });
   assert.equal(updated.body.state, 'draining'); assert.equal(updated.body.revision, 'revision-2');
-  const dashboard = await handlers.getDashboard(); assert.equal(dashboard.body.accounts.total, 1); assert.equal(dashboard.body.capacity.source, 'M04/M07');
+  const dashboard = await handlers.getDashboard();
+  assert.equal(dashboard.body.accounts.total, 1);
+  assert.equal(dashboard.body.timeframe.key, '7d');
+  assert.equal(dashboard.body.contractVersion, 'grok-pool-dashboard-snapshot/v1');
+  // No operational/accounting dependency wired: sections degrade into typed unavailable
+  // entries instead of fabricated values.
+  assert.deepEqual(dashboard.body.unavailable.map(entry => entry.field).sort(), ['quota', 'requests']);
+  assert.equal(dashboard.body.requests.total, null);
+  assert.equal(dashboard.body.requests.quality.quality, 'unknown');
+  await assert.rejects(handlers.getDashboard({ url: new URL('http://local/dashboard?timeframe=2w') }), error => error.code === 'dashboard-timeframe-invalid');
   assert.equal(JSON.stringify({ listed, updated, dashboard }).includes(accountId(1)), false);
 });

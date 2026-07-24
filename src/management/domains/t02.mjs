@@ -1,4 +1,5 @@
 import { accountManagementContractVersion } from '../../accounts/management-service.mjs';
+import { composeDashboardSnapshot, dashboardTimeframes, defaultDashboardTimeframe } from './t02-dashboard.mjs';
 
 function version(value) {
   const match = /^revision-(\d+)$/.exec(String(value ?? ''));
@@ -32,23 +33,29 @@ function operation(name, result, status = 'succeeded') {
   return { ...result, ...(result.status && result.status !== status ? { domainStatus: result.status } : {}), operationId: name, status, auditId: result.auditId };
 }
 
-export function createT02Handlers({ accountManagement, runtime = null, operationalQuery = null, modelOrigin = null } = {}) {
+export function createT02Handlers({ accountManagement, runtime = null, operationalQuery = null, accountingQuery = null, snapshotScope = operation => operation(), modelOrigin = null } = {}) {
   if (!accountManagement) throw new TypeError('account management service is required');
   const resolveModelOrigin = () => {
     const origin = typeof modelOrigin === 'function' ? modelOrigin() : modelOrigin;
     return typeof origin === 'string' && origin ? origin : null;
   };
   return Object.freeze({
-    getDashboard: async () => {
-      const dashboard = accountManagement.dashboard({ runtimeHealth: await runtime?.checkHealth?.() ?? runtime?.status?.() ?? null, operational: await operationalQuery?.summary?.() ?? null });
-      const active = dashboard.accounts.states.enabled ?? 0;
-      return { status: 200, body: {
-        ...dashboard, snapshotId: `dashboard-${Date.parse(dashboard.observedAt)}`,
-        accounts: { ...dashboard.accounts, active, attention: dashboard.accounts.total - active },
-        requests: dashboard.operational?.requests ?? { lastHour: null, errorRate: null, quality: 'unknown' },
-        sessions: dashboard.operational?.sessions ?? { active: null, quality: 'unknown' },
-        capacity: quality({ source: 'M04/M07', quality: dashboard.pool.total ? 'derived' : 'unknown', freshness: dashboard.pool.total ? 'fresh' : 'missing', observedAt: dashboard.observedAt }),
-      } };
+    // M10-T05: one typed snapshot per call. The async runtime health probe happens before
+    // the storage scope; every storage-backed section is then read inside one snapshot so
+    // snapshotId binds account, operational and accounting state at one boundary.
+    getDashboard: async context => {
+      const timeframe = context?.url?.searchParams?.get('timeframe') ?? defaultDashboardTimeframe;
+      if (!dashboardTimeframes.includes(timeframe)) {
+        const error = new Error('dashboard timeframe must be one of 1d, 7d, 30d'); error.code = 'dashboard-timeframe-invalid'; throw error;
+      }
+      const runtimeHealth = await runtime?.checkHealth?.() ?? runtime?.status?.() ?? null;
+      const body = snapshotScope(() => {
+        const operational = operationalQuery?.summary?.({ timeframe }) ?? null;
+        const dashboard = accountManagement.dashboard({ runtimeHealth, operational });
+        const accounts = accountManagement.list({ limit: 1000 }).items;
+        return composeDashboardSnapshot({ timeframe, dashboard, accounts, accountingQuery });
+      });
+      return { status: 200, body };
     },
     getPool: async () => ({ status: 200, body: accountManagement.dashboard({ runtimeHealth: await runtime?.checkHealth?.() ?? null }).pool }),
     getCliConnection: async () => {

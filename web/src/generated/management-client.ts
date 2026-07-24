@@ -13,7 +13,23 @@ export type PageMetadata = { "snapshotId": string; "nextCursor": string | null; 
 
 export type Health = { "status": "healthy" | "degraded" | "blocked" | "unavailable" | "incompatible"; "ready": boolean; "dependencies": ReadonlyArray<{  }> };
 
-export type Dashboard = { "snapshotId": string; "accounts": {  }; "requests": {  }; "sessions": {  }; "capacity": SourceQuality };
+export type MetricCell = { "value": number | null; "unit": string | null; "source": string; "quality": "authoritative" | "derived" | "estimated" | "unknown"; "freshness": "fresh" | "stale" | "missing" | "delayed" | "contradictory"; "observedAt": string | null } | null;
+
+export type TrendPoint = { "from": string; "to": string; "value": number | null };
+
+export type ComparisonPair = { "current": number | null; "previous": number | null };
+
+export type DashboardLatency = { "count": number; "missingCount": number; "averageMs": number | null; "p50Ms": number | null; "p95Ms": number | null } | null;
+
+export type QuotaWindowView = { "periodKind": string | null; "periodStart": string | null; "resetAt": string | null; "observationCount": number; "limit": MetricCell; "used": MetricCell; "usedPercent": MetricCell; "remaining": MetricCell } | null;
+
+export type DashboardQuotaAccount = { "account": string; "label": string | null; "plan": string | null; "planQuality": "authoritative" | "derived" | "estimated" | "unknown"; "state": string; "windows": ReadonlyArray<QuotaWindowView>; "currentWindow": QuotaWindowView; "reason": string | null };
+
+export type DashboardProjectionRow = { "account": string; "label": string | null; "eligible": boolean; "reason": string | null; "quality": "authoritative" | "derived" | "estimated" | "unknown"; "sampleCount": number; "prerequisites": {  } | null; "burnRatePercentPerHour": number | null; "usedPercent": number | null; "remainingPercent": number | null; "periodStart": string | null; "resetAt": string | null; "projectedExhaustionAt": string | null; "exhaustsBeforeReset": boolean | null; "pace": {  } | null };
+
+export type DashboardUnavailable = { "field": string; "reason": string; "requiredEvidence": string };
+
+export type Dashboard = { "contractVersion": "grok-pool-dashboard-snapshot/v1"; "snapshotId": string; "observedAt": string; "timeframe": { "key": "1d" | "7d" | "30d"; "from": string | null; "to": string | null; "bucketSeconds": number | null; "bucketCount": number | null }; "pool": {  }; "runtime": {  } | null; "accounts": { "total": number; "serving": number; "active": number; "attention": number; "states": { [key: string]: number }; "quality": SourceQuality }; "requests": { "total": number | null; "lastHour": number | null; "success": number | null; "failed": number | null; "cancelled": number | null; "attempts": number | null; "errorRate": number | null; "topError": { "class": string; "count": number } | null; "latency": DashboardLatency; "quality": SourceQuality }; "tokens": { "input": number | null; "output": number | null; "reasoning": number | null; "cached": number | null; "total": number | null; "quality": SourceQuality }; "sessions": { "active": number | null; "total": number | null; "activityTtlSeconds": number | null; "definition": {  } | null; "quality": SourceQuality }; "trends": { "requests": ReadonlyArray<TrendPoint>; "tokens": ReadonlyArray<TrendPoint>; "errorRate": ReadonlyArray<TrendPoint>; "latency": ReadonlyArray<TrendPoint> }; "comparison": { "canCompare": boolean; "earliestRetainedAt": string | null; "requests": ComparisonPair; "tokens": ComparisonPair; "errors": ComparisonPair; "latency": ComparisonPair }; "quota": { "accounts": ReadonlyArray<DashboardQuotaAccount>; "aggregate": { "groups": ReadonlyArray<{ "periodKind": string | null; "unit": string | null; "accountsIncluded": number; "limit": number | null; "used": number | null; "remaining": number | null; "usedPercent": number | null; "excluded": ReadonlyArray<{ "account": string; "reason": string }> }>; "excludedAccounts": ReadonlyArray<{ "account": string; "reason": string }> }; "quality": SourceQuality }; "projections": { "prerequisites": { "satisfied": boolean; "missing": ReadonlyArray<{ "account": string; "reason": string }> }; "accounts": ReadonlyArray<DashboardProjectionRow>; "depletion": { "account": string; "label": string | null; "burnRatePercentPerHour": number | null; "projectedExhaustionAt": string | null; "exhaustsBeforeReset": boolean | null; "resetAt": string | null; "quality": "authoritative" | "derived" | "estimated" | "unknown" } | null; "pace": {  } | null; "quality": SourceQuality }; "unavailable": ReadonlyArray<DashboardUnavailable> };
 
 export type CliConnection = { "contractVersion": string; "modelGateway": { "available": boolean; "origin": string | null; "chatCompletionsBaseUrl": string | null }; "recommendedEnv": { "name": "GROK_CLI_CHAT_PROXY_BASE_URL"; "value": string | null; "line": string | null } };
 

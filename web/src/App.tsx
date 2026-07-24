@@ -208,10 +208,12 @@ function Shell({ route, attention, themePreference, privacy, onToggleTheme, onTo
   );
 }
 
-function StatusBar({ live, contractVersion, poolSummary, navigate }: {
+function StatusBar({ live, contractVersion, productVersion, poolSummary, lastObserved, navigate }: {
   live: LiveSnapshot;
   contractVersion: string | null;
+  productVersion: string | null;
   poolSummary: string | null;
+  lastObserved: string | null;
   navigate: Navigate;
 }) {
   const liveState = live.state === 'live' ? 'connected' : live.state === 'disconnected' ? 'disconnected' : 'reconnecting';
@@ -225,7 +227,9 @@ function StatusBar({ live, contractVersion, poolSummary, navigate }: {
           <span className="font-mono tabular-nums">· sync {lastEventAt ? fmtClock(lastEventAt) : '—'} · evt {live.eventCount}</span>
         </span>
         {poolSummary ? <span data-metric="pool-summary" className="hidden truncate sm:inline">{poolSummary}</span> : null}
+        {lastObserved ? <span data-metric="last-observed" className="hidden font-mono tabular-nums md:inline">obs {fmtClock(lastObserved)}</span> : null}
         <span className="ml-auto flex items-center gap-4">
+          {productVersion ? <span data-metric="product-version" className="hidden font-mono sm:inline">v{productVersion}</span> : null}
           {contractVersion ? <span data-metric="contract-version" className="font-mono">contract v{contractVersion}</span> : null}
           <a href="/audit" data-nav="audit" className="flex items-center gap-1 text-muted-foreground no-underline transition-colors hover:text-foreground [&_svg]:size-3.5"
             onClick={event => { if (plainLeftClick(event)) { event.preventDefault(); navigate('/audit'); } }}>
@@ -248,7 +252,9 @@ function ControlRoom() {
   const [themePreference, setThemePreference] = useState<ThemePreference>(currentPreference);
   const [privacy, setPrivacy] = useState(privacyEnabled);
   const [contractVersion, setContractVersion] = useState<string | null>(null);
+  const [productVersion, setProductVersion] = useState<string | null>(null);
   const [poolSummary, setPoolSummary] = useState<string | null>(null);
+  const [lastObserved, setLastObserved] = useState<string | null>(null);
   const [gate, setGate] = useState<{ state: 'ok' } | { state: 'terminal' | 'permission-denied'; message: string }>({ state: 'ok' });
   const [live, setLive] = useState<LiveSnapshot>({ state: 'connecting', detail: '', cursor: null, events: [], eventCount: 0, auditNew: 0, accountsTick: 0, reconcileTick: 0 });
   const [oauth, setOauth] = useState<OAuthWorkflow | null>(() => readStoredWorkflow());
@@ -263,7 +269,7 @@ function ControlRoom() {
   // boot gate: contract/protection incompatibility is a terminal surface
   useEffect(() => {
     let cancelled = false;
-    loadMetadata().then(meta => { if (!cancelled) { setGate({ state: 'ok' }); setContractVersion(meta.registry.contractVersion); } }).catch(cause => {
+    loadMetadata().then(meta => { if (!cancelled) { setGate({ state: 'ok' }); setContractVersion(meta.registry.contractVersion); setProductVersion(meta.compatibility.productVersion); } }).catch(cause => {
       if (cancelled) return;
       const mapped = stateForError(cause);
       if (mapped.state === 'permission-denied') setGate({ state: 'permission-denied', message: mapped.message });
@@ -458,14 +464,14 @@ function ControlRoom() {
                 actions={[{ label: 'Back to Dashboard', primary: true, onClick: () => navigate('/', { replace: true }) }]} />
             </div>
           ) :
-          route.name === 'dashboard' ? <DashboardV3Page navigate={navigate} live={live} snapshotTick={snapshotTick} startAuthorization={startAuthorization} setAttention={setAttention} setPoolSummary={setPoolSummary} /> :
+          route.name === 'dashboard' ? <DashboardV3Page navigate={navigate} live={live} snapshotTick={snapshotTick} startAuthorization={startAuthorization} setAttention={setAttention} setPoolSummary={setPoolSummary} setLastObserved={setLastObserved} /> :
           route.name === 'accounts' ? <AccountsV3Page navigate={navigate} live={live} snapshotTick={snapshotTick} startAuthorization={startAuthorization} setAttention={setAttention} accountId={route.accountId ?? new URLSearchParams(location.search).get('selected') ?? undefined} /> :
           route.name === 'activity' ? <ActivityV3Page navigate={navigate} live={live} snapshotTick={snapshotTick} scope={route.scope === 'sessions' ? 'sessions' : 'requests'} requestId={route.requestId} sessionId={route.sessionId} migrationId={route.migrationId} sessionsSubview={route.sessionsSubview} /> :
           route.name === 'usage' ? <UsageV3Page navigate={navigate} live={live} snapshotTick={snapshotTick} /> :
           route.name === 'audit' ? <ActivityPage navigate={navigate} live={live} snapshotTick={snapshotTick} scope="log" /> :
           <SystemV3Page navigate={navigate} live={live} snapshotTick={snapshotTick} view={route.systemView ?? 'settings'} />}
       </main>
-      {!bareRoute ? <StatusBar live={live} contractVersion={contractVersion} poolSummary={poolSummary} navigate={navigate} /> : null}
+      {!bareRoute ? <StatusBar live={live} contractVersion={contractVersion} productVersion={productVersion} poolSummary={poolSummary} lastObserved={lastObserved} navigate={navigate} /> : null}
     </div>
   );
 }

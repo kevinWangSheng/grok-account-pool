@@ -133,6 +133,15 @@ test('DSH-U08-001/002/003: F01 golden request, error, latency, token, bucket and
   assert.equal(summary.buckets[6].attempts, 2);
   assert.equal(summary.buckets[18].attempts, 3);
 
+  // R2 batch-2 result update: per-bucket token detail with the same known-zero/null semantics.
+  assert.deepEqual(summary.buckets[0].tokens, { input: 100, output: 50, reasoning: 20, cached: 25, total: 150 });
+  assert.deepEqual(summary.buckets[6].tokens, { input: 200, output: 100, reasoning: 40, cached: 50, total: 300 });
+  assert.deepEqual(summary.buckets[23].tokens, { input: 300, output: 150, reasoning: 60, cached: 75, total: 450 });
+  assert.deepEqual(summary.buckets[1].tokens, { input: 0, output: 0, reasoning: 0, cached: 0, total: 0 });
+  for (const category of ['input', 'output', 'reasoning', 'cached', 'total']) {
+    assert.equal(summary.buckets.reduce((sum, bucket) => sum + (bucket.tokens[category] ?? 0), 0), summary.tokens[category], `bucket ${category} sum`);
+  }
+
   assert.deepEqual(summary.sessions.total, 4);
   assert.equal(summary.sessions.active, 2);
   assert.equal(summary.sessions.ttlSeconds, 1800);
@@ -374,7 +383,9 @@ test('materialized token facts follow active correction leaves including known-t
   const original = store.rawForVerification("SELECT id FROM usage_observations WHERE request_id=? AND category='input'", requestId)[0].id;
   const unknown = uuid();
   store.recordUsageObservation({ id: unknown, sourceObservationId: `${requestId}-input-unknown`, attemptId, category: 'input', tokenCount: null, source: 'correction-test', quality: 'unknown', correctionOfId: original, observedAt: '2026-07-19T01:01:00.000Z' });
-  assert.equal(query.summary({ timeframe: '1d' }).tokens.input, null);
+  const unknownSummary = query.summary({ timeframe: '1d' });
+  assert.equal(unknownSummary.tokens.input, null);
+  assert.equal(unknownSummary.buckets.find(bucket => bucket.requests > 0).tokens.input, null);
   store.recordUsageObservation({ id: uuid(), sourceObservationId: `${requestId}-input-final`, attemptId, category: 'input', tokenCount: 5, source: 'correction-test', quality: 'derived', correctionOfId: unknown, observedAt: '2026-07-19T01:02:00.000Z' });
   assert.equal(query.summary({ timeframe: '1d' }).tokens.input, 5);
   assert.deepEqual(store.rawForVerification('SELECT input_total,input_known,input_rows FROM request_operational_facts WHERE request_id=?', requestId), [{ input_total: 5, input_known: 1, input_rows: 1 }]);

@@ -60,9 +60,14 @@ export class AccountManagementService {
     // A live scheduler cooldown (429 rotation) surfaces as health 'cooldown' so the UI
     // resolves the amber self-healing "Cooling down" status; stored M03 health otherwise.
     const health = ['cooldown', 'circuit-open', 'half-open'].includes(scheduling.schedulerHealth?.state) ? 'cooldown' : account.health_state;
+    // R2 plan fallback (same resolution as the request-row account ref): OAuth id-token
+    // plan claim first, else the latest collected provider.subscription.tier observation.
+    const observedTier = authorization.profile?.planClass ? null : this.accountService.store.latestQuotaLabel?.(account.id, 'provider.subscription.tier') ?? null;
     return freeze({
       id: this.accountHandle(account.id), label: account.label, state: account.administrative_state,
       authorization: authorization.authorizationState, health,
+      plan: authorization.profile?.planClass ?? observedTier?.label ?? null,
+      planQuality: authorization.profile?.planClass ? authorization.profile?.quality ?? 'unknown' : observedTier?.quality ?? 'unknown',
       priority: account.priority, weight: account.weight, revision: account.version,
       profile: authorization.profile, credentialPresent: authorization.credentialPresent,
       quota: accounting.quota, usage: accounting.usage, capacity: accounting.capacity,

@@ -51,7 +51,7 @@ export function createManagementRuntimeServices({
   const t04 = new M10T04DomainService({ settings, maintenance, observability, runtime, restoreOrchestrator, now });
   const operationalQuery = new OperationalAnalyticsQuery({ store, sessions, now });
   const reports = new HistoricalReportQuery({ store, analytics: operationalQuery, pseudonymizer, now });
-  const t02 = createT02Handlers({ accountManagement, runtime, operationalQuery, modelOrigin });
+  const t02 = createT02Handlers({ accountManagement, runtime, operationalQuery, accountingQuery, snapshotScope: operation => store.readSnapshot(operation), modelOrigin });
   const migrationActions = {
     recover: ({ migrationId, expectedRevision, idempotencyKey, actor, correlationId }) => store.transaction(() => {
       const operationType = `migration.recover:${migrationId}:${expectedRevision}`;
