@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getOperatorAccount, listOperatorAccounts, runDomainMutation, stateForError } from '../api';
+import { getOperatorAccount, getQuotaHistory, listOperatorAccounts, runDomainMutation, stateForError } from '../api';
 import { useMediaQuery, useResource, resolveSurfaceState } from '../hooks';
-import type { OperatorAccountDetail, OperatorAccountRow, OperatorQuotaWindow, Page } from '../types';
+import type { OperatorAccountDetail, OperatorAccountRow, OperatorQuotaWindow, Page, QuotaHistoryPage } from '../types';
 import { operatorNextAction, operatorRowSummary, reasonCopy } from '../copy';
-import { fmtCount, fmtDateTime, fmtId, fmtTokens, fmtWeight } from '../format';
+import { fmtCount, fmtDateTime, fmtId, fmtWeight } from '../format';
 import { operatorAccountStatus, CapacityMeter, StatusBadge } from '../components/status';
+import { AccountTokenStatus, AccountTrendChart, AccountUsageCard } from '../components/account-usage';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import type { LiveSnapshot, Navigate } from '../App';
@@ -154,6 +155,24 @@ export function AccountDetailV3({ accountId, navigate, live, snapshotTick, onCha
   notify: (notice: { tone: 'ok' | 'bad' | 'info'; text: string } | null) => void;
 }) {
   const detail = useResource<OperatorAccountDetail>(`accounts:operator-detail:${accountId}`, () => getOperatorAccount(accountId), [accountId, snapshotTick, live.reconcileTick, live.accountsTick]);
+  // R2 batch 3: raw per-account quota observations for the 7-day trend pane.
+  // The contract caps limit at 200 per page; follow nextCursor (bounded) to cover the
+  // full 7-day window (~672 observations per metric at the 15-minute collection cadence).
+  const trend = useResource<QuotaHistoryPage>(`accounts:quota-trend:${accountId}`,
+    async () => {
+      const observedFrom = new Date(Date.now() - 7 * 86_400_000).toISOString();
+      const first = await getQuotaHistory({ account: accountId, observedFrom, limit: 200 });
+      const page = first.data;
+      let cursor = page.nextCursor;
+      const items = [...page.items];
+      for (let hop = 0; cursor && hop < 9; hop += 1) {
+        const next = await getQuotaHistory({ account: accountId, observedFrom, limit: 200, cursor });
+        items.push(...next.data.items);
+        cursor = next.data.nextCursor;
+      }
+      return { ...first, data: { ...page, items, nextCursor: cursor } };
+    },
+    [accountId, snapshotTick, live.reconcileTick, live.accountsTick]);
 
   const account = detail.data ?? null;
   const removed = account?.administrativeState === 'removed';
@@ -246,7 +265,6 @@ export function AccountDetailV3({ accountId, navigate, live, snapshotTick, onCha
   const boundSessions = scheduling.active;
   const planReason = planAbsenceReason(account);
   const capabilitiesKnown = account.capabilities.values.length > 0;
-  const tokenEntries = Object.entries(account.tokens.totals);
   const relatedLink = (kind: 'requests' | 'sessions' | 'usage' | 'audit') => {
     const related = account.related[kind];
     const query = new URLSearchParams(related.link.query).toString();
@@ -294,6 +312,11 @@ export function AccountDetailV3({ accountId, navigate, live, snapshotTick, onCha
         );
       })() : null}
 
+      {/* R2 batch 3 usage panes in codex-lb order: Usage → 7-day trend → Token status. */}
+      <Section title="Usage"><AccountUsageCard account={account} /></Section>
+      <Section title="7-day trend"><AccountTrendChart resource={trend} /></Section>
+      <Section title="Token status"><AccountTokenStatus account={account} /></Section>
+
       <Section title="Identity">
         <KVRow label="Pseudonym"><span className="privacy-blur font-mono text-xs">{account.id}</span></KVRow>
         <KVRow label="Label"><span className="privacy-blur">{account.label ?? <span className="text-muted-foreground">none — shown by pseudonym</span>}</span></KVRow>
@@ -329,11 +352,6 @@ export function AccountDetailV3({ accountId, navigate, live, snapshotTick, onCha
             <a className="text-primary hover:underline" href={relatedLink('usage').href}
               onClick={event => { event.preventDefault(); navigate(relatedLink('usage').href); }}>quota history →</a>
           </span>
-        </KVRow>
-        <KVRow label="Usage">
-          {account.tokens.observationCount === 0
-            ? <span className="text-muted-foreground">No usage observed yet (known zero)</span>
-            : <span className="font-mono text-xs tabular-nums">{tokenEntries.map(([key, value]) => `${key} ${value === null ? 'unknown' : fmtTokens(value)}`).join(' · ') || '—'} · {fmtCount(account.tokens.observationCount)} observations</span>}
         </KVRow>
         <KVRow label="Requests">
           <span className="font-mono text-xs tabular-nums">{fmtCount(account.requests.requests)} requests · {fmtCount(account.requests.attempts)} attempts · {fmtCount(account.requests.failedAttempts)} failed</span>

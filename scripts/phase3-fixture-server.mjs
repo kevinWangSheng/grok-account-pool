@@ -35,7 +35,7 @@ function baseAccounts() {
       plan: 'GrokPro', planQuality: 'authoritative',
       priority: 0, weight: 1.0, revision: 'revision-12', credentialPresent: true,
       quota: { source: 'upstream', quality: 'authoritative', freshness: 'fresh', observedAt: T0 },
-      usage: { totals: { input: 986_000, output: 471_000, total: 1_457_000 }, observationCount: 1204, qualities: ['authoritative'], freshness: ['fresh'] },
+      usage: { totals: { input: 986_000, output: 471_000, reasoning: 84_000, cached: 152_000, total: 1_457_000 }, observationCount: 1204, qualities: ['authoritative'], freshness: ['fresh'] },
       capacity: { capacityClass: 'available', quality: 'authoritative', freshness: 'fresh', observedAt: T0, source: 'upstream' },
       profile: { planClass: 'pro', profileSource: 'verified-id-token', planSource: 'provider', capabilities: ['chat', 'vision'], capabilitiesSource: 'provider', quality: 'authoritative', freshness: 'fresh', observedAt: T0, freshUntil: null, authorizedAt: '2026-07-02T14:20:00.000Z', refreshedAt: '2026-07-18T09:12:00.000Z', lastErrorClass: null },
       scheduling: { eligible: true, reasons: ['eligible'], priority: 0, configuredWeight: 1.0, effectiveWeight: 1.0, capacityClass: 'available', capacityQuality: 'authoritative', capacityFreshness: 'fresh', capacityTreatment: 'available', active: 2, limit: 4, schedulerHealth: { state: 'healthy', cooldownUntil: null, probeInFlight: false } },
@@ -271,7 +271,31 @@ function quotaRows() {
     { id: 'quo-001', active: true, corrects: null, account: 'acct-3f9a2c81d4e5b706', sessionId: null, model: null, scope: 'account', metric: 'remaining-percent', value: 84, unit: 'percent', source: 'upstream', quality: 'authoritative', freshness: 'fresh', capacityClass: 'available', observedAt: T0, freshUntil: '2026-07-18T10:41:00.000Z', resetAt: null },
     { id: 'quo-002', active: true, corrects: null, account: 'acct-c47d19e6f8a2b530', sessionId: null, model: null, scope: 'account', metric: 'remaining-percent', value: 0, unit: 'percent', source: 'upstream', quality: 'authoritative', freshness: 'fresh', capacityClass: 'quota-exhausted', observedAt: T0, freshUntil: '2026-07-18T10:41:00.000Z', resetAt: '2026-07-18T10:12:00.000Z' },
     { id: 'quo-003', active: true, corrects: null, account: 'acct-8b16f0a9c2d3e415', sessionId: null, model: 'grok-4', scope: 'model', metric: 'rate-limit-remaining', value: 42, unit: 'requests', source: 'upstream', quality: 'derived', freshness: 'fresh', capacityClass: 'available', observedAt: T0, freshUntil: null, resetAt: null },
+    // R2 batch 3: latest subscription-credit monthly window for the account-detail Usage card.
+    { id: 'quo-004', active: true, corrects: null, account: 'acct-3f9a2c81d4e5b706', sessionId: null, model: null, scope: 'account', metric: 'subscription-credit.monthly.used-percent', value: 30, unit: 'percent', source: 'grok-cli-oauth', quality: 'authoritative', freshness: 'fresh', capacityClass: 'available', observedAt: T0, freshUntil: '2026-07-18T10:41:00.000Z', resetAt: '2026-07-25T00:00:00.000Z' },
+    { id: 'quo-005', active: true, corrects: null, account: 'acct-3f9a2c81d4e5b706', sessionId: null, model: null, scope: 'account', metric: 'subscription-credit.monthly.used', value: 4500, unit: 'credits', source: 'grok-cli-oauth', quality: 'authoritative', freshness: 'fresh', capacityClass: 'available', observedAt: T0, freshUntil: '2026-07-18T10:41:00.000Z', resetAt: '2026-07-25T00:00:00.000Z' },
+    { id: 'quo-006', active: true, corrects: null, account: 'acct-3f9a2c81d4e5b706', sessionId: null, model: null, scope: 'account', metric: 'subscription-credit.monthly.limit', value: 15_000, unit: 'credits', source: 'grok-cli-oauth', quality: 'authoritative', freshness: 'fresh', capacityClass: 'available', observedAt: T0, freshUntil: '2026-07-18T10:41:00.000Z', resetAt: '2026-07-25T00:00:00.000Z' },
   ];
+}
+
+// R2 batch 3: deterministic 7-day used-percent series (every 6h, ending one step
+// before T0 — the T0 sample is quo-004 above). Derived from T0 + index only.
+function quotaTrendRows() {
+  const t0Ms = Date.parse(T0);
+  const rows = [];
+  for (let index = 0; index < 27; index += 1) {
+    const stepsBeforeT0 = 27 - index; // 27 → 1
+    const observedAt = new Date(t0Ms - stepsBeforeT0 * 6 * 3_600_000).toISOString();
+    const value = Math.round((10 + (20 * index) / 27) * 10) / 10; // rises 10 → ~29.3
+    rows.push({
+      id: `quo-trend-${String(index).padStart(2, '0')}`, active: true, corrects: null,
+      account: 'acct-3f9a2c81d4e5b706', sessionId: null, model: null, scope: 'account',
+      metric: 'subscription-credit.monthly.used-percent', value, unit: 'percent',
+      source: 'grok-cli-oauth', quality: 'authoritative', freshness: 'fresh', capacityClass: 'available',
+      observedAt, freshUntil: null, resetAt: '2026-07-25T00:00:00.000Z',
+    });
+  }
+  return rows;
 }
 
 function auditRows() {
@@ -873,9 +897,15 @@ async function api(request, response, url) {
   if (path.endsWith('/usage/analytics')) return json(response, 200, state === 'empty' ? { contractVersion: 'fixture', groupBy: ['model'], series: [], observationCount: 0, quality: 'unknown', freshness: 'fresh' } : analyticsFor(url.searchParams.get('groupBy') ?? 'model', state === 'unknown'));
   if (path.endsWith('/quota/history')) {
     const accountFilter = url.searchParams.get('account');
-    let items = state === 'empty' ? [] : quotaRows();
+    const observedFrom = url.searchParams.get('observedFrom');
+    const observedTo = url.searchParams.get('observedTo');
+    const limit = Math.min(Number(url.searchParams.get('limit') ?? 50) || 50, 1000);
+    let items = state === 'empty' ? [] : [...quotaRows(), ...quotaTrendRows()];
     if (accountFilter) items = items.filter(row => row.account === accountFilter);
-    return json(response, 200, { contractVersion: 'fixture', snapshotId: 'quota:fixture', items, limit: 50, nextCursor: null, quality: state === 'unknown' ? 'unknown' : 'authoritative', freshness: state === 'stale' ? 'stale' : 'fresh' });
+    if (observedFrom) items = items.filter(row => Date.parse(row.observedAt) >= Date.parse(observedFrom));
+    if (observedTo) items = items.filter(row => Date.parse(row.observedAt) <= Date.parse(observedTo));
+    items = items.slice().sort((a, b) => (a.observedAt < b.observedAt ? 1 : a.observedAt > b.observedAt ? -1 : 0)).slice(0, limit);
+    return json(response, 200, { contractVersion: 'fixture', snapshotId: 'quota:fixture', items, limit, nextCursor: null, quality: state === 'unknown' ? 'unknown' : 'authoritative', freshness: state === 'stale' ? 'stale' : 'fresh' });
   }
   if (path.endsWith('/usage')) {
     const accountFilter = url.searchParams.get('account');

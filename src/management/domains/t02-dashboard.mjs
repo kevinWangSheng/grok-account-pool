@@ -127,15 +127,18 @@ export function composeDashboardSnapshot({ timeframe, dashboard, accounts, accou
   const aggregates = new Map();
   for (const row of quotaAccounts) {
     const window = row.currentWindow;
-    if (!window || window.periodKind == null) {
+    // Only a missing current window excludes an account. A window with valid boundaries but
+    // no provider period label (periodKind null — the real billing route carries none) is
+    // still an observed, aggregatable window; the UI titles it from the observed boundaries.
+    if (!window) {
       const key = 'unobserved';
-      const group = aggregates.get(key) ?? { periodKind: null, unit: null, limit: 0, used: 0, included: 0, excluded: [] };
+      const group = aggregates.get(key) ?? { periodKind: null, unit: null, limit: 0, used: 0, included: 0, excluded: [], observed: false };
       group.excluded.push({ account: row.account, reason: row.reason ?? 'no-current-window' });
       aggregates.set(key, group);
       continue;
     }
-    const key = `${window.periodKind}|${window.limit?.unit ?? window.used?.unit ?? 'unknown'}`;
-    const group = aggregates.get(key) ?? { periodKind: window.periodKind, unit: window.limit?.unit ?? window.used?.unit ?? null, limit: 0, used: 0, included: 0, excluded: [] };
+    const key = `${window.periodKind ?? 'observed'}|${window.limit?.unit ?? window.used?.unit ?? 'unknown'}`;
+    const group = aggregates.get(key) ?? { periodKind: window.periodKind ?? null, unit: window.limit?.unit ?? window.used?.unit ?? null, limit: 0, used: 0, included: 0, excluded: [], observed: true };
     if (window.limit?.value != null && window.used?.value != null) {
       group.limit += window.limit.value; group.used += window.used.value; group.included += 1;
     } else {
@@ -143,8 +146,8 @@ export function composeDashboardSnapshot({ timeframe, dashboard, accounts, accou
     }
     aggregates.set(key, group);
   }
-  const observedAggregates = [...aggregates.values()].filter(group => group.periodKind !== null || group.included > 0);
-  const unobservedExclusions = [...aggregates.values()].filter(group => group.periodKind === null).flatMap(group => group.excluded);
+  const observedAggregates = [...aggregates.values()].filter(group => group.observed);
+  const unobservedExclusions = [...aggregates.values()].filter(group => !group.observed).flatMap(group => group.excluded);
   const quotaObserved = quotaAccounts.some(row => row.windows.length > 0);
   if (accountingQuery && !quotaObserved) unavailable.push({ field: 'quota', reason: 'no-quota-observations', requiredEvidence: 'M07-T03 provider quota collection run' });
   const quotaSection = Object.freeze({

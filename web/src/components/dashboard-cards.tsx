@@ -12,21 +12,24 @@ export const DASH_CHART_COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--cha
 
 /* ---------------- sparkline ---------------- */
 
-function trendSummary(points: TrendPointView[]): string {
-  const known = points.filter(point => point.value !== null);
-  if (known.length === 0) return 'No trend observations in this timeframe.';
-  const first = known[0];
-  const last = known[known.length - 1];
-  return `Trend over ${points.length} buckets: ${fmtCount(first.value)} at ${fmtTime(first.from)}, ${fmtCount(last.value)} at ${fmtTime(last.to)}.`;
-}
-
 export function Sparkline({ points, color = 'var(--chart-1)' }: { points: TrendPointView[]; color?: string }) {
-  const data = points.map((point, index) => ({ index, value: point.value }));
-  const hasKnown = points.some(point => point.value !== null);
-  if (points.length === 0 || !hasKnown) return <SparklinePlaceholder />;
+  // Display-only windowing: trim leading/trailing null-only buckets so the
+  // observed segment spans the full card width (real pools start with sparse
+  // collection and would otherwise cluster mid-card). Interior nulls still
+  // render as gaps — never interpolated, never fabricated zeros.
+  const firstKnown = points.findIndex(point => point.value !== null);
+  let lastKnown = -1;
+  for (let index = points.length - 1; index >= 0; index -= 1) {
+    if (points[index].value !== null) { lastKnown = index; break; }
+  }
+  const knownCount = points.filter(point => point.value !== null).length;
+  if (firstKnown === -1 || knownCount < 2) return <SparklinePlaceholder />;
+  const observed = points.slice(firstKnown, lastKnown + 1);
+  const data = observed.map((point, index) => ({ index, value: point.value }));
+  const summary = `Trend observed ${fmtTime(observed[0].from)}–${fmtTime(observed[observed.length - 1].to)}, ${observed.length} of ${points.length} buckets: first ${fmtCount(observed[0].value)}, last ${fmtCount(observed[observed.length - 1].value)}.`;
   return (
     <>
-      <div aria-hidden="true" className="mt-2 h-8">
+      <div aria-hidden="true" className="mt-3 h-14">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={data} margin={{ top: 2, right: 0, bottom: 0, left: 0 }} accessibilityLayer={false}>
             {/* connectNulls=false: unknown buckets are gaps, not zeros */}
@@ -35,7 +38,7 @@ export function Sparkline({ points, color = 'var(--chart-1)' }: { points: TrendP
           </AreaChart>
         </ResponsiveContainer>
       </div>
-      <span className="sr-only">{trendSummary(points)}</span>
+      <span className="sr-only">{summary}</span>
     </>
   );
 }
@@ -43,7 +46,7 @@ export function Sparkline({ points, color = 'var(--chart-1)' }: { points: TrendP
 /** Metrics without trend data (credits, burn) keep the card height without faking a series. */
 export function SparklinePlaceholder() {
   return (
-    <div aria-hidden="true" className="mt-2 flex h-8 items-center">
+    <div aria-hidden="true" className="mt-3 flex h-14 items-center">
       <div className="h-px w-full bg-border" />
     </div>
   );
@@ -93,17 +96,17 @@ export function KpiCard({ metricKey, label, value, sub, quality, points, sparkCo
   detailTitle?: string;
 }) {
   return (
-    <div data-metric={metricKey} data-quality={quality} className="rounded-xl border bg-card p-4 shadow-xs">
+    <div data-metric={metricKey} data-quality={quality} className="rounded-xl border bg-card p-5 shadow-xs">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{label}</span>
-        <span className="font-mono text-[10px] text-muted-foreground">{quality}</span>
+        <span className="text-sm font-medium uppercase tracking-wider text-muted-foreground">{label}</span>
+        <span className="font-mono text-xs text-muted-foreground">{quality}</span>
       </div>
-      <div className="mt-1 flex items-baseline gap-2">
+      <div className="mt-1.5 flex items-baseline gap-2">
         <span title={detailTitle}
-          className={cn('font-mono font-semibold tabular-nums', value.length > 12 ? 'text-sm leading-8' : 'text-2xl')}>{value}</span>
+          className={cn('font-mono font-semibold tabular-nums', value.length > 12 ? 'text-lg leading-snug' : 'text-3xl')}>{value}</span>
         {comparison ? <DeltaBadge pair={comparison} canCompare={canCompare === true} badUp={badUp} /> : null}
       </div>
-      <div className="mt-0.5 truncate text-xs text-muted-foreground" title={sub}>{sub}</div>
+      <div className="mt-1 truncate text-sm text-muted-foreground" title={sub}>{sub}</div>
       {points ? <Sparkline points={points} color={sparkColor} /> : <SparklinePlaceholder />}
     </div>
   );
@@ -122,10 +125,10 @@ export function CreditsDonut({ slices, centerTop, centerBottom, label }: { slice
   // role="img" instead of aria-hidden: Recharts keeps focusable nodes inside, and an
   // aria-hidden subtree must never contain focusable content (axe aria-hidden-focus).
   return (
-    <div className="relative h-40" role="img" aria-label={label}>
+    <div className="relative h-48" role="img" aria-label={label}>
       <ResponsiveContainer width="100%" height="100%">
         <PieChart accessibilityLayer={false}>
-          <Pie data={slices} dataKey="value" nameKey="name" innerRadius={52} outerRadius={72} paddingAngle={2} isAnimationActive={false}>
+          <Pie data={slices} dataKey="value" nameKey="name" innerRadius={60} outerRadius={80} paddingAngle={2} isAnimationActive={false}>
             {slices.map(slice => (
               <Cell key={`${slice.accountIndex}-${slice.name}`} fill={DASH_CHART_COLORS[slice.accountIndex % DASH_CHART_COLORS.length]} />
             ))}
@@ -133,8 +136,8 @@ export function CreditsDonut({ slices, centerTop, centerBottom, label }: { slice
         </PieChart>
       </ResponsiveContainer>
       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-        <span className="font-mono text-sm font-semibold tabular-nums">{centerTop}</span>
-        <span className="text-[10px] text-muted-foreground">{centerBottom}</span>
+        <span className="font-mono text-base font-semibold tabular-nums">{centerTop}</span>
+        <span className="text-xs text-muted-foreground">{centerBottom}</span>
       </div>
     </div>
   );
@@ -149,7 +152,7 @@ export function UsageBar({ usedPercent, suffix }: { usedPercent: number; suffix?
   const width = Math.min(100, Math.max(0, usedPercent));
   return (
     <span data-usage-percent={usedPercent} className="inline-flex items-center gap-2 text-xs">
-      <span aria-hidden="true" className="flex h-1.5 w-16 overflow-hidden rounded-full bg-muted">
+      <span aria-hidden="true" className="flex h-2 w-16 overflow-hidden rounded-full bg-muted">
         <span className={cn('h-full rounded-full', tone)} style={{ width: `${width}%` }} />
       </span>
       <span className="font-mono tabular-nums text-muted-foreground">

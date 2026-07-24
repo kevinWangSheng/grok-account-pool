@@ -65,3 +65,15 @@ npm run evidence:check
 
 Isolated per-test SQLite stores under mkdtemp directories removed in `t.after`. No runtime store,
 real pool data or accepted evidence touched.
+
+## Post-walkthrough fix (2026-07-24, R2 batch 3 commit)
+
+The owner's live walkthrough exposed an aggregation defect: the real billing route stores quota
+windows with valid boundaries but **no provider period label** (`periodKind` null), and the
+composer excluded those from `quota.aggregate` — the live Credits card/donut rendered empty while
+per-account rows were populated. Fix: only a missing current window excludes an account;
+periodKind-null windows aggregate under a null-labeled group (UI titles it "Observed window").
+Regression test added (`DSH-API: a valid-boundary window with no provider period label ... still
+aggregates`); `npm test` 405/405. Additionally the `getQuotaHistory` operation now declares its
+already-implemented `Cursor`/`Limit` parameters (M11-T06 trend consumer); registry/client
+regenerated and validated.

@@ -61,8 +61,21 @@ new `m10-t05-dashboard-snapshot` 4/4), tsc/build/CSP/evidence/contract clean, fi
 webkit toast flake (passes solo), journeys 24/24 (new J11 dashboard-snapshot journey; J7 updated
 to the new accounts-header semantics). Owner visual walkthrough passed 2026-07-24 (fixture + restarted
 real pool); dashboard baselines promoted from the M11-T05 candidates. M13-V06 non-visual checks
-stay open. Batch 3 planning started the same day (see the M11-T06 R2 batch 3 addendum); batch 4
-remains unplanned.
+stay open.
+
+### R2 batch 3 — account detail usage panes (executed 2026-07-24)
+
+Planned and executed same-day after owner sign-off on the four decisions (credits substitution;
+honest-gap trend; routing dropped; exclusions incl. auth export). Fresh codex-lb account-detail
+audit fixed the spec (trend = quota REMAINING-percent, Token Status = OAuth health) — no new M10
+contract surface or storage query was needed; the only contract change declares getQuotaHistory's
+already-implemented Cursor/Limit params. New `web/src/components/account-usage.tsx` panes (Usage
+card, 7-day remaining-% trend from paged quotaHistory, Token status) merged into the AccountsV3
+detail (M11-T06 "R2 batch 3 result update"). Same commit: owner-feedback density polish across the
+dashboard/request-logs, and an M10-T05 composer fix aggregating periodKind-null quota windows (the
+live pool's empty Credits card defect). Gates: Node 405/405, fixture 106 (+6 pre-existing m12),
+product 20/20, journeys 24/24, tsc/build/CSP/evidence/contract clean; verified live on the real
+pool. Batch 4 (Usage Report) remains unplanned.
 
 ### Parity-extension task status
 
@@ -87,7 +100,7 @@ These are individual task states, not compressed module completion claims:
 | Full product | M10-T07 | draft |
 | Full product | M10-T08 | draft |
 | Full product | M10-T09 | draft |
-| Full product | M11-T06 | executed 2026-07-24; awaits M13-V07 and human gates |
+| Full product | M11-T06 | executed 2026-07-24 incl. R2 batch-3 usage panes; awaits M13-V07 and human gates |
 | Full product | M11-T07 | draft |
 | Full product | M11-T08 | draft |
 | Full product | M11-T09 | draft |

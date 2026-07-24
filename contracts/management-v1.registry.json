@@ -461,7 +461,8 @@
       ],
       "m11Consumers": [
         "M11-T02",
-        "M11-T03"
+        "M11-T03",
+        "M11-T06"
       ],
       "implementationTask": "M10-T03"
     },

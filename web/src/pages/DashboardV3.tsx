@@ -171,7 +171,7 @@ function CreditsSection({ dash }: { dash: DashboardView }) {
     <div data-surface="dashboard-credits" className="mb-4 grid gap-3 lg:grid-cols-3">
       {groups.length === 0 ? (
         <div data-metric="credits-unavailable" className="rounded-xl border bg-card p-4 shadow-xs lg:col-span-2">
-          <h2 className="text-sm font-semibold">Credits</h2>
+          <h2 className="text-base font-semibold">Credits</h2>
           <p className="mt-2 text-sm text-muted-foreground">{quotaReason}</p>
         </div>
       ) : groups.map(group => {
@@ -188,8 +188,8 @@ function CreditsSection({ dash }: { dash: DashboardView }) {
           <div key={group.periodKind ?? 'window'} data-metric="credits-donut" data-period-kind={group.periodKind ?? 'unknown'}
             className="rounded-xl border bg-card p-4 shadow-xs">
             <div className="flex items-baseline justify-between gap-2">
-              <h2 className="text-sm font-semibold">{title} credits</h2>
-              {group.unit ? <span className="font-mono text-[10px] text-muted-foreground">{group.unit}</span> : null}
+              <h2 className="text-base font-semibold">{title} credits</h2>
+              {group.unit ? <span className="font-mono text-xs text-muted-foreground">{group.unit}</span> : null}
             </div>
             {slices.length > 0 ? (
               <CreditsDonut slices={slices}
@@ -201,7 +201,7 @@ function CreditsSection({ dash }: { dash: DashboardView }) {
             )}
             <ul className="mt-1 space-y-1">
               {observed.map(row => (
-                <li key={row.account.account} className="flex items-center gap-2 text-xs">
+                <li key={row.account.account} className="flex items-center gap-2 text-sm">
                   <span aria-hidden="true" className="size-2 shrink-0 rounded-full"
                     style={{ backgroundColor: DASH_CHART_COLORS[row.accountIndex % DASH_CHART_COLORS.length] }} />
                   <span className="privacy-blur min-w-0 flex-1 truncate">{row.account.label ?? row.account.account}</span>
@@ -213,14 +213,14 @@ function CreditsSection({ dash }: { dash: DashboardView }) {
             {missing.length > 0 ? (
               <ul className="mt-2 space-y-1 border-t pt-2">
                 {missing.map(row => (
-                  <li key={row.account.account} className="flex items-baseline gap-2 text-xs text-muted-foreground">
+                  <li key={row.account.account} className="flex items-baseline gap-2 text-sm text-muted-foreground">
                     <span className="privacy-blur shrink-0">{row.account.label ?? row.account.account}</span>
                     <span className="min-w-0 truncate" title={row.account.reason ?? undefined}>{row.account.reason ?? 'No observed window for this period.'}</span>
                   </li>
                 ))}
               </ul>
             ) : null}
-            <p className="mt-2 border-t pt-2 text-xs text-muted-foreground">
+            <p className="mt-2 border-t pt-2 text-sm text-muted-foreground">
               Total {fmtCount(group.limit)} · {group.usedPercent === null ? '—' : fmtPercent(group.usedPercent, 0)} used
             </p>
             {/* Screen-reader table mirror of the donut */}
@@ -239,8 +239,8 @@ function CreditsSection({ dash }: { dash: DashboardView }) {
 
       {prerequisites.satisfied ? (
         <div data-metric="pace" className="rounded-xl border bg-card p-4 shadow-xs">
-          <h2 className="text-sm font-semibold">Pace &amp; depletion</h2>
-          <dl className="mt-2 space-y-1.5 text-xs">
+          <h2 className="text-base font-semibold">Pace &amp; depletion</h2>
+          <dl className="mt-2 space-y-1.5 text-sm">
             {paceNum(pace?.scheduledUsedPercent) !== null ? (
               <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Scheduled used</dt><dd className="font-mono tabular-nums">{fmtPercent(paceNum(pace?.scheduledUsedPercent))}</dd></div>
             ) : null}
@@ -260,7 +260,7 @@ function CreditsSection({ dash }: { dash: DashboardView }) {
             ) : null}
           </dl>
           {depletion ? (
-            <p className="mt-3 border-t pt-2 text-xs">
+            <p className="mt-3 border-t pt-2 text-sm">
               <span className="privacy-blur font-medium">{depletion.label ?? depletion.account}</span>
               {' — '}
               {depletion.projectedExhaustionAt !== null && depletion.exhaustsBeforeReset !== false
@@ -269,12 +269,12 @@ function CreditsSection({ dash }: { dash: DashboardView }) {
               {depletion.burnRatePercentPerHour !== null ? <span className="text-muted-foreground"> · {fmtPercent(depletion.burnRatePercentPerHour, 2)}/hr</span> : null}
             </p>
           ) : (
-            <p className="mt-3 border-t pt-2 text-xs text-muted-foreground">No exhaustion before reset</p>
+            <p className="mt-3 border-t pt-2 text-sm text-muted-foreground">No exhaustion before reset</p>
           )}
         </div>
       ) : (
         <div data-metric="pace" data-quality={dash.projections.quality.quality} className="rounded-xl border bg-card p-4 shadow-xs">
-          <h2 className="text-sm font-semibold">Pace &amp; depletion</h2>
+          <h2 className="text-base font-semibold">Pace &amp; depletion</h2>
           <p className="mt-2 text-sm text-muted-foreground">
             {prerequisites.missing[0]?.reason ?? 'needs ≥2 observations'}
           </p>
@@ -463,7 +463,7 @@ export function DashboardV3Page({ navigate, live, snapshotTick, startAuthorizati
           {/* Credits donuts + pace render independently of accounts/requests (partial sections). */}
           {dashData ? <CreditsSection dash={dashData} /> : (
             <div data-surface="dashboard-credits" data-surface-state="loading" className="mb-4 rounded-xl border bg-card p-4 shadow-xs">
-              <h2 className="text-sm font-semibold">Credits</h2>
+              <h2 className="text-base font-semibold">Credits</h2>
               <p className="mt-2 text-sm text-muted-foreground">Loading quota snapshot…</p>
             </div>
           )}
@@ -472,7 +472,7 @@ export function DashboardV3Page({ navigate, live, snapshotTick, startAuthorizati
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-baseline gap-3">
                 <h2 className="text-sm font-semibold">Accounts</h2>
-                <span data-metric="account-counts" className="text-xs text-muted-foreground">
+                <span data-metric="account-counts" className="text-sm text-muted-foreground">
                   {items.length} registered · {statusCounts.active} active · {unavailableCount} unavailable
                 </span>
               </div>
@@ -498,7 +498,7 @@ export function DashboardV3Page({ navigate, live, snapshotTick, startAuthorizati
                       className="flex flex-col gap-1.5 rounded-xl border bg-card p-3 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:shadow-sm motion-reduce:transition-none motion-reduce:hover:translate-y-0">
                       <span className="flex items-center justify-between gap-2">
                         <span className="flex min-w-0 items-center gap-1.5">
-                          <span className="privacy-blur truncate text-sm font-medium">{account.label ?? account.id}</span>
+                          <span className="privacy-blur truncate text-base font-medium">{account.label ?? account.id}</span>
                           <Badge variant="secondary" data-plan={account.plan ?? 'none'} title={`plan quality: ${account.planQuality}`}
                             className="shrink-0 font-mono text-[10px]">{account.plan ?? '—'}</Badge>
                         </span>

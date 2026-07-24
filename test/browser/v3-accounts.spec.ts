@@ -76,12 +76,16 @@ test('server pagination: large fixture pages 50 at a time through Load more', as
 
 test('axe: accounts two-pane has no serious/critical violations (both themes)', async ({ page }) => {
   for (const theme of ['light', 'dark']) {
-    await page.addInitScript(t => localStorage.setItem('grok-pool.theme', t), theme);
-    await page.goto(`/accounts?selected=${ACCOUNTS.exhausted}`);
-    await expect(page.locator('[data-surface="account-detail"]')).toHaveAttribute('data-surface-state', 'ready');
-    const results = await new AxeBuilder({ page }).analyze();
-    const severe = results.violations.filter(v => ['serious', 'critical'].includes(v.impact ?? ''));
-    expect(severe.map(v => `${theme} ${v.id}: ${v.nodes.map(n => n.target).join(', ')}`)).toEqual([]);
+    // exhausted covers the why-not-serving banner; serving covers the R2 batch 3
+    // usage panes (UsageBar, trend chart, token status).
+    for (const selected of [ACCOUNTS.exhausted, ACCOUNTS.serving]) {
+      await page.addInitScript(t => localStorage.setItem('grok-pool.theme', t), theme);
+      await page.goto(`/accounts?selected=${selected}`);
+      await expect(page.locator('[data-surface="account-detail"]')).toHaveAttribute('data-surface-state', 'ready');
+      const results = await new AxeBuilder({ page }).analyze();
+      const severe = results.violations.filter(v => ['serious', 'critical'].includes(v.impact ?? ''));
+      expect(severe.map(v => `${theme} ${selected} ${v.id}: ${v.nodes.map(n => n.target).join(', ')}`)).toEqual([]);
+    }
   }
 });
 
@@ -134,6 +138,38 @@ test('operator detail renders identity, authorization, quota windows, bindings, 
   await page.goto(`/accounts?selected=${ACCOUNTS.disabled}`);
   await expect(detail(page).locator('section:has(h3:text-is("Scheduling & bindings"))')).toContainText('No sessions are bound');
   await expect(detail(page).locator('section:has(h3:text-is("Recent failures"))')).toContainText('No recent failures');
+});
+
+test('R2 batch 3: usage card, 7-day trend and token status panes render honest per-account usage', async ({ page }) => {
+  await page.goto(`/accounts?selected=${ACCOUNTS.serving}`);
+  await expect(detail(page)).toHaveAttribute('data-surface-state', 'ready');
+  // Usage card: remaining% row (100 − used-percent 30), tone bar, credits pair
+  // substituting codex-lb's USD line, and the tok/cached/req summary.
+  const usage = detail(page).locator('[data-surface="account-usage"]');
+  await expect(usage.locator('[data-quota-period="monthly"]')).toContainText('Monthly remaining');
+  await expect(usage.locator('[data-quota-period="monthly"]')).toContainText('70%');
+  await expect(usage.locator('[data-usage-percent="30"]')).toBeVisible();
+  await expect(usage.locator('[data-field="usage-summary"]')).toContainText('credits 4 500/15 000');
+  await expect(usage.locator('[data-field="usage-summary"]')).toContainText('1.46M tok');
+  await expect(usage.locator('[data-field="usage-summary"]')).toContainText('152k cached');
+  // 7-day trend: surface visible with an honest caption (raw observation points
+  // or the plain empty statement — never a fabricated flat line).
+  const trend = detail(page).locator('[data-surface="account-trend"]');
+  await expect(trend).toBeVisible();
+  await expect(trend).toContainText(/observations/);
+  // Token status: OAuth credential health + all-time token breakdown.
+  const tokenStatus = detail(page).locator('[data-surface="account-token-status"]');
+  await expect(tokenStatus).toContainText('Stored');
+  await expect(tokenStatus.locator('[data-token-category="input"]')).toHaveText('986k');
+  await expect(tokenStatus.locator('[data-token-category="cached"]')).toHaveText('152k');
+  await expect(tokenStatus.locator('[data-token-category="total"]')).toHaveText('1.46M');
+  // Dropped by owner decision: no Routing block anywhere on the detail.
+  await expect(detail(page)).not.toContainText('Routing');
+  // An account without subscription-credit observations states the absence plainly.
+  await page.goto(`/accounts?selected=${ACCOUNTS.exhausted}`);
+  await expect(detail(page)).toHaveAttribute('data-surface-state', 'ready');
+  await expect(detail(page).locator('[data-surface="account-usage"]')).toContainText('No subscription-credit quota observed');
+  await expect(detail(page).locator('[data-surface="account-trend"]')).toContainText('No trend observations in the last 7 days.');
 });
 
 test('related-resource links deep-link into account-filtered collections', async ({ page }) => {

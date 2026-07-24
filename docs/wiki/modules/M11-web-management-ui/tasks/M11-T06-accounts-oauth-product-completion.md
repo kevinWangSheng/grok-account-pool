@@ -123,7 +123,7 @@ DTO extension:
   carried no plan claim) was added between Account and Model; affected specs re-passed (27) and
   journeys 22/22.
 
-## R2 batch 3 addendum (2026-07-24) — account detail usage panes (PLANNED, awaiting owner sign-off)
+## R2 batch 3 addendum (2026-07-24) — account detail usage panes (EXECUTED same day)
 
 Source: owner request after batch-2 acceptance ("account 详情要有图形化用量视图,不能只是纯数据") +
 fresh field-level audit of the codex-lb Account Detail pane (local checkout: `account-detail.tsx`,
@@ -181,3 +181,37 @@ presence/empty-state, token status rows, axe both themes) + a real-backend journ
 (detail shows real monthly quota rows and the 7-day trend once ≥1 observation exists); gates per
 §How to verify plus `npm run web:test:e2e`. Evidence to `evidence/M11-T06/` with new candidates
 for the detail surface only.
+
+### R2 batch 3 result update (2026-07-24)
+
+Owner resolved the four decisions same-day: (a) credits-pair substitution confirmed (the summary
+line IS the account's usage: tokens/cached/requests + credits used/limit); (b) honest-gap trend
+rendering explained and applied (fabrication is a hard product rule, not a preference); (c) the
+routing block is DROPPED entirely (not even mapped); (d) exclusions confirmed — the codex-lb auth
+export is deleted from parity scope for good (credential egress).
+
+Shipped: `web/src/components/account-usage.tsx` (AccountUsageCard / AccountTrendChart /
+AccountTokenStatus) wired into the AccountsV3 detail pane in codex-lb order (Usage → 7-day trend →
+Token status → existing sections/controls). Trend fetch pages `getQuotaHistory` at the contract
+cap (limit 200, cursor-follow ≤10 pages) over `observedFrom = now−7d`; plotted as raw
+remaining-percent points per periodKind, Y fixed 0–100, gaps stay gaps. Contract note: the
+`getQuotaHistory` operation now DECLARES the already-implemented `Cursor`/`Limit` parameters
+(x-m11-consumer + M11-T06) — the real transport rejects undeclared params, which the fixture had
+masked; registry/client regenerated (49 ops, in sync). Fixture server gained a deterministic
+7-day used-percent series + latest used/limit/used-percent windows and honors
+account/observedFrom/observedTo/limit on `/quota/history`.
+
+Also in this batch on owner feedback after the live walkthrough: dashboard/global density polish
+(KPI cards p-5 / text-3xl / h-14 sparklines with leading-trailing null trimming so the observed
+segment spans the card, donut h-48, request-logs table text-sm rows — shared with ActivityV3) and
+an M10-T05 composer fix: quota windows with valid boundaries but a null provider periodKind (the
+real billing route carries no period label) now aggregate instead of being excluded — the live
+pool's Credits card/donut had been empty because of it (new regression test in
+`test/m10-t05-dashboard-snapshot.test.mjs`).
+
+Gates 2026-07-24 (all green): Node 405/405; tsc/vite/CSP/evidence/contract clean; fixture 106
+passed (only the 6 pre-existing m12-operations failures); product 20/20; journeys e2e 24/24.
+Verified live on the real pool after restart: monthly remaining rows, 16-observation 7-day trend,
+credits 8/15 000 summary, populated donut 19 963/20 000. Evidence images refreshed for the
+affected surfaces only (accounts detail/list, dashboard, requests); human visual gates M11-V01/
+M13-V05/M13-V07 keep their remaining scope.

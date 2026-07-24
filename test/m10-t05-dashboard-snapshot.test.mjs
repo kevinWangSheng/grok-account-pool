@@ -159,6 +159,21 @@ test('DSH-API: invalid timeframe, schema negatives and privacy scan', async t =>
   assert.equal(serialized.includes('identity-1'), false);
 });
 
+test('DSH-API: a valid-boundary window with no provider period label (periodKind null) still aggregates', async t => {
+  const fx = await fixture(t);
+  register(fx.accounts, 1);
+  const base = { accountId: accountId(1), scope: 'account', unit: 'provider-raw-unknown', source: 'grok-cli-oauth.billing', quality: 'authoritative', freshness: 'fresh', provider: GROK_CLI_OAUTH_PROVIDER, periodKind: null, periodStart: PERIOD_START, resetAt: PERIOD_END, observedAt: AT };
+  fx.ledger.ingestQuota({ ...base, sourceObservationId: 'nolabel-limit', metric: grokQuotaMetrics.monthlyLimit, value: 5000 });
+  fx.ledger.ingestQuota({ ...base, sourceObservationId: 'nolabel-used', metric: grokQuotaMetrics.monthlyUsed, value: 29 });
+  const { body } = await fx.handlers.getDashboard(context('?timeframe=7d'));
+  const group = body.quota.aggregate.groups[0];
+  assert.deepEqual(
+    { periodKind: group.periodKind, included: group.accountsIncluded, limit: group.limit, used: group.used, remaining: group.remaining },
+    { periodKind: null, included: 1, limit: 5000, used: 29, remaining: 4971 });
+  assert.deepEqual(body.quota.aggregate.excludedAccounts, []);
+  assert.equal(body.quota.accounts[0].currentWindow.periodKind, null);
+});
+
 test('DSH-API: quota known + projection ineligible degrades into typed prerequisites, not fabricated projections', async t => {
   const fx = await fixture(t);
   register(fx.accounts, 1);

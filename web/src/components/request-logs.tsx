@@ -28,7 +28,7 @@ function TokensCell({ tokens }: { tokens: RequestItem['tokens'] }) {
   const total: RequestTokenCell = tokens.total;
   const detail = `in ${fmtTokens(tokens.input.value)} · out ${fmtTokens(tokens.output.value)} · reasoning ${fmtTokens(tokens.reasoning.value)}`;
   return (
-    <div className="text-right font-mono text-xs tabular-nums" title={detail}>
+    <div className="text-right font-mono text-sm tabular-nums" title={detail}>
       <div>{total.value === null ? '—' : `${total.complete ? '' : '≈'}${fmtTokens(total.value)}`}</div>
       {tokens.cached.value !== null && tokens.cached.value > 0 ? (
         <div className="text-muted-foreground">{fmtTokens(tokens.cached.value)} cached</div>
@@ -46,7 +46,7 @@ const PLAN_CHIPS: Record<string, string> = {
 };
 
 function PlanCell({ account }: { account: RequestItem['account'] }) {
-  if (!account || !account.plan) return <span className="font-mono text-xs text-muted-foreground">—</span>;
+  if (!account || !account.plan) return <span className="font-mono text-sm text-muted-foreground">—</span>;
   return (
     <span data-plan={account.plan} title={`quality: ${account.planQuality}`}
       className={cn('inline-flex w-fit items-center rounded-full border px-2 py-0.5 font-mono text-xs', PLAN_CHIPS[account.plan.toLowerCase()] ?? 'bg-zinc-500/15 border-zinc-500/20 text-zinc-700 dark:text-zinc-400')}>
@@ -56,9 +56,9 @@ function PlanCell({ account }: { account: RequestItem['account'] }) {
 }
 
 function AccountCell({ item }: { item: RequestItem }) {
-  if (!item.account) return <span className="text-xs text-muted-foreground">Unassigned</span>;
+  if (!item.account) return <span className="text-sm text-muted-foreground">Unassigned</span>;
   return (
-    <span className="flex min-w-0 items-baseline gap-1 text-xs" title={item.account.pseudonym}>
+    <span className="flex min-w-0 items-baseline gap-1 text-sm" title={item.account.pseudonym}>
       <span className="privacy-blur truncate font-medium">{item.account.label ?? item.account.pseudonym}</span>
       {item.accountCount > 1 ? <span className="shrink-0 text-muted-foreground">+{item.accountCount - 1}</span> : null}
     </span>
@@ -75,41 +75,41 @@ export function RequestLogsTable({ items, onOpen }: { items: RequestItem[]; onOp
         </colgroup>
         <thead>
           <tr className="border-b text-left text-xs uppercase tracking-wider text-muted-foreground">
-            <th className="px-3 py-2 font-medium">Time</th>
-            <th className="px-3 py-2 font-medium">Account</th>
-            <th className="px-3 py-2 font-medium">Plan</th>
-            <th className="px-3 py-2 font-medium">Model</th>
-            <th className="px-3 py-2 font-medium">Route</th>
-            <th className="px-3 py-2 font-medium">State</th>
-            <th className="px-3 py-2 text-right font-medium">Tries</th>
-            <th className="px-3 py-2 text-right font-medium">Tokens</th>
-            <th className="px-3 py-2 text-right font-medium">Duration</th>
-            <th className="px-3 py-2 font-medium">Request</th>
+            <th className="px-3 py-3 font-medium">Time</th>
+            <th className="px-3 py-3 font-medium">Account</th>
+            <th className="px-3 py-3 font-medium">Plan</th>
+            <th className="px-3 py-3 font-medium">Model</th>
+            <th className="px-3 py-3 font-medium">Route</th>
+            <th className="px-3 py-3 font-medium">State</th>
+            <th className="px-3 py-3 text-right font-medium">Tries</th>
+            <th className="px-3 py-3 text-right font-medium">Tokens</th>
+            <th className="px-3 py-3 text-right font-medium">Duration</th>
+            <th className="px-3 py-3 font-medium">Request</th>
           </tr>
         </thead>
         <tbody>
           {items.map(item => (
             <tr key={item.id} data-request-id={item.id} className="cursor-pointer border-b last:border-b-0 hover:bg-accent/50"
               onClick={() => onOpen(item.id)}>
-              <td className="px-3 py-1.5 font-mono text-xs tabular-nums" title={fmtDateTime(item.receivedAt)}>
+              <td className="px-3 py-3 font-mono text-sm tabular-nums" title={fmtDateTime(item.receivedAt)}>
                 <div>{fmtTime(item.receivedAt)}</div>
-                <div className="text-[10px] text-muted-foreground">{item.receivedAt.slice(0, 10)}</div>
+                <div className="text-xs text-muted-foreground">{item.receivedAt.slice(0, 10)}</div>
               </td>
-              <td className="px-3 py-1.5"><AccountCell item={item} /></td>
-              <td className="px-3 py-1.5"><PlanCell account={item.account} /></td>
-              <td className="truncate px-3 py-1.5 font-mono text-xs" title={item.model ?? undefined}>
+              <td className="px-3 py-3"><AccountCell item={item} /></td>
+              <td className="px-3 py-3"><PlanCell account={item.account} /></td>
+              <td className="truncate px-3 py-3 font-mono text-sm" title={item.model ?? undefined}>
                 {item.model ?? <span className="text-muted-foreground">—</span>}
                 {item.modelCount > 1 ? <span className="text-muted-foreground"> +{item.modelCount - 1}</span> : null}
               </td>
-              <td className="truncate px-3 py-1.5 font-mono text-xs text-muted-foreground">{item.routeClass}</td>
-              <td className="px-3 py-1.5">
+              <td className="truncate px-3 py-3 font-mono text-sm text-muted-foreground">{item.routeClass}</td>
+              <td className="px-3 py-3">
                 <RequestStateChip state={item.state} />
-                {item.failureClass ? <div className="mt-0.5 truncate font-mono text-[10px] text-red-600 dark:text-red-400" title={item.failureClass}>{item.failureClass}</div> : null}
+                {item.failureClass ? <div className="mt-0.5 truncate font-mono text-xs text-red-600 dark:text-red-400" title={item.failureClass}>{item.failureClass}</div> : null}
               </td>
-              <td className="px-3 py-1.5 text-right font-mono text-xs tabular-nums">{item.attemptCount > 0 ? item.attemptCount : '—'}</td>
-              <td className="px-3 py-1.5"><TokensCell tokens={item.tokens} /></td>
-              <td className="px-3 py-1.5 text-right font-mono text-xs tabular-nums">{fmtDuration(item.durationMs)}</td>
-              <td className="truncate px-3 py-1.5 font-mono text-xs text-muted-foreground" title={item.id}>{fmtId(item.id, 16)}</td>
+              <td className="px-3 py-3 text-right font-mono text-sm tabular-nums">{item.attemptCount > 0 ? item.attemptCount : '—'}</td>
+              <td className="px-3 py-3"><TokensCell tokens={item.tokens} /></td>
+              <td className="px-3 py-3 text-right font-mono text-sm tabular-nums">{fmtDuration(item.durationMs)}</td>
+              <td className="truncate px-3 py-3 font-mono text-sm text-muted-foreground" title={item.id}>{fmtId(item.id, 16)}</td>
             </tr>
           ))}
         </tbody>
