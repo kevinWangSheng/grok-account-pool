@@ -7,6 +7,7 @@ import { AccountService } from '../accounts/service.mjs';
 import { ManagementObservabilityService } from '../observability/management-service.mjs';
 import { RequestManagementQuery } from '../observability/management-query.mjs';
 import { OperationalAnalyticsQuery } from '../observability/operational-analytics.mjs';
+import { HistoricalReportQuery } from '../observability/report-analytics.mjs';
 import { LiveEventHub } from '../observability/query.mjs';
 import { MigrationManagementQuery } from '../recovery/management-query.mjs';
 import { MigrationService } from '../recovery/migration-service.mjs';
@@ -25,7 +26,7 @@ function key(value, label) {
 
 export function createManagementRuntimeServices({
   store, vault, keyProvider, runtime, config, pseudonymizer, pseudonymKey, schedulerService, sessionService,
-  oauthService = null, liveHub = null, cursorKey, handleKey, confirmationKey,
+  oauthService = null, quotaCollector = null, liveHub = null, cursorKey, handleKey, confirmationKey,
   backupRoot = null, restoreExecutor = null,
   restoreOrchestrator = null, secretWriter = async () => {}, secretConfigured = () => false,
   modelOrigin = null,
@@ -38,17 +39,18 @@ export function createManagementRuntimeServices({
   const accountService = new AccountService({ store, pseudonymKey: key(pseudonymKey, 'account pseudonym key'), now });
   const schedulerQuery = new SchedulerQueryService({ store, schedulerService });
   const accountingQuery = new AccountingQueryService({ store, pseudonymizer, cursorKey: cursors, now });
-  const accountManagement = new AccountManagementService({ accountService, oauthService, schedulerQuery, accountingQuery, handleKey: handles, now });
   const requests = new RequestManagementQuery({ store, cursorKey: cursors, pseudonymizer, now });
   const sessions = new SessionManagementQuery({ store, cursorKey: cursors, pseudonymizer, now });
   const migrations = new MigrationManagementQuery({ store, cursorKey: cursors, pseudonymizer, now });
   const migrationService = new MigrationService({ store, sessionService, now });
   const hub = liveHub ?? new LiveEventHub({ latestCursor: store.eventDiagnostics().latestCursor });
   const observability = new ManagementObservabilityService({ store, liveHub: hub });
+  const accountManagement = new AccountManagementService({ accountService, oauthService, quotaCollector, schedulerQuery, accountingQuery, requestQuery: requests, sessionQuery: sessions, observabilityQuery: observability, handleKey: handles, now });
   const settings = new ManagementSettingsService({ store, secretWriter, secretConfigured, now });
   const maintenance = new ManagementMaintenanceService({ store, keyProvider, backupRoot: backupRoot ?? `${path.resolve(config.dataDir)}.backups`, confirmationKey: confirmations, restoreExecutor, now });
   const t04 = new M10T04DomainService({ settings, maintenance, observability, runtime, restoreOrchestrator, now });
   const operationalQuery = new OperationalAnalyticsQuery({ store, sessions, now });
+  const reports = new HistoricalReportQuery({ store, analytics: operationalQuery, pseudonymizer, now });
   const t02 = createT02Handlers({ accountManagement, runtime, operationalQuery, modelOrigin });
   const migrationActions = {
     recover: ({ migrationId, expectedRevision, idempotencyKey, actor, correlationId }) => store.transaction(() => {
@@ -79,5 +81,5 @@ export function createManagementRuntimeServices({
       payload: { correlationId: record.correlationId, outcome: record.outcome, code: record.code ?? null },
     });
   };
-  return Object.freeze({ handlers, auditSink, liveHub: hub, accountService, accountManagement, accountingQuery, schedulerQuery, requests, sessions, migrations, migrationService, observability, operationalQuery, settings, maintenance, t04 });
+  return Object.freeze({ handlers, auditSink, liveHub: hub, accountService, accountManagement, accountingQuery, schedulerQuery, requests, sessions, migrations, migrationService, observability, operationalQuery, reports, settings, maintenance, t04 });
 }

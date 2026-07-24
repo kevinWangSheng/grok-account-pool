@@ -27,12 +27,19 @@ class DurableSubscription {
 
 export class ManagementObservabilityService {
   constructor({ store, liveHub } = {}) { if (!store || !liveHub) throw new TypeError('management observability dependencies are required'); this.store = store; this.liveHub = liveHub; }
-  auditPage({ limit = 100, cursor = null, action = null, targetType = null } = {}) {
-    const after = cursor ? JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) : { observedAt: '', auditId: '' };
-    const rows = this.store.listAuditForManagement({ limit, afterObservedAt: after.observedAt, afterAuditId: after.auditId, action, targetType });
-    const last = rows.at(-1); const nextCursor = rows.length === limit && last ? Buffer.from(JSON.stringify({ observedAt: last.observed_at, auditId: last.audit_id })).toString('base64url') : null;
+  auditPage({ limit = 100, cursor = null, action = null, targetType = null, account = null } = {}) {
+    if (account !== null && (typeof account !== 'string' || !/^acct-[0-9a-f]{16}$/.test(account))) throw Object.assign(new Error('audit account filter is invalid'), { code: 'invalid-request' });
+    const filters = JSON.stringify({ action, targetType, account });
+    const after = cursor ? JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) : { observedAt: '', auditId: '', filters };
+    if (after.filters !== filters) throw Object.assign(new Error('audit cursor does not match filters'), { code: 'cursor-context-mismatch' });
+    const rows = this.store.listAuditForManagement({ limit, afterObservedAt: after.observedAt, afterAuditId: after.auditId, action, targetType, targetPseudonym: account });
+    const last = rows.at(-1); const nextCursor = rows.length === limit && last ? Buffer.from(JSON.stringify({ observedAt: last.observed_at, auditId: last.audit_id, filters })).toString('base64url') : null;
     return Object.freeze({ contractVersion: managementObservabilityContractVersion, items: Object.freeze(rows.map(auditDto)), nextCursor });
   }
+  accountAuditSummary(accountPseudonym) {
+    return Object.freeze({ count: this.store.countAuditForTarget({ targetType: 'account', targetPseudonym: accountPseudonym }) });
+  }
+  oauthFinalAccount(workflowId) { return this.store.latestOAuthCallbackAccount(workflowId); }
   subscribe({ afterCursor = this.store.eventDiagnostics().latestCursor } = {}) {
     const diagnostics = this.store.eventDiagnostics(); const rows = this.store.listEventsForManagementResume({ afterCursor, limit: 1000 });
     const earliest = rows[0]?.event_cursor ?? diagnostics.latestCursor + 1;

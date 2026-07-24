@@ -82,7 +82,7 @@
       "get": { "operationId": "getOperatorAuthorization", "tags": ["accounts"], "x-implementation-task": "M10-T06", "x-backend-owner": ["M03", "M08", "M09"], "x-m11-consumer": ["M11-T06"], "responses": { "200": { "$ref": "#/components/responses/OperatorAuthorization" }, "default": { "$ref": "#/components/responses/Error" } } }
     },
     "/requests": {
-      "get": { "operationId": "listRequests", "tags": ["operations"], "x-implementation-task": "M10-T03", "x-backend-owner": ["M01", "M02", "M04", "M06", "M07", "M08"], "x-m11-consumer": ["M11-T03"], "parameters": [{ "$ref": "#/components/parameters/Cursor" }, { "$ref": "#/components/parameters/Limit" }, { "$ref": "#/components/parameters/State" }, { "$ref": "#/components/parameters/Search" }, { "$ref": "#/components/parameters/Sort" }, { "$ref": "#/components/parameters/ObservedFrom" }, { "$ref": "#/components/parameters/ObservedTo" }, { "$ref": "#/components/parameters/RouteClass" }], "responses": { "200": { "$ref": "#/components/responses/GenericPage" }, "default": { "$ref": "#/components/responses/Error" } } }
+      "get": { "operationId": "listRequests", "tags": ["operations"], "x-implementation-task": "M10-T03", "x-backend-owner": ["M01", "M02", "M04", "M06", "M07", "M08"], "x-m11-consumer": ["M11-T03"], "parameters": [{ "$ref": "#/components/parameters/Cursor" }, { "$ref": "#/components/parameters/Limit" }, { "$ref": "#/components/parameters/State" }, { "$ref": "#/components/parameters/Search" }, { "$ref": "#/components/parameters/Sort" }, { "$ref": "#/components/parameters/ObservedFrom" }, { "$ref": "#/components/parameters/ObservedTo" }, { "$ref": "#/components/parameters/RouteClass" }, { "$ref": "#/components/parameters/AccountFilter" }], "responses": { "200": { "$ref": "#/components/responses/GenericPage" }, "default": { "$ref": "#/components/responses/Error" } } }
     },
     "/requests/export": {
       "get": { "operationId": "exportRequests", "tags": ["operations"], "x-implementation-task": "M10-T03", "x-backend-owner": ["M01", "M02", "M07", "M08"], "x-m11-consumer": ["M11-T03"], "parameters": [{ "$ref": "#/components/parameters/State" }, { "$ref": "#/components/parameters/Search" }, { "$ref": "#/components/parameters/ObservedFrom" }, { "$ref": "#/components/parameters/ObservedTo" }, { "$ref": "#/components/parameters/RouteClass" }], "responses": { "200": { "$ref": "#/components/responses/Download" }, "default": { "$ref": "#/components/responses/Error" } } }
@@ -96,7 +96,7 @@
       "get": { "operationId": "getRequestTimeline", "tags": ["operations"], "x-implementation-task": "M10-T03", "x-backend-owner": ["M01", "M02", "M04", "M06", "M07", "M08"], "x-m11-consumer": ["M11-T03"], "responses": { "200": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } }
     },
     "/sessions": {
-      "get": { "operationId": "listSessions", "tags": ["operations"], "x-implementation-task": "M10-T03", "x-backend-owner": ["M02", "M04", "M05", "M06", "M07", "M08"], "x-m11-consumer": ["M11-T03"], "parameters": [{ "$ref": "#/components/parameters/Cursor" }, { "$ref": "#/components/parameters/Limit" }, { "$ref": "#/components/parameters/LifecycleState" }], "responses": { "200": { "$ref": "#/components/responses/GenericPage" }, "default": { "$ref": "#/components/responses/Error" } } }
+      "get": { "operationId": "listSessions", "tags": ["operations"], "x-implementation-task": "M10-T03", "x-backend-owner": ["M02", "M04", "M05", "M06", "M07", "M08"], "x-m11-consumer": ["M11-T03"], "parameters": [{ "$ref": "#/components/parameters/Cursor" }, { "$ref": "#/components/parameters/Limit" }, { "$ref": "#/components/parameters/LifecycleState" }, { "$ref": "#/components/parameters/AccountFilter" }], "responses": { "200": { "$ref": "#/components/responses/GenericPage" }, "default": { "$ref": "#/components/responses/Error" } } }
     },
     "/sessions/{sessionId}": {
       "parameters": [{ "$ref": "#/components/parameters/SessionId" }],
@@ -123,7 +123,7 @@
       "get": { "operationId": "getQuotaHistory", "tags": ["analytics"], "x-implementation-task": "M10-T03", "x-backend-owner": ["M03", "M07", "M08"], "x-m11-consumer": ["M11-T02", "M11-T03"], "parameters": [{ "$ref": "#/components/parameters/AccountFilter" }, { "$ref": "#/components/parameters/ObservedFrom" }, { "$ref": "#/components/parameters/ObservedTo" }], "responses": { "200": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } }
     },
     "/audit": {
-      "get": { "operationId": "listAuditEvents", "tags": ["operations"], "x-implementation-task": "M10-T04", "x-backend-owner": ["M08", "M09"], "x-m11-consumer": ["M11-T04"], "parameters": [{ "$ref": "#/components/parameters/Cursor" }, { "$ref": "#/components/parameters/Limit" }, { "$ref": "#/components/parameters/Action" }, { "$ref": "#/components/parameters/TargetType" }], "responses": { "200": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } }
+      "get": { "operationId": "listAuditEvents", "tags": ["operations"], "x-implementation-task": "M10-T04", "x-backend-owner": ["M08", "M09"], "x-m11-consumer": ["M11-T04"], "parameters": [{ "$ref": "#/components/parameters/Cursor" }, { "$ref": "#/components/parameters/Limit" }, { "$ref": "#/components/parameters/Action" }, { "$ref": "#/components/parameters/TargetType" }, { "$ref": "#/components/parameters/AccountFilter" }], "responses": { "200": { "$ref": "#/components/responses/GenericObject" }, "default": { "$ref": "#/components/responses/Error" } } }
     },
     "/audit/export": {
       "get": { "operationId": "exportAuditEvents", "tags": ["operations"], "x-implementation-task": "M10-T04", "x-backend-owner": ["M08", "M09"], "x-m11-consumer": ["M11-T04"], "parameters": [{ "$ref": "#/components/parameters/Action" }, { "$ref": "#/components/parameters/TargetType" }], "responses": { "200": { "$ref": "#/components/responses/Download" }, "default": { "$ref": "#/components/responses/Error" } } }
@@ -230,7 +230,7 @@
       "AccountPage": { "type": "object", "required": ["items", "snapshotId"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/Account" } }, "nextCursor": { "type": ["string", "null"] }, "snapshotId": { "type": "string" } } },
       "OperatorAccountRow": {
         "type": "object",
-        "required": ["id", "label", "administrativeState", "authorizationState", "schedulerState", "healthState", "capacityClass", "load", "priority", "weight", "plan", "attentionReason", "revision", "updatedAt"],
+        "required": ["id", "label", "administrativeState", "authorizationState", "schedulerState", "healthState", "capacityClass", "load", "priority", "weight", "plan", "attentionReason", "revision", "updatedAt", "observedAt"],
         "properties": {
           "id": { "type": "string", "pattern": "^acct-[0-9a-f]{16}$" },
           "label": { "type": ["string", "null"] },
@@ -242,10 +242,11 @@
           "load": { "type": "object", "required": ["active", "limit"], "properties": { "active": { "type": "integer", "minimum": 0 }, "limit": { "type": ["integer", "null"], "minimum": 1 } } },
           "priority": { "type": "integer" },
           "weight": { "type": "number" },
-          "plan": { "type": "object", "required": ["class", "quality"], "properties": { "class": { "type": ["string", "null"] }, "quality": { "enum": ["authoritative", "derived", "estimated", "unknown"] } } },
+          "plan": { "type": "object", "required": ["class", "source", "quality", "freshness", "observedAt"], "properties": { "class": { "type": ["string", "null"] }, "source": { "type": "string" }, "quality": { "enum": ["authoritative", "derived", "estimated", "unknown"] }, "freshness": { "enum": ["fresh", "stale", "unknown"] }, "observedAt": { "type": ["string", "null"], "format": "date-time" } } },
           "attentionReason": { "type": ["string", "null"] },
           "revision": { "type": "string", "pattern": "^revision-\\d+$" },
-          "updatedAt": { "type": "string", "format": "date-time" }
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "observedAt": { "type": "string", "format": "date-time" }
         }
       },
       "OperatorAccountPage": {
@@ -310,7 +311,7 @@
       },
       "OperatorAccountDetail": {
         "type": "object",
-        "required": ["contractVersion", "id", "label", "administrativeState", "authorizationState", "schedulerState", "healthState", "capacityClass", "load", "priority", "weight", "plan", "attentionReason", "revision", "updatedAt", "observedAt", "profile", "authorization", "capacity", "quota", "tokens", "requests", "scheduling", "bindings", "recentFailures", "related"],
+        "required": ["contractVersion", "id", "label", "administrativeState", "authorizationState", "schedulerState", "healthState", "capacityClass", "load", "priority", "weight", "plan", "attentionReason", "revision", "updatedAt", "observedAt", "consistency", "profile", "capabilities", "authorization", "capacity", "quota", "tokens", "requests", "scheduling", "bindings", "recentFailures", "related"],
         "properties": {
           "contractVersion": { "type": "string" },
           "id": { "type": "string", "pattern": "^acct-[0-9a-f]{16}$" },
@@ -323,11 +324,21 @@
           "load": { "type": "object", "required": ["active", "limit"], "properties": { "active": { "type": "integer", "minimum": 0 }, "limit": { "type": ["integer", "null"], "minimum": 1 } } },
           "priority": { "type": "integer" },
           "weight": { "type": "number" },
-          "plan": { "type": "object", "required": ["class", "quality"], "properties": { "class": { "type": ["string", "null"] }, "quality": { "enum": ["authoritative", "derived", "estimated", "unknown"] } } },
+          "plan": { "type": "object", "required": ["class", "source", "quality", "freshness", "observedAt"], "properties": { "class": { "type": ["string", "null"] }, "source": { "type": "string" }, "quality": { "enum": ["authoritative", "derived", "estimated", "unknown"] }, "freshness": { "enum": ["fresh", "stale", "unknown"] }, "observedAt": { "type": ["string", "null"], "format": "date-time" } } },
           "attentionReason": { "type": ["string", "null"] },
           "revision": { "type": "string", "pattern": "^revision-\\d+$" },
           "updatedAt": { "type": "string", "format": "date-time" },
           "observedAt": { "type": "string", "format": "date-time" },
+          "consistency": {
+            "type": "object",
+            "required": ["version", "mode", "accountRevision", "observedAt"],
+            "properties": {
+              "version": { "const": "owner-read-snapshot/v1" },
+              "mode": { "const": "sqlite-read-snapshot-plus-post-snapshot-credential-metadata" },
+              "accountRevision": { "type": "string", "pattern": "^revision-\\d+$" },
+              "observedAt": { "type": "string", "format": "date-time" }
+            }
+          },
           "profile": {
             "type": ["object", "null"],
             "required": ["planClass", "profileSource", "planSource", "capabilities", "capabilitiesSource", "quality", "freshness", "observedAt", "freshUntil"],
@@ -343,15 +354,29 @@
               "freshUntil": { "type": ["string", "null"] }
             }
           },
+          "capabilities": {
+            "type": "object",
+            "required": ["values", "source", "quality", "freshness", "observedAt"],
+            "properties": {
+              "values": { "type": "array", "items": { "type": "string" } },
+              "source": { "type": "string" },
+              "quality": { "enum": ["authoritative", "derived", "estimated", "unknown"] },
+              "freshness": { "enum": ["fresh", "stale", "unknown"] },
+              "observedAt": { "type": ["string", "null"], "format": "date-time" }
+            }
+          },
           "authorization": {
             "type": "object",
-            "required": ["state", "credentialPresent", "authorizedAt", "refreshedAt", "freshUntil", "lastErrorClass"],
+            "required": ["state", "credentialPresent", "authorizedAt", "refreshedAt", "freshUntil", "accessTokenExpiresAt", "tokenType", "expiryQuality", "lastErrorClass"],
             "properties": {
               "state": { "enum": ["unknown", "authorized", "refreshing", "reauthorization-required", "invalid", "revoked"] },
               "credentialPresent": { "type": "boolean" },
               "authorizedAt": { "type": ["string", "null"] },
               "refreshedAt": { "type": ["string", "null"] },
               "freshUntil": { "type": ["string", "null"] },
+              "accessTokenExpiresAt": { "type": ["string", "null"], "format": "date-time" },
+              "tokenType": { "type": ["string", "null"] },
+              "expiryQuality": { "enum": ["authoritative", "unknown", "unavailable"] },
               "lastErrorClass": { "type": ["string", "null"] }
             }
           },
@@ -381,8 +406,12 @@
           "requests": { "type": "object", "required": ["requests", "attempts", "failedAttempts"], "properties": { "requests": { "type": "integer", "minimum": 0 }, "attempts": { "type": "integer", "minimum": 0 }, "failedAttempts": { "type": "integer", "minimum": 0 } } },
           "scheduling": {
             "type": "object",
-            "required": ["eligible", "reasons", "priority", "configuredWeight", "effectiveWeight", "capacityClass", "capacityQuality", "capacityFreshness", "capacityTreatment", "active", "limit", "schedulerHealth", "whyNotServing"],
+            "required": ["contractVersion", "policyVersion", "activePolicyVersion", "activationSequence", "eligible", "reasons", "priority", "configuredWeight", "effectiveWeight", "capacityClass", "capacityQuality", "capacityFreshness", "capacityTreatment", "active", "limit", "schedulerHealth", "whyNotServing"],
             "properties": {
+              "contractVersion": { "const": "grok-pool-scheduler-query/v1" },
+              "policyVersion": { "type": "string", "minLength": 1 },
+              "activePolicyVersion": { "type": "string", "minLength": 1 },
+              "activationSequence": { "type": "integer", "minimum": 0 },
               "eligible": { "type": "boolean" },
               "reasons": { "type": "array", "items": { "type": "string" } },
               "priority": { "type": "integer" },
@@ -394,15 +423,18 @@
               "capacityTreatment": { "type": "string" },
               "active": { "type": "integer", "minimum": 0 },
               "limit": { "type": ["integer", "null"] },
-              "schedulerHealth": { "type": ["object", "null"], "required": ["state", "cooldownUntil", "probeInFlight"], "properties": { "state": { "enum": ["healthy", "cooldown", "circuit-open", "half-open"] }, "cooldownUntil": { "type": ["string", "null"] }, "probeInFlight": { "type": "boolean" } } },
+              "schedulerHealth": { "type": ["object", "null"], "required": ["state", "cooldownUntil", "probeInFlight", "consecutiveFailures"], "properties": { "state": { "enum": ["healthy", "cooldown", "circuit-open", "half-open"] }, "cooldownUntil": { "type": ["string", "null"] }, "probeInFlight": { "type": "boolean" }, "consecutiveFailures": { "type": "integer", "minimum": 0 } } },
               "whyNotServing": { "type": ["string", "null"] }
             }
           },
           "bindings": {
             "type": "object",
-            "required": ["active", "counts"],
+            "required": ["preview", "previewLimit", "total", "truncated", "counts"],
             "properties": {
-              "active": { "type": "array", "items": { "$ref": "#/components/schemas/OperatorBinding" } },
+              "preview": { "type": "array", "maxItems": 20, "items": { "$ref": "#/components/schemas/OperatorBinding" } },
+              "previewLimit": { "type": "integer", "minimum": 1, "maximum": 20 },
+              "total": { "type": "integer", "minimum": 0 },
+              "truncated": { "type": "boolean" },
               "counts": { "type": "object", "required": ["active", "draining", "migrationPending", "released", "total"], "properties": { "active": { "type": "integer", "minimum": 0 }, "draining": { "type": "integer", "minimum": 0 }, "migrationPending": { "type": "integer", "minimum": 0 }, "released": { "type": "integer", "minimum": 0 }, "total": { "type": "integer", "minimum": 0 } } }
             }
           },

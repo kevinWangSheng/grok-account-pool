@@ -13,7 +13,7 @@ import { InMemoryMasterKeyProvider } from '../src/security/key-provider.mjs';
 
 const config = dataDir => ({
   dataDir, host: '127.0.0.1', modelPort: 0, managementPort: 0,
-  schemaMinVersion: 5, schemaMaxVersion: 5,
+  schemaMinVersion: 6, schemaMaxVersion: 6,
   requestTimeoutMs: 1_000, idleStreamTimeoutMs: 500, shutdownGraceMs: 1_000,
   modelConcurrency: 4, managementConcurrency: 2,
   modelBodyBytes: 1024, managementBodyBytes: 512, headerBytes: 8192,

@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 export const accountManagementContractVersion = 'grok-pool-account-management/v1';
 
 export class AccountManagementError extends Error {
-  constructor(code, message, details = {}) { super(message); this.name = 'AccountManagementError'; this.code = code; this.details = Object.freeze({ ...details }); }
+  constructor(code, message, details = {}) { super(message); this.name = 'AccountManagementError'; this.code = code; this.details = Object.freeze({ ...details }); Object.defineProperty(this, 'transactionSafe', { value: true }); }
 }
 
 function uuidFrom(value) {
@@ -20,11 +20,13 @@ function freeze(value) {
 }
 
 export class AccountManagementService {
-  constructor({ accountService, oauthService = null, schedulerQuery, accountingQuery, handleKey, managementBase = '/api/management/v1', now = () => new Date(), snapshotTtlMs = 300_000, maxSnapshots = 32 } = {}) {
+  constructor({ accountService, oauthService = null, quotaCollector = null, schedulerQuery, accountingQuery, requestQuery = null, sessionQuery = null, observabilityQuery = null, handleKey, managementBase = '/api/management/v1', now = () => new Date(), snapshotTtlMs = 300_000, maxSnapshots = 32, bindingPreviewLimit = 20 } = {}) {
     if (!accountService || !schedulerQuery || !accountingQuery) throw new AccountManagementError('account-management-dependency-missing', 'account management dependencies are required');
     if ((typeof handleKey !== 'string' && !Buffer.isBuffer(handleKey)) || handleKey.length < 16) throw new AccountManagementError('management-handle-key-invalid', 'management handle key must contain at least 16 bytes');
-    this.accountService = accountService; this.oauthService = oauthService; this.schedulerQuery = schedulerQuery; this.accountingQuery = accountingQuery;
-    this.handleKey = handleKey; this.managementBase = managementBase; this.now = now; this.snapshotTtlMs = snapshotTtlMs; this.maxSnapshots = maxSnapshots;
+    if (!Number.isSafeInteger(bindingPreviewLimit) || bindingPreviewLimit < 1 || bindingPreviewLimit > 20) throw new AccountManagementError('binding-preview-limit-invalid', 'binding preview limit must be between 1 and 20');
+    this.accountService = accountService; this.oauthService = oauthService; this.quotaCollector = quotaCollector; this.schedulerQuery = schedulerQuery; this.accountingQuery = accountingQuery;
+    this.requestQuery = requestQuery; this.sessionQuery = sessionQuery; this.observabilityQuery = observabilityQuery;
+    this.handleKey = handleKey; this.managementBase = managementBase; this.now = now; this.snapshotTtlMs = snapshotTtlMs; this.maxSnapshots = maxSnapshots; this.bindingPreviewLimit = bindingPreviewLimit;
     this.snapshots = new Map(); this.launches = new Map(); this.idempotentLaunches = new Map(); this.cancelledWorkflows = new Set();
   }
 
@@ -128,7 +130,8 @@ export class AccountManagementService {
   // M05 bindings, M02/M08 attempt history); no lifecycle, scheduling or accounting
   // formula is recomputed here.
 
-  #operatorRow(view) {
+  #operatorRow(view, observedAt = this.now().toISOString()) {
+    const profile = view.profile;
     return {
       id: view.id, label: view.label,
       administrativeState: view.state, authorizationState: view.authorization,
@@ -136,9 +139,15 @@ export class AccountManagementService {
       capacityClass: view.capacity.capacityClass,
       load: { active: view.scheduling.active, limit: view.scheduling.limit ?? null },
       priority: view.priority, weight: view.weight,
-      plan: { class: view.profile?.planClass ?? null, quality: view.profile?.quality ?? 'unknown' },
+      plan: {
+        class: profile?.planClass ?? null,
+        source: profile?.planSource ?? 'unobserved',
+        quality: profile?.quality ?? 'unknown',
+        freshness: profile?.freshness ?? 'unknown',
+        observedAt: profile?.observedAt ?? null,
+      },
       attentionReason: this.#attentionReason(view),
-      revision: `revision-${view.revision}`, updatedAt: view.updatedAt,
+      revision: `revision-${view.revision}`, updatedAt: view.updatedAt, observedAt,
     };
   }
 
@@ -153,52 +162,66 @@ export class AccountManagementService {
 
   operatorList({ limit = 100, cursor = null, state = null, search = null, sort = 'label' } = {}) {
     const page = this.list({ limit, cursor, state, search, sort });
+    const observedAt = this.now().toISOString();
     return freeze({
       contractVersion: accountManagementContractVersion, snapshotId: page.snapshotId,
-      items: page.items.map(item => this.#operatorRow(item)),
-      nextCursor: page.nextCursor, total: page.total, observedAt: this.now().toISOString(),
+      items: page.items.map(item => this.#operatorRow(item, observedAt)),
+      nextCursor: page.nextCursor, total: page.total, observedAt,
     });
   }
 
-  operatorDetail(handle, { failureLimit = 5 } = {}) {
-    const account = this.#resolveAccount(handle);
-    const view = this.#accountView(account);
-    const store = this.accountService.store;
-    const attempts = store.accountAttemptSummary(account.id, { failureLimit });
-    const bindings = store.listUnreleasedBindings(account.id).map(binding => Object.freeze({
-      sessionId: binding.conversation_id, state: binding.state, version: binding.version,
-      boundAt: binding.bound_at, updatedAt: binding.updated_at,
-    }));
-    const schedulerHealth = store.getSchedulerHealth(account.id);
-    const auditCount = store.countAuditForTarget({ targetType: 'account', targetPseudonym: handle });
+  async operatorDetail(handle, { failureLimit = 5 } = {}) {
+    if (!this.requestQuery || !this.sessionQuery || !this.observabilityQuery) throw new AccountManagementError('operator-query-dependency-missing', 'account operator query dependencies are unavailable');
+    const snapshot = this.accountService.readSnapshot(() => {
+      const account = this.#resolveAccount(handle);
+      const view = this.#accountView(account);
+      return Object.freeze({
+        account, view,
+        attempts: this.requestQuery.accountSummary(account.id, { failureLimit }),
+        bindings: this.sessionQuery.accountBindings(account.id, { limit: this.bindingPreviewLimit }),
+        audit: this.observabilityQuery.accountAuditSummary(handle),
+        observedAt: this.now().toISOString(),
+      });
+    });
+    const { account, view, attempts, bindings, audit, observedAt } = snapshot;
+    const credential = this.oauthService?.credentialExpiry ? await this.oauthService.credentialExpiry(account.id) : Object.freeze({ credentialPresent: view.credentialPresent, accessTokenExpiresAt: null, tokenType: null, expiryQuality: 'unknown' });
     const link = (path, query) => Object.freeze({ path: `${this.managementBase}${path}`, query: Object.freeze(query) });
     return freeze({
       contractVersion: accountManagementContractVersion,
-      ...this.#operatorRow(view), observedAt: this.now().toISOString(),
+      ...this.#operatorRow(view, observedAt),
+      consistency: { version: 'owner-read-snapshot/v1', mode: 'sqlite-read-snapshot-plus-post-snapshot-credential-metadata', accountRevision: `revision-${view.revision}`, observedAt },
       profile: view.profile,
+      capabilities: {
+        values: view.profile?.capabilities ?? [],
+        source: view.profile?.capabilitiesSource ?? 'unobserved',
+        quality: view.profile?.quality ?? 'unknown',
+        freshness: view.profile?.freshness ?? 'unknown',
+        observedAt: view.profile?.observedAt ?? null,
+      },
       authorization: {
-        state: view.authorization, credentialPresent: view.credentialPresent,
+        state: view.authorization, credentialPresent: credential.credentialPresent,
         authorizedAt: view.profile?.authorizedAt ?? null, refreshedAt: view.profile?.refreshedAt ?? null,
-        freshUntil: view.profile?.freshUntil ?? null, lastErrorClass: view.profile?.lastErrorClass ?? null,
+        freshUntil: view.profile?.freshUntil ?? null,
+        accessTokenExpiresAt: credential.accessTokenExpiresAt,
+        tokenType: credential.tokenType,
+        expiryQuality: credential.expiryQuality,
+        lastErrorClass: view.profile?.lastErrorClass ?? null,
       },
       capacity: view.capacity,
       quota: view.quota,
       tokens: view.usage,
       requests: { requests: attempts.requests, attempts: attempts.attempts, failedAttempts: attempts.failedAttempts },
       scheduling: { ...view.scheduling, limit: view.scheduling.limit ?? null, whyNotServing: view.scheduling.eligible ? null : (view.scheduling.reasons[0] ?? 'scheduler-excluded') },
-      bindings: { active: bindings, counts: store.accountBindingCounts(account.id) },
+      bindings,
       recentFailures: {
-        consecutive: schedulerHealth?.consecutive_failures ?? 0,
-        items: attempts.recentFailures.map(attempt => Object.freeze({
-          attemptId: attempt.id, requestId: attempt.request_id, state: attempt.state,
-          failureClass: attempt.failure_class, occurredAt: attempt.completed_at ?? attempt.started_at,
-        })),
+        consecutive: view.scheduling.schedulerHealth?.consecutiveFailures ?? 0,
+        items: attempts.recentFailures,
       },
       related: {
         requests: { count: attempts.requests, link: link('/requests', { account: handle }) },
-        sessions: { count: store.accountBindingCounts(account.id).total, link: link('/sessions', { account: handle }) },
+        sessions: { count: bindings.counts.total, link: link('/sessions', { account: handle }) },
         usage: { count: view.usage.observationCount, link: link('/usage', { account: handle }) },
-        audit: { count: auditCount, link: link('/audit', { targetType: 'account' }) },
+        audit: { count: audit.count, link: link('/audit', { targetType: 'account', account: handle }) },
       },
     });
   }
@@ -210,7 +233,7 @@ export class AccountManagementService {
     const pending = status.status === 'pending';
     const launch = pending && this.launches.has(transaction.id)
       ? `${this.managementBase}/oauth/authorizations/${workflowId}/launch` : null;
-    const finalAccount = status.status === 'consumed' ? this.accountService.store.latestOAuthCallbackAccount(workflowId) : null;
+    const finalAccount = status.status === 'consumed' ? this.observabilityQuery?.oauthFinalAccount(workflowId) ?? null : null;
     const errorClass = status.status === 'failed' ? 'exchange-or-commit-failed'
       : status.status === 'denied' ? 'provider-denied'
         : status.status === 'expired' ? 'authorization-expired' : null;
@@ -385,6 +408,21 @@ export class AccountManagementService {
   }
 
   async reauthorizeAccount(handle, context = {}) { return this.startAuthorization({ ...context, reauthorizeAccount: handle }); }
+
+  // M07-T03 management-refresh trigger: on-demand provider quota collection for one
+  // account. The collector deduplicates concurrent refreshes per account and records its
+  // own quota_collection_runs; this method only resolves the pseudonymous handle and
+  // returns a sanitized per-route outcome summary (never the raw account id or any body).
+  async refreshQuota(handle) {
+    if (!this.quotaCollector) throw new AccountManagementError('quota-collection-unavailable', 'quota collection is unavailable');
+    const account = this.#resolveAccount(handle);
+    const result = await this.quotaCollector.collectAccount(account.id, { trigger: 'management-refresh' });
+    const routes = Object.fromEntries(Object.entries(result.routes).map(([route, outcome]) => [route, {
+      outcome: outcome.outcome, httpStatus: outcome.httpStatus ?? null, reason: outcome.reason ?? null,
+      unavailableFields: outcome.unavailableFields ?? [], attempts: outcome.attempts ?? null,
+    }]));
+    return freeze({ contractVersion: accountManagementContractVersion, account: handle, provider: result.provider, trigger: result.trigger, routes });
+  }
 
   dashboard({ runtimeHealth = null, operational = null } = {}) {
     this.#recoverCooldowns();

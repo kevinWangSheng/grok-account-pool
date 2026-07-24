@@ -1,0 +1,21 @@
+=== node --test --test-concurrency=1 test/m10-t06-account-operator.test.mjs ===
+✔ operator list covers 0/1/2/10/100 accounts with typed states, pagination and duplicate labels
+✔ operator projection covers the full administrative/authorization/health/capacity Cartesian matrix and scheduler states
+✔ operator detail distinguishes unknown/stale/partial plan-quota and reconciles related counts to sources
+✔ operator detail reports bindings by state, recent failures and request summary from owner facts
+✔ operator detail bounds a large binding preview while preserving exact totals
+✔ operator OAuth detail covers pending/launch/countdown/cancel/expiry and consumed final-account linkage
+✔ HTTP operator endpoints serve list/detail/OAuth with schema-validated bodies and typed negatives
+✔ HTTP operator reads stay consistent under concurrent revision-safe mutations
+✔ HTTP related links filter the current opaque account and reconcile every paginated source
+✔ generated management client encodes operator routes and rejects missing paths and typed problems
+✔ assembled operator responses remain privacy-safe and bounded at 100 accounts with measured size and latency
+ℹ M10-T06 bounded report: listBytes=50685 detailBytes=2589 listP95Ms=22.122 samples=20 accounts=100
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2592.445792

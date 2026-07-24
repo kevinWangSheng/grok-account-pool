@@ -51,6 +51,11 @@ export class AccountService {
     return this.store.listAccounts(options);
   }
 
+  readSnapshot(operation) {
+    if (typeof operation !== 'function') throw new AccountControlError('snapshot-operation-invalid', 'account snapshot operation is invalid');
+    return this.store.readSnapshot(operation);
+  }
+
   register({ id, upstreamIdentityHash, label = null, authorizationState = 'unknown', idempotencyKey, actorType = 'system', reasonCode = 'account.registered' }) {
     validReason(reasonCode);
     return this.#mutate({ idempotencyKey, operationType: 'account.register', accountId: id, execute: () => {

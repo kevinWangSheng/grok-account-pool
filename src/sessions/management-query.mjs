@@ -1,4 +1,5 @@
 import { ManagementCursorCodec, stableFiltersHash } from '../management/cursor.mjs';
+import { resolveOpaqueAccountFilter } from '../management/account-filter.mjs';
 
 // Fixed M08-T03 active-session definition (DASHBOARD_TEST_PLAN §3.2): a conversation counts
 // as active when it has an active/draining binding or an admitted/running turn and its
@@ -24,11 +25,11 @@ export class SessionManagementQuery {
     this.cursors = new ManagementCursorCodec({ key: cursorKey, now });
   }
 
-  page({ cursor = null, limit, lifecycleState = null } = {}) {
-    const pageLimit = limitOf(limit); const filtersHash = stableFiltersHash({ lifecycleState });
+  page({ cursor = null, limit, lifecycleState = null, account = null } = {}) {
+    const pageLimit = limitOf(limit); const filtersHash = stableFiltersHash({ lifecycleState, account });
     const state = cursor ? this.cursors.parse(cursor, { resource: 'sessions', sort: 'updatedAt,id', filtersHash }) : null;
     const snapshot = state?.snapshot ?? { rowid: this.store.managementCollectionSnapshot('sessions'), at: this.now().toISOString() };
-    const rows = this.store.listConversationsForManagement({ snapshotRowid: snapshot.rowid, snapshotAt: snapshot.at, afterUpdatedAt: state?.after?.[0] ?? '', afterId: state?.after?.[1] ?? '', limit: pageLimit + 1, lifecycleState });
+    const rows = this.store.listConversationsForManagement({ snapshotRowid: snapshot.rowid, snapshotAt: snapshot.at, afterUpdatedAt: state?.after?.[0] ?? '', afterId: state?.after?.[1] ?? '', limit: pageLimit + 1, lifecycleState, accountId: resolveOpaqueAccountFilter({ store: this.store, pseudonymizer: this.pseudonymizer, account }) });
     const hasMore = rows.length > pageLimit;
     const items = rows.slice(0, pageLimit).map(row => Object.freeze({ id: row.id, parentId: row.parent_conversation_id, state: row.lifecycle_state, contextQuality: row.context_quality, ownershipQuality: row.ownership_quality, version: row.version, updatedAt: row.updated_at }));
     const last = items.at(-1);
@@ -46,6 +47,21 @@ export class SessionManagementQuery {
       total: counts.total, active: counts.active, ttlSeconds,
       definition: Object.freeze({ ...activeSessionDefinition, ttlSeconds, activityWindowSeconds: ttlSeconds }),
     });
+  }
+
+  accountBindings(accountId, { limit = 20 } = {}) {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 20) throw Object.assign(new Error('binding preview limit is invalid'), { code: 'invalid-request' });
+    const rows = this.store.listUnreleasedBindingsForManagement(accountId, { limit: limit + 1 });
+    const items = rows.slice(0, limit).map(binding => Object.freeze({
+      sessionId: binding.conversation_id,
+      state: binding.state,
+      version: binding.version,
+      boundAt: binding.bound_at,
+      updatedAt: binding.updated_at,
+    }));
+    const counts = this.store.accountBindingCounts(accountId);
+    const total = counts.active + counts.draining + counts.migrationPending;
+    return Object.freeze({ preview: Object.freeze(items), previewLimit: limit, total, truncated: total > items.length, counts });
   }
 
   detail(conversationId) {

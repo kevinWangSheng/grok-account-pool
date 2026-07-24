@@ -1,6 +1,7 @@
 # M10 management API/event contract baseline
 
-Status: canonical v1 contract; M10-T01 transport foundation executed, domain runtime conformance remains owned by M10-T02–T04 and M10-V01.
+Status: canonical v1 contract with 45 M10-V01-accepted baseline operations plus post-baseline
+`getCliConnection` (M10-T02) and three in-progress M10-T06 account-operator operations.
 Version: `v1`, schema revision `1.0.0`
 Artifact: [`contracts/management-v1.openapi.json`](../../../../../contracts/management-v1.openapi.json)
 
@@ -9,7 +10,8 @@ Artifact: [`contracts/management-v1.openapi.json`](../../../../../contracts/mana
 The reviewed baseline has been formally revised into the canonical v1 artifact. M10-T01 implements its
 versioned transport, compatibility/protection/schema/registry/transport-health endpoints, shared typed
 errors, validation, pagination cursor, limits, origin/request protection, mutation context, audit hooks,
-and route separation. Domain endpoints remain explicit executable boundaries owned by M10-T02–T04.
+and route separation. Domain endpoints remain explicit executable boundaries owned by M10-T02–T04 and the
+M10-T06 operator extension.
 
 The generated endpoint registry and browser client are derived deterministically from this artifact. A mock
 server conforming to it is still labelled `simulated`; it cannot satisfy M10-V01 or M13-V05.
@@ -26,8 +28,13 @@ server conforming to it is still labelled `simulated`; it cannot satisfy M10-V01
 - Events carry a version, opaque cursor, monotonic sequence, event type, occurrence time, and redacted
   resource payload. Gap/overflow requires snapshot reconciliation.
 - Source quality and freshness remain explicit; unknown values do not become zero or healthy defaults.
+- `/operator/accounts`, `/operator/accounts/{accountId}` and
+  `/operator/oauth/authorizations/{authorizationId}` provide typed bounded account/OAuth projections. They
+  compose M03–M08 owner-query DTOs, expose only opaque handles and safe credential-expiry metadata, and do
+  not duplicate lifecycle, scheduling or accounting formulas in M10.
 
 ## Review boundary
 
-M10-T01 evidence proves only the executable transport foundation. It is not evidence for T02–T04 domain
-behavior, stable domain pagination, owning-service transaction commits, or assembled management acceptance.
+M10-T01 evidence proves only the executable transport foundation. M10-T06 is in a repair/re-review loop;
+its post-baseline operations are not accepted merely because the generated registry contains 49 operations.
+M13-V07 still owns immutable-candidate UI/cross-product verification and acceptance.

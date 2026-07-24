@@ -1,5 +1,6 @@
 import { assertContentFree } from '../storage/store.mjs';
 import { ManagementCursorCodec, stableFiltersHash } from '../management/cursor.mjs';
+import { resolveOpaqueAccountFilter } from '../management/account-filter.mjs';
 
 function bounded(value, fallback = 50) {
   const parsed = value === undefined || value === null ? fallback : Number(value);
@@ -23,16 +24,17 @@ export class RequestManagementQuery {
     this.cursors = new ManagementCursorCodec({ key: cursorKey, now });
   }
 
-  page({ cursor = null, limit, state = null, routeClass = null, search = null, observedFrom = null, observedTo = null, sort = 'receivedAt' } = {}) {
+  page({ cursor = null, limit, state = null, routeClass = null, search = null, observedFrom = null, observedTo = null, sort = 'receivedAt', account = null } = {}) {
     const pageLimit = bounded(limit);
     if (!['receivedAt', '-receivedAt'].includes(sort)) throw Object.assign(new Error('request sort is invalid'), { code: 'invalid-request' });
     const direction = sort.startsWith('-') ? 'desc' : 'asc'; const sortKey = `${sort},id`;
-    const filters = { state, routeClass, search, observedFrom, observedTo }; const filtersHash = stableFiltersHash(filters);
+    const filters = { state, routeClass, search, observedFrom, observedTo, account }; const filtersHash = stableFiltersHash(filters);
     const cursorState = cursor ? this.cursors.parse(cursor, { resource: 'requests', sort: sortKey, filtersHash }) : null;
     const snapshotRowid = cursorState?.snapshot ?? this.store.managementCollectionSnapshot('requests');
     const rows = this.store.listRequestsForManagement({
       snapshotRowid, afterReceivedAt: cursorState?.after?.[0] ?? '', afterId: cursorState?.after?.[1] ?? '',
       limit: pageLimit + 1, state, routeClass, search, observedFrom, observedTo, direction,
+      accountId: resolveOpaqueAccountFilter({ store: this.store, pseudonymizer: this.pseudonymizer, account }),
     });
     const hasMore = rows.length > pageLimit; const items = rows.slice(0, pageLimit).map(row => Object.freeze({
       id: row.id, turnId: row.turn_id, routeClass: row.route_class, state: row.state, receivedAt: row.received_at,
@@ -57,6 +59,22 @@ export class RequestManagementQuery {
     return Object.freeze({
       id: request.id, turnId: request.turn_id, routeClass: request.route_class, state: request.state,
       receivedAt: request.received_at, attempts: Object.freeze(attempts), timeline: Object.freeze(events), timelineCompleteness,
+    });
+  }
+
+  accountSummary(accountId, { failureLimit = 5 } = {}) {
+    const summary = this.store.accountAttemptSummary(accountId, { failureLimit });
+    return Object.freeze({
+      requests: summary.requests,
+      attempts: summary.attempts,
+      failedAttempts: summary.failedAttempts,
+      recentFailures: Object.freeze(summary.recentFailures.map(row => Object.freeze({
+        attemptId: row.id,
+        requestId: row.request_id,
+        state: row.state,
+        failureClass: row.failure_class,
+        occurredAt: row.completed_at ?? row.started_at,
+      }))),
     });
   }
 

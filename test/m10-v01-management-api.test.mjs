@@ -21,7 +21,7 @@ const ids = Object.freeze({
 });
 
 const config = dataDir => ({
-  dataDir, host: '127.0.0.1', modelPort: 0, managementPort: 0, schemaMinVersion: 5, schemaMaxVersion: 5,
+  dataDir, host: '127.0.0.1', modelPort: 0, managementPort: 0, schemaMinVersion: 6, schemaMaxVersion: 6,
   requestTimeoutMs: 2_000, idleStreamTimeoutMs: 1_000, shutdownGraceMs: 1_000,
   modelConcurrency: 4, managementConcurrency: 4, managementRateLimit: 1000, managementRateWindowMs: 60_000,
   modelBodyBytes: 1024, managementBodyBytes: 4096, headerBytes: 8192,

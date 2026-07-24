@@ -1,7 +1,7 @@
 # M10 — Management API
 
-Status: M10-T01–T04 executed and M10-V01 accepted; T06 account contract ready; T05 and T07–T09 draft;
-no parity-extension execution started.
+Status: M10-T01–T04 executed and M10-V01 accepted; T06 account operator contract executed with fresh
+task-level review passed; T05 and T07–T09 draft.
 
 ## Goal
 
@@ -60,9 +60,9 @@ module provides a service contract, duplicate scheduler/accounting/migration pol
 backend values into successful defaults. The canonical API schema artifact produced by M10-T01 maps every
 resource/mutation/event to its backend owner and M11 consumer.
 
-The reviewed [API/event contract](API_CONTRACT_BASELINE.md) is canonical schema revision `1.0.0` with 45
-production operations. M10-T01–T04 are executed through the same-origin runtime, and M10-V01 accepted the
-assembled contract, domain, protection, live, restore, privacy, and threshold evidence.
+The reviewed [API/event contract](API_CONTRACT_BASELINE.md) is canonical schema revision `1.0.0`. M10-V01
+accepted 45 baseline operations; the registry now also contains post-baseline `getCliConnection` from
+M10-T02 plus three executed, not-yet-accepted M10-T06 operator operations. Registry presence is not acceptance.
 
 ## Executed implementation evidence
 
@@ -71,6 +71,10 @@ assembled contract, domain, protection, live, restore, privacy, and threshold ev
   audit context, generated endpoint registry, and generated typed browser client.
 - [M10-V01 evidence](evidence/M10-V01/index.md): accepted 45/45 contract, 35/35 M10 tests, assembled
   restore/restart with an open SSE stream, and the full Node regression with no secret finding.
+- [M10-T06 repair evidence](evidence/M10-T06/index.md): executed three-endpoint operator packet with
+  injected M03–M08 owner composition, full 960-state Cartesian projection, bounded binding preview,
+  account-filtered related collections, typed active-policy scheduling metadata and assembled pagination/
+  privacy evidence; fresh task-level review passed and M13-V07 acceptance remains pending.
 
 ## Security and privacy
 
@@ -96,7 +100,7 @@ authoritative after rejection.
 | M10-R04, R07–R09 | [M10-T03](tasks/M10-T03-request-session-migration-and-usage-api.md) | [M10-V01](tasks/M10-V01-management-api.md), M13-V05 |
 | M10-R02–R04, R10–R13 | [M10-T04](tasks/M10-T04-settings-backup-diagnostics-and-live-api.md) | [M10-V01](tasks/M10-V01-management-api.md), M13-V05 |
 | M10-R01, R02, R04, R05, R09, R12, R13 typed Dashboard snapshot | [M10-T05](tasks/M10-T05-dashboard-snapshot-and-analytics-api.md) | [M13-V06](../M13-testing-release/tasks/M13-V06-dashboard-data-and-ui-acceptance.md) |
-| M10-R02–R06, R09, R12 account operator contract | [M10-T06](tasks/M10-T06-account-operator-contract.md) | [M13-V07](../M13-testing-release/tasks/M13-V07-full-product-parity-acceptance.md) |
+| M10-R01, R02, R04, R06–R09, R13 account operator contract | [M10-T06](tasks/M10-T06-account-operator-contract.md) | [M13-V07](../M13-testing-release/tasks/M13-V07-full-product-parity-acceptance.md) |
 | M10-R01–R05, R09, R12, R13 Reports API | [M10-T07](tasks/M10-T07-reports-api.md) | [M13-V07](../M13-testing-release/tasks/M13-V07-full-product-parity-acceptance.md) |
 | M10-R03, R04, R07, R08, R09, R12, R13 Activity API | [M10-T08](tasks/M10-T08-activity-investigation-api.md) | [M13-V07](../M13-testing-release/tasks/M13-V07-full-product-parity-acceptance.md) |
 | M10-R02–R04, R10–R13 Pool/client/System API | [M10-T09](tasks/M10-T09-pool-client-system-contract.md) | [M13-V07](../M13-testing-release/tasks/M13-V07-full-product-parity-acceptance.md) |

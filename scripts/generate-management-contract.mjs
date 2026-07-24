@@ -78,11 +78,14 @@ ${operationTable}
 } as const;
 
 export class ManagementApiError extends Error {
-  constructor(public readonly problem: Problem) { super(problem.title); this.name = 'ManagementApiError'; }
+  public readonly problem: Problem;
+  constructor(problem: Problem) { super(problem.title); this.name = 'ManagementApiError'; this.problem = problem; }
 }
 
 export class GeneratedManagementClient {
-  constructor(private readonly base = '/api/management/v1', private readonly fetchImpl: typeof fetch = fetch) {}
+  private readonly base: string;
+  private readonly fetchImpl: typeof fetch;
+  constructor(base = '/api/management/v1', fetchImpl: typeof fetch = fetch) { this.base = base; this.fetchImpl = fetchImpl; }
 
   async request<K extends ManagementOperationId>(operationId: K, input: ManagementRequestInput<K> = {} as ManagementRequestInput<K>): Promise<ManagementOperationMap[K]['response']> {
     const operation = operations[operationId];

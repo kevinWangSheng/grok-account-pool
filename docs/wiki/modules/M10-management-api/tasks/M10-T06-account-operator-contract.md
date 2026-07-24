@@ -1,6 +1,6 @@
 # M10-T06 — Account operator contract
 
-Status: in-progress
+Status: executed
 Module: M10
 Requirements: M10-R01, M10-R02, M10-R04, M10-R06, M10-R07, M10-R08, M10-R09, M10-R13
 Depends on: M03-V01/V02, M04-V01, M05-V01/V02, M07-V01, M08-V01 and M10-V01 accepted
@@ -83,3 +83,20 @@ Update M10 baseline/coverage and mark M11-T06 ready after generated-client accep
 
 Every account/OAuth operator field is typed, source-owned, privacy-safe and reconciled across list/detail/
 mutation/OAuth responses; M13-V07 accepts the contract.
+
+## Repair status
+
+Initial execution on 2026-07-21 produced [task evidence](../evidence/M10-T06/index.md). The repair candidate
+keeps the 49-operation registry/client synchronized, exposes three typed operator endpoints through injected
+M03–M08 owner-query services, bounds binding previews, and makes related public collections account-filtered.
+Focused repair execution passed 11/11 tests, including the 960-state Cartesian matrix, 25-binding truncation,
+OAuth recovery/failure paths, generated-client negatives and cursor-by-cursor source reconciliation. The
+declared M10 suite passed 51/51; Phase 3 harness passed 16/16; syntax, contract, TypeScript, evidence and
+whitespace gates passed.
+
+Independent review rejected the initial packet because binding previews were unbounded and related links
+could not filter their paginated source collections by the current opaque account. The repaired packet passed
+fresh task-level review on 2026-07-21: previews are bounded, every related collection is account-filtered and
+cursor-reconciled, missing-account semantics are stable, and the generated scheduling detail now strongly
+types the active policy version and activation sequence. The task is `executed`, not `verified` or `accepted`;
+M13-V07 still owns complete-product acceptance.

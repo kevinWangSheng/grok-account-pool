@@ -65,7 +65,7 @@ export class M10T04DomainService {
       getRestoreStatus: async ({ pathParameters }) => { const body = await this.restoreStatus(pathParameters.restoreId); if (!body) throw Object.assign(new Error('restore does not exist'), { code: 'restore-not-found' }); return { status: 200, body }; },
       getDiagnostics: async () => ({ status: 200, body: await this.diagnostics() }),
       downloadDiagnostics: async () => { const artifact = await this.diagnosticDownload(); return { status: 200, body: artifact.body, rawBody: true, contentType: artifact.mediaType, headers: { 'content-disposition': `attachment; filename="${artifact.filename}"` } }; },
-      listAuditEvents: async ({ url }) => ({ status: 200, body: this.audit({ limit: Number(url.searchParams.get('limit') ?? 100), cursor: url.searchParams.get('cursor'), action: url.searchParams.get('action'), targetType: url.searchParams.get('targetType') }) }),
+      listAuditEvents: async ({ url }) => ({ status: 200, body: this.audit({ limit: Number(url.searchParams.get('limit') ?? 100), cursor: url.searchParams.get('cursor'), action: url.searchParams.get('action'), targetType: url.searchParams.get('targetType'), account: url.searchParams.get('account') }) }),
       exportAuditEvents: async ({ url }) => {
         const lines = []; let cursor = null; let count = 0; let bytes = 0;
         do {

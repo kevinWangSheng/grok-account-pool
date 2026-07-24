@@ -75,7 +75,7 @@ export function createT02Handlers({ accountManagement, runtime = null, operation
       });
       return { status: 200, body: page };
     },
-    getOperatorAccount: async context => ({ status: 200, body: accountManagement.operatorDetail(context.pathParameters.accountId) }),
+    getOperatorAccount: async context => ({ status: 200, body: await accountManagement.operatorDetail(context.pathParameters.accountId) }),
     getOperatorAuthorization: async context => ({ status: 200, body: accountManagement.authorizationDetail(context.pathParameters.authorizationId) }),
     updateAccount: async context => {
       const requested = context.body?.operation ?? (context.body?.state ? context.body.state : context.body?.label !== undefined ? 'set-label' : context.body?.priority !== undefined ? 'set-priority' : context.body?.weight !== undefined ? 'set-weight' : null);
