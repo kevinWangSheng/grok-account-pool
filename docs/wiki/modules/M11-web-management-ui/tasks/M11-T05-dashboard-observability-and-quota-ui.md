@@ -1,7 +1,9 @@
 # M11-T05 — Dashboard observability and quota UI
 
-Status: executed (2026-07-24, R2 batch 2 — see "R2 batch 2 result update" below; NOT accepted:
-M13-V06 human visual review still owns acceptance)
+Status: executed (2026-07-24, R2 batch 2 — see "R2 batch 2 result update" below). Owner visual
+walkthrough passed 2026-07-24 on both the fixture candidates and the restarted real pool; the four
+dashboard baseline images were promoted from `evidence/M11-T05/candidates/`. M13-V06's remaining
+non-visual verification stays open.
 Module: M11
 Requirements: M11-R01, M11-R02, M11-R03, M11-R04, M11-R07, M11-R09, M11-R13, M11-R14
 Depends on: M10-T05 executed with generated client; accepted Dashboard product decisions in DASHBOARD_EXECUTION_PACKET; M13-T05 browser fixtures available

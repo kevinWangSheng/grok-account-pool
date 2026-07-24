@@ -59,8 +59,10 @@ server serves the schema-validated snapshot in every state. Gates 2026-07-24: No
 new `m10-t05-dashboard-snapshot` 4/4), tsc/build/CSP/evidence/contract clean, fixture 104 passed
 (the 6 m12-operations failures remain the documented pre-R2 baseline), product 19/20 + known
 webkit toast flake (passes solo), journeys 24/24 (new J11 dashboard-snapshot journey; J7 updated
-to the new accounts-header semantics). Candidate screenshots await the M13-V06 human visual gate;
-accepted baselines untouched. Batches 3–4 remain draft/unplanned.
+to the new accounts-header semantics). Owner visual walkthrough passed 2026-07-24 (fixture + restarted
+real pool); dashboard baselines promoted from the M11-T05 candidates. M13-V06 non-visual checks
+stay open. Batch 3 planning started the same day (see the M11-T06 R2 batch 3 addendum); batch 4
+remains unplanned.
 
 ### Parity-extension task status
 
@@ -75,7 +77,7 @@ These are individual task states, not compressed module completion claims:
 | Dashboard | M07-T03 | executed 2026-07-24; awaits M13-V06 |
 | Dashboard | M08-T03 | executed; R2 batch-2 result update (per-bucket tokens/latency) executed 2026-07-24; awaits M13-V06 |
 | Dashboard | M10-T05 | executed 2026-07-24 (R2 batch 2); awaits M13-V06 |
-| Dashboard | M11-T05 | executed 2026-07-24 (R2 batch 2); awaits M13-V06 human visual gate |
+| Dashboard | M11-T05 | executed 2026-07-24; owner visual walkthrough passed (dashboard baselines accepted); M13-V06 non-visual checks open |
 | Dashboard | M13-T05 | ready |
 | Dashboard | M13-V06 | draft |
 | Full product | M04-T03 | executed; task-level review passed; awaits M13-V07 |

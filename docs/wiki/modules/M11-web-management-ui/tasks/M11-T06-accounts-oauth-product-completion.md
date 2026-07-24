@@ -122,3 +122,62 @@ DTO extension:
 - Addendum (owner batch-1 review): a Plan badge column (codex-lb tier tones, "—" when the provider
   carried no plan claim) was added between Account and Model; affected specs re-passed (27) and
   journeys 22/22.
+
+## R2 batch 3 addendum (2026-07-24) — account detail usage panes (PLANNED, awaiting owner sign-off)
+
+Source: owner request after batch-2 acceptance ("account 详情要有图形化用量视图,不能只是纯数据") +
+fresh field-level audit of the codex-lb Account Detail pane (local checkout: `account-detail.tsx`,
+`account-usage-panel.tsx`, `account-token-info.tsx`, `account-actions.tsx`, trends
+`service.py`/`mappers.py`). Key audit facts that shape this plan:
+
+- codex-lb's detail is a master-detail right pane composing list + `/trends` + reset-credits calls.
+- Its **7-day trend chart plots quota REMAINING-PERCENT** (Y fixed 0–100, 168×1h UTC buckets,
+  area per window kind + dashed scheduled line), NOT request/token counts.
+- "Token Status" is **OAuth credential health** (Access expiry / Refresh stored / ID token parsed),
+  not token usage.
+- The only USD field on the surface is the request-logs-total line (`total_cost_usd`).
+
+Data availability audited on our side: quota trend → `getQuotaHistory` (per-account observations
+every ~15 min since 2026-07-24, metrics incl. `subscription-credit.monthly.used-percent`);
+usage counts/token breakdown → existing `getOperatorAccount` (`tokens` totals incl.
+input/output/reasoning/cached, `requests`, `related.*.count`) and `getUsageAnalytics`
+(`groupBy=account`, all categories); OAuth health → operator detail `authorization`
+(accessTokenExpiresAt/credentialPresent/lastErrorClass). **No new M10 contract or storage query is
+required**; the one genuine backend gap (per-account request time-series) is NOT needed because
+codex-lb's chart is quota-based.
+
+Planned blocks (merged into the existing AccountsV3 detail surface, reusing dashboard-cards
+primitives):
+
+1. **Usage card**: per observed-periodKind quota rows — "<PeriodKind> remaining" with
+   `100−usedPercent` tone bars (≥70 emerald/≥30 amber/else red, same semantics as the dashboard
+   accounts grid) + "Reset in …" countdown from `resetAt`; plus a request-logs-total line
+   `<tokens> tok · <cached> cached · <req> req · credits <used>/<limit>` — the credits pair
+   substitutes codex-lb's `total_cost_usd` (no USD source; same substitution as the dashboard).
+2. **7-day trend chart**: remaining-percent line/area from `getQuotaHistory`
+   (`subscription-credit.<periodKind>.used-percent` leaves, `observedFrom = now−7d`), plotted at
+   observation timestamps (no client-side bucketing/averaging — M07 owns formulas). **Deliberate
+   deviations from codex-lb, recorded here**: no carry-forward gap-fill and no default-100 before
+   the first sample (fabricated values are prohibited — gaps render as gaps with the observation
+   count stated); no "scheduled" dashed projection line (that is a codex-lb plan-table construct;
+   our projections stay in the M07 prerequisites-gated pace card).
+3. **Token status**: two sub-blocks — (a) OAuth credential health rows mapped from operator detail
+   (`Access: Valid (…)/Expired/Missing`, `Refresh: Stored/Missing`, plan claim source), (b) token
+   usage breakdown input/output/reasoning/cached/total from `tokens.totals` (all-time, labeled as
+   such; null = Unknown, never 0).
+4. **Controls**: the existing M11-T06 action set stays the layout's bottom bar. codex-lb's Routing
+   dropdown maps to the existing priority/weight/state controls (no new routing-policy concept —
+   M04 owns policy); codex-lb "Force probe" maps to the existing M07-T03 quota refresh trigger.
+5. **Exclusions** (parity exclusions + privacy): proxy-pool binding, Trusted Access, warm-up
+   toggle, upstream reset credits, and **auth export** (credential egress violates the M09
+   boundary — never port).
+
+Decisions needing owner confirmation before execution: (a) credits-pair substitution for the USD
+line; (b) honest-gap trend rendering instead of codex-lb's carry-forward fill; (c) the
+routing→existing-controls mapping (no new backend); (d) the exclusion list above.
+
+Verification plan: extend `test/browser/v3-accounts.spec.ts` (fixture: usage card values, trend
+presence/empty-state, token status rows, axe both themes) + a real-backend journey extension
+(detail shows real monthly quota rows and the 7-day trend once ≥1 observation exists); gates per
+§How to verify plus `npm run web:test:e2e`. Evidence to `evidence/M11-T06/` with new candidates
+for the detail surface only.
