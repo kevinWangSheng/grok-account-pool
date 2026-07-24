@@ -7,8 +7,8 @@ readiness 验证 → 执行 → 测试/证据**,不要跳过评审门。批间�
 
 ## 1. 当前基线(已验证事实,session 2 更新)
 
-- 本地 `main` 领先 `origin/main` 16 个 commit(未 push;push 决策仍在 R2 之外)。
-  `cd07ca2` = R2 批 1 全部代码+文档;`5a1b4a3` = 本 handoff 的 session2 合并。工作区干净。
+- 本地 `main` 领先 `origin/main` 多个 commit(以 `git rev-list --count origin/main..main` 为准,
+  均未 push;push 决策仍在 R2 之外)。`cd07ca2` = R2 批 1 全部代码+文档。工作区干净。
 - 门禁(2026-07-24 批 1 后全绿):Node 400/400;fixture 98 passed;product 20/20;
   journeys e2e 22/22(Chromium+WebKit);tsc/vite build/CSP/evidence-check 干净;契约 49 操作。
 - **既有失败(非 R2 引入,基线复现验证过,owner 决定记录在案、后续执行时修,不混进 R2)**:
@@ -109,4 +109,9 @@ npm run web:csp-check && npm run evidence:check
 
 M13-V06/V07 验收、M11-V01/M13-V05 人工视觉+读屏门、M07-E02/V02 证据事故、M08-T05/M13-T05/T06、
 M10-T08/T09、M11-T08/T09、M12 全阶段、m12-operations.spec 6 个既有失败 + webkit settings-toast
-flake 的修复、16 个本地 commit 的 push 决策。
+flake 的修复、全部本地未 push commit 的 push 决策。
+
+另注(owner 2026-07-24 确认):R2 的字段级审计只覆盖了 owner 截图的页面(Dashboard、Account 详情、
+Cost Report、Request Logs)。codex-lb 其余导航面(账户管理页、自动化、API、设置、全局状态条等)
+在 `CODEXLB_FULL_PRODUCT_PARITY.md` 有粗粒度映射但**未做 R2 级字段审计**,不得声称已对齐;
+留待 R2 四批完成后的后续轮次,先审计再规划。
