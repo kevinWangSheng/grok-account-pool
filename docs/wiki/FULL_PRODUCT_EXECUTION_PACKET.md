@@ -1,6 +1,7 @@
 # codex-lb 对标全产品执行包
 
-Status: planned; no implementation or verification has started (2026-07-19)
+Status: partial execution (2026-07-21); M04-T03 and M10-T06 are executed with task-level review passed;
+complete-product verification and human gates have not started.
 
 Normative inputs:
 
@@ -25,14 +26,14 @@ sources, cost or reset-credit behavior under the label of parity without a new a
 
 | Task | Owner | Status | Outcome |
 |---|---|---|---|
-| [M10-T06](modules/M10-management-api/tasks/M10-T06-account-operator-contract.md) | M10 | ready | Strong account/OAuth/detail/related-resource contract |
-| [M11-T06](modules/M11-web-management-ui/tasks/M11-T06-accounts-oauth-product-completion.md) | M11 | draft | Complete operator account/OAuth workflow |
+| [M10-T06](modules/M10-management-api/tasks/M10-T06-account-operator-contract.md) | M10 | executed | Strong account/OAuth/detail/related-resource contract; awaits M13-V07 |
+| [M11-T06](modules/M11-web-management-ui/tasks/M11-T06-accounts-oauth-product-completion.md) | M11 | ready | Complete operator account/OAuth workflow |
 
 ### Reports and Usage
 
 | Task | Owner | Status | Outcome |
 |---|---|---|---|
-| [M08-T04](modules/M08-observability/tasks/M08-T04-historical-report-analytics.md) | M08 | draft | Range/preset/distribution report query |
+| [M08-T04](modules/M08-observability/tasks/M08-T04-historical-report-analytics.md) | M08 | ready | Range/preset/distribution report query |
 | [M10-T07](modules/M10-management-api/tasks/M10-T07-reports-api.md) | M10 | draft | Typed report endpoint and generated client |
 | [M11-T07](modules/M11-web-management-ui/tasks/M11-T07-reports-and-usage-ui.md) | M11 | draft | codex-lb-style historical Reports in Grok semantics |
 
@@ -48,7 +49,7 @@ sources, cost or reset-credit behavior under the label of parity without a new a
 
 | Task | Owner | Status | Outcome |
 |---|---|---|---|
-| [M04-T03](modules/M04-account-scheduling/tasks/M04-T03-configurable-pool-policy-and-decisions.md) | M04 | ready | Versioned configurable policy and decision analytics |
+| [M04-T03](modules/M04-account-scheduling/tasks/M04-T03-configurable-pool-policy-and-decisions.md) | M04 | executed | Versioned configurable policy and decision analytics; awaits M13-V07 |
 | [M10-T09](modules/M10-management-api/tasks/M10-T09-pool-client-system-contract.md) | M10 | draft | Pool policy, client access and operational setting APIs |
 | [M11-T09](modules/M11-web-management-ui/tasks/M11-T09-pool-client-system-ui.md) | M11 | draft | Pool and complete System operator surfaces |
 

@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-07-19
+Last updated: 2026-07-24
 
 ## Current execution state
 
@@ -13,8 +13,10 @@ surface mapping and exclusions; [FULL_PRODUCT_EXECUTION_PACKET.md](FULL_PRODUCT_
 M04-T03, M08-T04/T05, M10-T06–T09, M11-T06–T09 and M13-T06/V07; and
 [FULL_PRODUCT_TEST_PLAN.md](FULL_PRODUCT_TEST_PLAN.md) fixes the non-Dashboard/cross-product fixtures,
 `PRD-*` cases, browser journeys, 72-image visual-candidate matrix, M12 operational consumption and final
-acceptance rule. These artifacts are planning only: no extension implementation, test, service, browser,
-real-account, installation, visual-baseline or release action has run.
+acceptance rule. Extension execution has now started: M04-T03, M08-T03 and M10-T06 are executed with fresh
+task-level review passed; M07-E03/V03 accepted one clean, restricted CLI OAuth source contract and made
+M07-T03 ready. The M13-V06/V07 assembled, browser, visual and human acceptance gates remain open; no
+installation, release or visual-baseline approval is claimed.
 
 The independent planning eval's 16 findings and eight contradictions were reconciled in
 [FULL_PRODUCT_EVAL_REMEDIATION.md](FULL_PRODUCT_EVAL_REMEDIATION.md). That correction removed the M13-V07
@@ -28,26 +30,52 @@ These are individual task states, not compressed module completion claims:
 
 | Slice | Task | Status |
 |---|---|---|
-| Dashboard | M07-E02 | draft; explicit real-account authorization is a readiness gate |
-| Dashboard | M07-T03 | draft |
-| Dashboard | M08-T03 | ready |
+| Dashboard | M07-E02 | in-progress; observed source evidence has an unresolved two-lineage provenance defect |
+| Dashboard | M07-V02 | in-progress; fresh verification rejected the mixed capture lineage |
+| Dashboard | M07-E03 | accepted; one clean four-route lineage, zero refreshes and zero retries |
+| Dashboard | M07-V03 | accepted; restricted provider/account-class source decisions independently verified |
+| Dashboard | M07-T03 | executed 2026-07-24; awaits M13-V06 |
+| Dashboard | M08-T03 | executed; task-level review passed; awaits M13-V06 |
 | Dashboard | M10-T05 | draft |
 | Dashboard | M11-T05 | draft |
 | Dashboard | M13-T05 | ready |
 | Dashboard | M13-V06 | draft |
-| Full product | M04-T03 | ready |
-| Full product | M08-T04 | draft |
+| Full product | M04-T03 | executed; task-level review passed; awaits M13-V07 |
+| Full product | M08-T04 | executed 2026-07-24; awaits M13-V07 |
 | Full product | M08-T05 | ready |
-| Full product | M10-T06 | ready |
+| Full product | M10-T06 | executed; task-level review passed; awaits M13-V07 |
 | Full product | M10-T07 | draft |
 | Full product | M10-T08 | draft |
 | Full product | M10-T09 | draft |
-| Full product | M11-T06 | draft |
+| Full product | M11-T06 | executed 2026-07-24; awaits M13-V07 and human gates |
 | Full product | M11-T07 | draft |
 | Full product | M11-T08 | draft |
 | Full product | M11-T09 | draft |
 | Full product | M13-T06 | ready |
 | Full product | M13-V07 | draft |
+
+The 2026-07-21 execution batch used independent producer and fresh-review passes. M04-T03 now has versioned
+Pool policy activation/rollback, effective per-account admission limits, complete immutable decision replay
+and reconciled decision analytics. M08-T03 now has transaction-maintained request/session facts and
+forced-aggregate-miss p95 of 12.357/46.415/83.475 ms for 1d/7d/30d on the declared 100,000-request dataset.
+M10-T06 now exposes bounded operator account/OAuth/detail projections and account-filtered related pages; the
+current 49-operation registry is exactly 45 M10-V01-accepted baseline operations, post-baseline
+`getCliConnection`, and three executed M10-T06 operations—not 49 accepted operations.
+
+M07-E02 is not accepted. Independent V02 review found two retained capture lineages: the original 03:53Z
+attempt/bundle lineage and a 03:55Z raw-wrapper lineage. Their GET bodies agree, but the minimal response and
+refresh metadata do not; current evidence therefore cannot prove the claimed four-request provenance or
+authorization compliance. Both E02 and V02 remain `in-progress`, and all retained private material is
+preserved as incident history.
+
+The separately authorized M07-E03 clean run completed once with run ID
+`df359635-3cd0-4596-83c2-f79a01ab2880`: three required GETs plus one conditional non-stored minimal response,
+one attempt per route, zero credential refreshes and zero retries. Independent M07-V03 replayed no upstream
+request and reconciled all four raw captures to their sanitized metadata and completion marker. It accepts
+billing-period metadata and the subscription label only for the observed CLI OAuth account class; numeric
+billing/history fields, cost ticks and rate-limit limit/remaining shapes remain conditional under explicit
+unit/window restrictions. Reset headers, plan-specific exhaustion, cross-account stability, Web SSO and API-key
+behavior remain unverified. M07-T03 is therefore `ready` only for this restricted contract.
 
 Current code also contains an unaccepted UI spike/transition state: `web/spike.html` and `web/src/spike/`
 form a second Vite entry; shadcn/Radix/Tailwind-v4 components exist under `web/src/components/`; and the
@@ -208,6 +236,12 @@ The final local Phase 2 regression is 229/229. Evidence coverage reports 88 requ
 no errors or secret findings; the Phase 1 audit remains green. Focused M03/M05/M06 and both real D04/D08
 packets pass. M13-V04 accepts Phase 2.
 
+The current 2026-07-21 combined worktree gate passes 352/352 Node tests. Syntax checks, the 49-operation
+management contract/registry/generated client, TypeScript, production Web build, CSP scan and the 16/16
+Phase 3 harness pass. Current evidence coverage is 132 requirements / 95 tasks with zero coverage errors and
+zero secret findings. These gates support task-level `executed` status only; they do not substitute for
+M13-V06/V07, visual/screen-reader review, operations verification or release acceptance.
+
 ## Module planning status
 
 | Module | Detailed plan | Requirements | Tasks | Implementation status |
@@ -215,16 +249,16 @@ packets pass. M13-V04 accepts Phase 2.
 | M01 Backend foundation and request gateway | Phase 2 local complete | 9 implemented | T01/T02 executed; V01 accepted | assembled production gateway verified |
 | M02 Grok protocol and client integration | production adapter accepted | 11 requirements | E03/E04/E05/V02 and T01/T02/T03/V01 accepted | accepted wrapper flows; M13-V04 accepted |
 | M03 Account and OAuth management | Phase 2 accepted module | local and destructive real lifecycle accepted | T01/T02 and V01/V02 accepted | account/OAuth production path verified |
-| M04 Multi-account pool and scheduling | Phase 2 accepted plus full-product extension planned | 9 accepted requirements | T01/T02 executed; V01 accepted; T03 ready | existing runtime verified; configurable Pool not started |
+| M04 Multi-account pool and scheduling | Phase 2 accepted plus full-product extension executing | 9 accepted requirements | T01/T02/T03 executed; V01 accepted; T03 awaits V07 | configurable Pool task-level review passed |
 | M05 Session and conversation continuity | Phase 2 accepted module | lifecycle/recovery and conditional D04 text portability accepted | E01/E02/T01/T02 executed or accepted; V01/V02 accepted | production state verified |
 | M06 Failure handling and account migration | Phase 2 accepted module | bounded matrix and conditional real text portability accepted | T01/T02 executed; V01 accepted | production decision/migration path verified |
-| M07 Quota, usage, and token accounting | Phase 2 accepted module | R01-R08 accepted within D07 boundary | E01/T01/T02/V01 accepted | assembled usage linkage executed |
-| M08 Request logs and observability | Phase 2 accepted plus full-product extension planned | 9 accepted requirements | T01/T02/V01 accepted; T03/T05 ready; T04 draft | extension not started |
+| M07 Quota, usage, and token accounting | Phase 2 accepted module plus restricted Dashboard source contract | R01-R08 accepted within D07 boundary; E03/V03 source restrictions accepted | E01/T01/T02/V01/E03/V03 accepted; E02/V02 incident in progress; T03 ready | T03 implementation and M13-V06 remain open |
+| M08 Request logs and observability | Phase 2 accepted plus full-product extension executing | 9 accepted requirements | T01/T02/V01 accepted; T03 executed; T04/T05 ready | Dashboard analytics task-level review passed |
 | M09 Persistence and security | Phase 2 local complete | 10 implemented | T01/T02/T03 executed; V01/V02 accepted | persistence/security verified |
-| M10 Management API | canonical 45-operation v1 accepted plus full-product extension planned | 13 accepted requirements | T01–T04 executed/V01 accepted; T06 ready; T05/T07–T09 draft | extensions not started |
-| M11 Web management UI | Direction C implemented; complete-product parity planned | 14 accepted requirements | E01/V02 accepted; T01–T04 executed; T05–T09 planned; human gates pending | supplemental product areas not started |
+| M10 Management API | canonical 45-operation v1 accepted plus full-product extension executing | 13 accepted requirements | T01–T04/T06 executed; V01 accepted; T05/T07–T09 draft | account operator contract task-level review passed |
+| M11 Web management UI | Direction C implemented; complete-product parity planned | 14 accepted requirements | E01/V02 accepted; T01–T04 executed; T06 ready; T05/T07–T09 planned; human gates pending | supplemental product areas not started |
 | M12 Local operations and maintenance | Phase 4 planning/readiness complete | R01–R16 reviewed | T01 ready; T02–T07/V01–V03 task-gated | no implementation or verification executed |
-| M13 Testing, compatibility, and release | Phase 1/2 accepted; complete-product testing planned | R01–R09 reviewed | T03/T04 executed; V04 accepted; T05/T06 ready; V05/V06/V07 human/dependency gated | no parity extension tests executed |
+| M13 Testing, compatibility, and release | Phase 1/2 accepted; complete-product testing planned | R01–R09 reviewed | T03/T04 executed; V04 accepted; T05/T06 ready; V05/V06/V07 human/dependency gated | parity harness tasks not yet executed |
 
 ## Checked current facts
 
@@ -464,3 +498,31 @@ identity-less warmup `/responses` per launch.
   serious/critical 全零);journeys 22/22;product 20/20(WCAG A/AA 全量断言);scale 1/1;
   L3 基线 24 张已生成。
 - L1–L4 全绿 → 按计划提请 L5 真机 walkthrough(task #16,需 owner 在场,连真实池)。
+
+## 2026-07-24 — M07-T03 / M08-T04 / M11-T06 executed (task level)
+
+The three in-progress parity-extension tasks completed execution with fresh producer runs:
+
+- **M07-T03**: management-refresh trigger wired at the domain layer (`refreshQuota` on the
+  account management service; no HTTP shaping per task boundary); new
+  `test/m07-t03-quota.test.mjs` 28/28 covering every declared verification-case group incl.
+  a v5→v6 migration case; evidence at `modules/M07-quota-usage/evidence/M07-T03/`. One real
+  source bug fixed: subscription-tier ingest threw on responses without a metrics array.
+- **M08-T04**: the 2026-07-21 self-recorded scale failure (recompute p95 5,706 ms vs 250 ms)
+  corrected by index-only distribution plans (covering-index reshape, forced 30d recompute
+  5.7 s → 1.4 s) plus a watermark-validated report cache with the Dashboard cache's exact
+  consistency contract; regenerated 100k measurement: warm p95 0.035 ms ≤ 250 ms,
+  forced-miss p95 1,441 ms against a new declared 1,500 ms bound (M13-V07 judges the bound);
+  reconciliation/parity green; focused suite 14/14.
+- **M11-T06**: privacy-blur and dialog focus-trap/Escape/focus-return assertions added;
+  20 visual candidates (list/detail/error/OAuth × light/dark × desktop/narrow) regenerated
+  against the current UI; evidence index written. Journeys initially failed 20/22: the new
+  quota wiring's `Proxy` around the OAuth service broke the private-field brand check and
+  500'd every production OAuth callback — fixed by rebinding proxied methods to the real
+  instance; a J6 selector was updated to the renamed "Scheduling & bindings" heading.
+
+Gates on 2026-07-24: Node 400/400 (two stale schema-version assertions corrected to
+`currentSchemaVersion` after the v6 bump), fixture 98 passed, accounts spec 31/31, product
+20/20, journeys 22/22 (Chromium+WebKit), tsc/build/CSP/evidence-check clean, contract
+regenerated at 49 operations. These are task-level `executed` claims only: M13-V06/V07,
+the human visual/screen-reader gates, M12 and release acceptance all remain open.

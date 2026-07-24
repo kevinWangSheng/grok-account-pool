@@ -1,6 +1,7 @@
 # codex-lb 对标与 Grok Dashboard 能力缺口调研报告
 
-Status: completed for source research; real-account billing discovery pending human authorization (2026-07-19)
+Status: source research complete; clean real-account E03 source contract accepted by M07-V03 (2026-07-21),
+with collector/history/projection implementation still pending M07-T03.
 
 配套计划：[`CODEXLB_GROK_DASHBOARD_RESEARCH_PLAN.md`](./CODEXLB_GROK_DASHBOARD_RESEARCH_PLAN.md)
 
@@ -12,14 +13,17 @@ Status: completed for source research; real-account billing discovery pending hu
    `getDashboard`；因此 `Req/hr`、`error rate`、`Sessions` 固定降级为 `unknown`。
 2. **已有原始事实但缺少时间聚合契约**：请求、错误、延迟，以及 input/output/reasoning/cached/total
    token 都有存储路径；当前缺少统一的 timeframe、bucket、comparison 和 trend API。
-3. **当前没有采集的上游账户额度事实**：现有代码没有请求 CLI billing endpoint，也没有保存 weekly
-   usage percent、period start/end、monthly limit/used。因此 quota 圆环、reset、pace、burn projection
-   现在不能可靠实现。
+3. **生产 collector 尚未采集上游账户额度事实**：M07-E03/V03 已接受受限 source contract，但现有
+   生产代码还没有持久化 billing period/history/on-demand 或 response-scoped rate-limit observation。
+   未观察 weekly usage percent，numeric unit 仍未知，因此 quota 圆环、pace、burn projection 仍不能
+   可靠实现。
 
 公开源码给出了一个值得真实验证的路径：两个独立项目都在同一个 Grok CLI OAuth 通道上使用
 `GET /v1/billing?format=credits` 和 `GET /v1/billing`。它们解析 `creditUsagePercent`、
 `currentPeriod.start/end`、plan，以及部分账户上的 monthly limit/used。这使相关字段从“没有线索”提升为
-`discovery-required`，但在本项目完成脱敏的真实账户只读探测前，不能升级为 `available-now`。
+`discovery-required`。2026-07-21 的 E03 clean run 已完成脱敏真实账户只读探测；可升级的只有下面能力
+矩阵明确列出的 provider/account-class scoped metadata 与 conditional shapes，不能把源码假设整体升级
+为 `available-now`。
 
 因此建议不是继续用 fixture 补齐 codex-lb 外观，而是先修复现有 wiring，再新增 billing discovery/ledger，
 最后建立一次返回完整 Dashboard snapshot 的强类型聚合契约。codex-lb 的信息架构和算法可以对标，
@@ -171,19 +175,20 @@ xAI 平台存在 rate/cost 信号，但不能证明 CLI subscription response �
 | success/error rate、top error | `wiring-gap` + `derivable` | request/attempt error class | 返回 count、rate、top class 与 buckets |
 | latency avg/p50/p95 | `derivable` | request/attempt duration | 新增聚合；不要从 event 文本解析 |
 | active session/conversation | `wiring-gap` | session management query | 定义 active 状态和 TTL 后聚合 |
-| input/output/reasoning/cached/total | `available-now` | response usage → M07 ledger | 分类型显示；missing 不等于 0 |
+| input/output/reasoning/cached/total | `available-now`；E03 单次非流式复核 | response usage → M07 ledger | 分类型显示；missing 不等于 0；不外推 streaming 稳定性 |
 | token/request/error trends | `derivable` | timestamped rows | 新增 timeframe/bucket API |
 | previous-window comparison | `derivable` | 同长度前一窗口 | 历史不足时 `canCompare=false` |
-| subscription plan | `available-now`/需刷新 | `/user?include=subscription` | 暴露 source/fetchedAt，不当作容量 |
-| request/token limit + remaining headers | `collection-gap` | 已观察到 header 名称 | 新增安全 allowlist 后保留数值、scope、window |
-| weekly usage percent + period | `discovery-required` | CLI `/billing?format=credits` | 只读实验成功后入 quota ledger |
-| monthly limit/used/period | `discovery-required` | CLI `/billing` | payload 有值才显示；账户间可能不同 |
-| resetAt | `discovery-required` | billing currentPeriod.end 或 limit header | 保存原始 period type/source，不臆测 |
-| 429 exhaustion | `discovery-required` | body discriminator + remaining/reset | 无判别信号时维持 ambiguous |
-| account quota 圆环 | `collection-gap` | billing percent 或 total/remaining | 只在 authoritative/observed 时显示百分比 |
+| subscription plan | `accepted-supported` 于 E03 观察范围 | `/user?include=subscription` | 仅 provider/account-class label + source/fetchedAt；不当作容量或 plan 映射 |
+| request/token limit + remaining headers | `accepted-conditional` | E03 单次非流式 `/responses` | allowlist 收集 response-scoped integer；window/reset/跨请求稳定性未知 |
+| billing current-period boundaries | `accepted-supported` 于 E03 观察范围 | CLI billing routes | 保存 provider scope、原始 period type/start/end；不臆测通用周期或容量 |
+| weekly usage percent | `unavailable-in-observed-run` | CLI `/billing?format=credits` | 不合成 percent；不把本次缺失外推到所有账户 |
+| monthly limit/used/period | `accepted-conditional` | CLI `/billing` | period 可用；limit/used 只保留 provider-raw unknown unit，不标 USD/credits |
+| resetAt | `accepted-conditional` from ordered billing period end | billing period metadata | 仅作为对应 billing window 的 derived periodEnd；header reset 未观察 |
+| 429 exhaustion | `inconclusive-unverified` | no E03 429 observation | 无判别信号时维持 `rate-limit-or-exhaustion` |
+| account quota 圆环 | `unavailable` pending accepted percent/unit | E03 未观察 percent，numeric unit 未知 | 不显示百分比；不能用 token、plan 或 unknown-unit billing 数值代替 |
 | burn rate/depletion | `derivable`（有前提） | 多次 quota snapshot history | 至少两个有效观测且 window/reset 可知 |
 | weekly pace/recommendation | `derivable`（有前提） | full/remaining/reset/window + history | 前提不齐则隐藏，不能用 token 代替 credits |
-| per-request USD cost（CLI OAuth） | `discovery-required` | 尚未观察 `cost_in_usd_ticks` | 当前不展示 `$` KPI |
+| per-request cost ticks（CLI OAuth） | `accepted-conditional` presence only | E03 单次非流式 `usage.cost_in_usd_ticks` | 不换算 USD、不展示 `$` KPI；conversion/streaming/stability 未验证 |
 | per-request USD cost（API key） | `available-now` 于另一 provider | 官方 `cost_in_usd_ticks` | 未来 API-key provider 独立支持 |
 | Grok Web rate-limit/credits | `unsupported` 于当前 provider | Web SSO endpoints | 不混入 CLI OAuth；另开 provider 设计 |
 
@@ -213,6 +218,22 @@ xAI 平台存在 rate/cost 信号，但不能证明 CLI subscription response �
 1. 对非流式与 streaming 终止事件记录 usage 字段名。
 2. 验证五类 token；仅记录 `cost_in_usd_ticks` 是否出现，不假设官方 API-key 语义可迁移。
 3. 成功判据：真实响应与 ledger observation 能按 attemptId 一次性对账。
+
+### E03 clean run：已由 M07-V03 接受的边界
+
+2026-07-21 的唯一 clean run `df359635-3cd0-4596-83c2-f79a01ab2880` 在一个 CLI OAuth subscription
+account class 上完成三次 billing/user GET 与一次条件 minimal non-streaming response；每条 route 一次，
+preflight refresh 为 0，无 retry。M07-V03 独立复核 run/lock/completed、预算、时间戳、hash/bytes、字段
+shape 与脱敏全部一致。
+
+- billing current period、monthly period 与 history shape 被观察；history/on-demand/monthly numeric
+  leaves 的单位仍未知，只能作为 conditional provider-raw unit；
+- `subscriptionTier` 只接受为 provider-scoped label；
+- 五类 token 与 `usage.cost_in_usd_ticks` 在一次 non-streaming response 出现；cost 仅接受 presence，
+  不能推断 USD conversion、streaming availability 或 cross-request stability；
+- request/token limit+remaining header 只接受本次 response-scoped integer shape；reset header 未观察；
+- 未观察 429 或 plan-specific exhaustion，不能改变 bare-429 ambiguity；
+- 结论不迁移到 Web SSO、API-key provider、全部账户或全部 plan。
 
 ### E4：history 与投影资格
 
