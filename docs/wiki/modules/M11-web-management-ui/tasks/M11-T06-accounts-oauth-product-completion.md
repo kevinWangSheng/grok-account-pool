@@ -209,6 +209,14 @@ real billing route carries no period label) now aggregate instead of being exclu
 pool's Credits card/donut had been empty because of it (new regression test in
 `test/m10-t05-dashboard-snapshot.test.mjs`).
 
+Follow-up (same day, owner feedback "charts feel static/stiff"): motion + chart-softening pass —
+Recharts entrance animations (700-800ms ease-out) on sparklines/donut/account trend, all gated by a
+reactive `usePrefersReducedMotion()` hook (`web/src/lib/motion.ts`) plus `motion-reduce:` CSS
+guards (the M11 reduced-motion rule holds); sparkline and account-trend fills became
+fade-to-transparent gradients with rounded 2px strokes, the donut gained rounded segment ends and
+a muted background track ring, the trend frame lightened (dashed grid, no axis lines). Animation
+is presentation-only — no interpolated values, no layout motion. Affected specs re-passed 50/50.
+
 Gates 2026-07-24 (all green): Node 405/405; tsc/vite/CSP/evidence/contract clean; fixture 106
 passed (only the 6 pre-existing m12-operations failures); product 20/20; journeys e2e 24/24.
 Verified live on the real pool after restart: monthly remaining rows, 16-observation 7-day trend,

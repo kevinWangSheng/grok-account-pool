@@ -1,7 +1,8 @@
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, XAxis, YAxis } from 'recharts';
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, XAxis, YAxis } from 'recharts';
 import type { OperatorAccountDetail, OperatorQuotaWindow, QuotaHistoryPage } from '../types';
 import type { Resource } from '../hooks';
 import { fmtCount, fmtDateTime, fmtPercent, fmtTokens } from '../format';
+import { usePrefersReducedMotion } from '../lib/motion';
 import { DASH_CHART_COLORS, UsageBar } from './dashboard-cards';
 
 /* M11-T06 R2 batch 3 — account-detail usage panes (Usage card, 7-day trend,
@@ -104,6 +105,7 @@ export function AccountUsageCard({ account }: { account: OperatorAccountDetail }
 const monthDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: '2-digit' });
 
 export function AccountTrendChart({ resource }: { resource: Resource<QuotaHistoryPage> }) {
+  const reducedMotion = usePrefersReducedMotion();
   const items = resource.data?.items ?? [];
   const byKind = new Map<string, Map<number, number | null>>();
   for (const row of items) {
@@ -148,18 +150,32 @@ export function AccountTrendChart({ resource }: { resource: Resource<QuotaHistor
           <div className="h-40" role="img"
             aria-label={`7-day subscription-credit remaining percent trend, ${observationCount} observations`}>
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} accessibilityLayer={false}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--v3-border)" vertical={false} />
-                <XAxis dataKey="t" type="number" domain={['dataMin', 'dataMax']} tick={{ fontSize: 11 }}
-                  stroke="var(--muted-foreground)" tickFormatter={(value: number) => monthDay.format(value)} />
-                <YAxis domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tick={{ fontSize: 11 }} width={40}
-                  stroke="var(--muted-foreground)" tickFormatter={(value: number) => `${value}%`} />
+              <AreaChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} accessibilityLayer={false}>
+                <defs>
+                  {kinds.map((kind, index) => (
+                    <linearGradient key={kind} id={`acct-trend-grad-${index}`} x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor={DASH_CHART_COLORS[index % DASH_CHART_COLORS.length]} stopOpacity={0.35} />
+                      <stop offset="100%" stopColor={DASH_CHART_COLORS[index % DASH_CHART_COLORS.length]} stopOpacity={0} />
+                    </linearGradient>
+                  ))}
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--v3-border)" strokeOpacity={0.6} vertical={false} />
+                <XAxis dataKey="t" type="number" domain={['dataMin', 'dataMax']} tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+                  stroke="var(--muted-foreground)" axisLine={false} tickLine={false}
+                  tickFormatter={(value: number) => monthDay.format(value)} />
+                <YAxis domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} width={40}
+                  stroke="var(--muted-foreground)" axisLine={false} tickLine={false}
+                  tickFormatter={(value: number) => `${value}%`} />
                 {kinds.map((kind, index) => (
                   /* connectNulls=false: unobserved intervals are gaps, never interpolated fills */
-                  <Line key={kind} dataKey={kind} name={kind} type="monotone" stroke={DASH_CHART_COLORS[index % DASH_CHART_COLORS.length]}
-                    strokeWidth={2} dot={{ r: 2 }} isAnimationActive={false} connectNulls={false} />
+                  <Area key={kind} dataKey={kind} name={kind} type="monotone"
+                    stroke={DASH_CHART_COLORS[index % DASH_CHART_COLORS.length]} strokeWidth={2} strokeLinecap="round"
+                    fill={`url(#acct-trend-grad-${index})`}
+                    dot={false} activeDot={{ r: 3 }}
+                    isAnimationActive={!reducedMotion} animationDuration={700} animationEasing="ease-out" animationBegin={0}
+                    connectNulls={false} />
                 ))}
-              </LineChart>
+              </AreaChart>
             </ResponsiveContainer>
           </div>
           {kinds.length > 1 ? (
