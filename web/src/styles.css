@@ -48,9 +48,20 @@
   color-scheme: dark;
 }
 
-* { margin: 0; box-sizing: border-box; }
+/* Margins are NOT reset here: this sheet is unlayered, so a universal margin reset
+   would beat every Tailwind margin utility in @layer utilities (unlayered > layered)
+   and silently zero all mt/mb spacing app-wide. Tailwind preflight already resets
+   margins inside @layer base, where utilities can override them. */
+* { box-sizing: border-box; }
 html { background: var(--bg); overflow-x: clip; }
-body { font: 13px/1.45 var(--font-ui); background: var(--bg); color: var(--text); overflow-x: clip; }
+body { font: 13px/1.45 var(--font-ui); background: var(--bg); color: var(--text); overflow-x: clip;
+  /* Quiet instrument-console wash at the top of the viewport (unlayered on purpose —
+     the layered tw.css body rule would lose to the `background` shorthand above). */
+  background-image: radial-gradient(1200px 480px at 50% -160px, color-mix(in srgb, var(--accent) 7%, transparent), transparent 70%);
+  background-repeat: no-repeat; }
+:root[data-theme="dark"] body {
+  background-image: radial-gradient(1200px 480px at 50% -160px, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%);
+}
 a { color: var(--accent); }
 button { font: inherit; cursor: pointer; }
 input, select { font: inherit; color: var(--text); }
@@ -95,7 +106,7 @@ input, select { font: inherit; color: var(--text); }
 .btn-sm { padding: 2px 8px; font-size: 12px; }
 
 /* ---------- layout ---------- */
-main { max-width: 1280px; margin: 0 auto; padding: 18px 20px 48px; }
+main { max-width: 1500px; margin: 0 auto; padding: 24px 24px 64px; }
 .panel, .strip, .layout { min-width: 0; }
 .crumb { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
 .crumb h1 { font-size: 16px; font-weight: 650; }
@@ -312,6 +323,7 @@ td.mono { font-family: var(--font-mono); font-size: 11.5px; }
 
 /* ---------- responsive ---------- */
 @media (max-width: 960px) {
+  main { padding: 16px 16px 56px; }
   .bar { grid-template-columns: 1fr; padding-bottom: 8px; row-gap: 0; }
   .brand { padding-top: 8px; }
   .tabs { overflow-x: auto; justify-content: flex-start; }

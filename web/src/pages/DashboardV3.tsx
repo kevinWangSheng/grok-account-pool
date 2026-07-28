@@ -7,14 +7,14 @@ import type {
 } from '../types';
 import { exclusionSummary } from '../copy';
 import { fmtCount, fmtDateTime, fmtDuration, fmtPercent, fmtTime, fmtTokens } from '../format';
-import { accountStatus, CapacityMeter, StatusBadge } from '../components/status';
+import { accountStatus, accountStatusEdge, CapacityMeter, StatusBadge } from '../components/status';
 import { RequestLogsTable, RequestStateChip } from '../components/request-logs';
 import { CreditsDonut, DASH_CHART_COLORS, KpiCard, UsageBar, type DonutSlice } from '../components/dashboard-cards';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../components/ui/dialog';
 import type { LiveSnapshot, Navigate } from '../App';
-import { LayoutGrid, List, RefreshCw } from 'lucide-react';
+import { ChevronRight, LayoutGrid, List, RefreshCw } from 'lucide-react';
 import { cn } from '../lib/utils';
 
 interface DashboardProps {
@@ -168,10 +168,10 @@ function CreditsSection({ dash }: { dash: DashboardView }) {
   const depletion = dash.projections.depletion;
 
   return (
-    <div data-surface="dashboard-credits" className="mb-4 grid gap-3 lg:grid-cols-3">
+    <div data-surface="dashboard-credits" className="mb-4 grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr))]">
       {groups.length === 0 ? (
-        <div data-metric="credits-unavailable" className="rounded-xl border bg-card p-4 shadow-xs lg:col-span-2">
-          <h2 className="text-base font-semibold">Credits</h2>
+        <div data-metric="credits-unavailable" className="rounded-xl border bg-card p-5 shadow-xs lg:col-span-2">
+          <h2 className="text-sm font-semibold">Credits</h2>
           <p className="mt-2 text-sm text-muted-foreground">{quotaReason}</p>
         </div>
       ) : groups.map(group => {
@@ -184,29 +184,34 @@ function CreditsSection({ dash }: { dash: DashboardView }) {
           value: row.window!.used!.value!,
         }));
         const title = group.periodKind ? capitalize(group.periodKind) : 'Observed window';
+        // The ring reads as "used vs capacity": per-account used slices plus a muted
+        // remainder slice, so the center "remaining/capacity" matches the visual.
+        const ringSlices: DonutSlice[] = group.remaining !== null && group.limit !== null && group.remaining > 0
+          ? [...slices, { accountIndex: -1, name: 'Remaining', value: group.remaining, track: true }]
+          : slices;
         return (
           <div key={group.periodKind ?? 'window'} data-metric="credits-donut" data-period-kind={group.periodKind ?? 'unknown'}
-            className="rounded-xl border bg-card p-4 shadow-xs">
+            className="rounded-xl border bg-card p-5 shadow-xs">
             <div className="flex items-baseline justify-between gap-2">
-              <h2 className="text-base font-semibold">{title} credits</h2>
-              {group.unit ? <span className="font-mono text-xs text-muted-foreground">{group.unit}</span> : null}
+              <h2 className="text-sm font-semibold">{title} credits</h2>
+              {group.unit ? <span className="font-mono text-[11px] text-muted-foreground">{group.unit}</span> : null}
             </div>
             {slices.length > 0 ? (
-              <CreditsDonut slices={slices}
-                centerTop={`${fmtCount(group.remaining)}/${fmtCount(group.limit)}`}
-                centerBottom="remaining/capacity"
+              <CreditsDonut slices={ringSlices}
+                centerTop={fmtCount(group.remaining)}
+                centerBottom={`of ${fmtCount(group.limit)} remaining`}
                 label={`${title} credits by account: ${fmtCount(group.remaining)} of ${fmtCount(group.limit)} remaining`} />
             ) : (
               <p className="mt-2 text-sm text-muted-foreground">{quotaReason}</p>
             )}
-            <ul className="mt-1 space-y-1">
+            <ul className="mt-1 space-y-1.5">
               {observed.map(row => (
                 <li key={row.account.account} className="flex items-center gap-2 text-sm">
                   <span aria-hidden="true" className="size-2 shrink-0 rounded-full"
                     style={{ backgroundColor: DASH_CHART_COLORS[row.accountIndex % DASH_CHART_COLORS.length] }} />
                   <span className="privacy-blur min-w-0 flex-1 truncate">{row.account.label ?? row.account.account}</span>
-                  <span className="font-mono tabular-nums">{fmtCount(row.window!.used!.value)}</span>
-                  <span className="text-muted-foreground">Used</span>
+                  <span className="font-mono text-xs tabular-nums">{fmtCount(row.window!.used!.value)}</span>
+                  <span className="text-xs text-muted-foreground">used</span>
                 </li>
               ))}
             </ul>
@@ -220,7 +225,7 @@ function CreditsSection({ dash }: { dash: DashboardView }) {
                 ))}
               </ul>
             ) : null}
-            <p className="mt-2 border-t pt-2 text-sm text-muted-foreground">
+            <p className="mt-3 border-t pt-2.5 text-xs text-muted-foreground">
               Total {fmtCount(group.limit)} · {group.usedPercent === null ? '—' : fmtPercent(group.usedPercent, 0)} used
             </p>
             {/* Screen-reader table mirror of the donut */}
@@ -238,29 +243,29 @@ function CreditsSection({ dash }: { dash: DashboardView }) {
       })}
 
       {prerequisites.satisfied ? (
-        <div data-metric="pace" className="rounded-xl border bg-card p-4 shadow-xs">
-          <h2 className="text-base font-semibold">Pace &amp; depletion</h2>
-          <dl className="mt-2 space-y-1.5 text-sm">
+        <div data-metric="pace" className="flex flex-col rounded-xl border bg-card p-5 shadow-xs">
+          <h2 className="text-sm font-semibold">Pace &amp; depletion</h2>
+          <dl className="mb-3 mt-2 divide-y divide-border/70 text-sm">
             {paceNum(pace?.scheduledUsedPercent) !== null ? (
-              <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Scheduled used</dt><dd className="font-mono tabular-nums">{fmtPercent(paceNum(pace?.scheduledUsedPercent))}</dd></div>
+              <div className="flex justify-between gap-2 py-1.5"><dt className="text-muted-foreground">Scheduled used</dt><dd className="font-mono text-xs tabular-nums">{fmtPercent(paceNum(pace?.scheduledUsedPercent))}</dd></div>
             ) : null}
             {paceNum(pace?.paceDeltaPercent) !== null ? (
-              <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Pace delta</dt><dd className="font-mono tabular-nums">{fmtPercent(paceNum(pace?.paceDeltaPercent))}</dd></div>
+              <div className="flex justify-between gap-2 py-1.5"><dt className="text-muted-foreground">Pace delta</dt><dd className="font-mono text-xs tabular-nums">{fmtPercent(paceNum(pace?.paceDeltaPercent))}</dd></div>
             ) : null}
             {paceNum(pace?.throttleToSchedulePercent) !== null ? (
-              <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Throttle to schedule</dt><dd className="font-mono tabular-nums">{fmtPercent(paceNum(pace?.throttleToSchedulePercent))}</dd></div>
+              <div className="flex justify-between gap-2 py-1.5"><dt className="text-muted-foreground">Throttle to schedule</dt><dd className="font-mono text-xs tabular-nums">{fmtPercent(paceNum(pace?.throttleToSchedulePercent))}</dd></div>
             ) : null}
             {absolute ? (
-              <div className="flex justify-between gap-2">
+              <div className="flex justify-between gap-2 py-1.5">
                 <dt className="text-muted-foreground">Credits</dt>
-                <dd className="font-mono tabular-nums">
+                <dd className="text-right font-mono text-xs tabular-nums">
                   {fmtCount(paceNum(absolute.used))}/{fmtCount(paceNum(absolute.total))} · {fmtCount(paceNum(absolute.remaining))} remaining{typeof absolute.unit === 'string' ? ` ${absolute.unit}` : ''}
                 </dd>
               </div>
             ) : null}
           </dl>
           {depletion ? (
-            <p className="mt-3 border-t pt-2 text-sm">
+            <p className="mt-auto border-t pt-2.5 text-sm">
               <span className="privacy-blur font-medium">{depletion.label ?? depletion.account}</span>
               {' — '}
               {depletion.projectedExhaustionAt !== null && depletion.exhaustsBeforeReset !== false
@@ -269,12 +274,12 @@ function CreditsSection({ dash }: { dash: DashboardView }) {
               {depletion.burnRatePercentPerHour !== null ? <span className="text-muted-foreground"> · {fmtPercent(depletion.burnRatePercentPerHour, 2)}/hr</span> : null}
             </p>
           ) : (
-            <p className="mt-3 border-t pt-2 text-sm text-muted-foreground">No exhaustion before reset</p>
+            <p className="mt-auto border-t pt-2.5 text-sm text-muted-foreground">No exhaustion before reset</p>
           )}
         </div>
       ) : (
-        <div data-metric="pace" data-quality={dash.projections.quality.quality} className="rounded-xl border bg-card p-4 shadow-xs">
-          <h2 className="text-base font-semibold">Pace &amp; depletion</h2>
+        <div data-metric="pace" data-quality={dash.projections.quality.quality} className="rounded-xl border bg-card p-5 shadow-xs">
+          <h2 className="text-sm font-semibold">Pace &amp; depletion</h2>
           <p className="mt-2 text-sm text-muted-foreground">
             {prerequisites.missing[0]?.reason ?? 'needs ≥2 observations'}
           </p>
@@ -305,7 +310,9 @@ export function DashboardV3Page({ navigate, live, snapshotTick, startAuthorizati
   const accounts = useResource<Page<AccountView>>('dash:accounts', () => listAccounts({ limit: 50, sort: 'state' }), [snapshotTick, live.reconcileTick, live.accountsTick, refreshTick]);
   // Newest-first (codex-lb parity): the backend default sort is ascending receivedAt, which
   // rendered the OLDEST retained requests here — the R2 walkthrough's "wrong order" defect.
-  const requests = useResource<Page<RequestItem>>('dash:requests', () => listRequests({ limit: 20, sort: '-receivedAt' }), [snapshotTick, live.reconcileTick, refreshTick]);
+  // This is an overview, not a log viewer: 8 newest rows, full cursor pagination
+  // lives on the Activity page ("All requests →").
+  const requests = useResource<Page<RequestItem>>('dash:requests', () => listRequests({ limit: 8, sort: '-receivedAt' }), [snapshotTick, live.reconcileTick, refreshTick]);
 
   const [view, setView] = useState<AccountsViewMode>(storedView);
   const switchView = (mode: AccountsViewMode) => { setView(mode); try { localStorage.setItem(VIEW_KEY, mode); } catch { /* storage unavailable */ } };
@@ -414,14 +421,14 @@ export function DashboardV3Page({ navigate, live, snapshotTick, startAuthorizati
 
   return (
     <div data-surface="dashboard" data-surface-state={pageState} data-data-source={accounts.simulated ? 'fixture' : 'live'} className="font-sans">
-      <div data-surface="dashboard-header" className="mb-4 flex flex-wrap items-center gap-3">
-        <h1 className="text-lg font-semibold tracking-tight">Dashboard</h1>
-        <div className="flex items-center gap-1 rounded-md border p-0.5" role="group" aria-label="Timeframe">
+      <div data-surface="dashboard-header" className="mb-5 flex flex-wrap items-center gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
+        <div className="flex items-center gap-0.5 rounded-full bg-muted p-1" role="group" aria-label="Timeframe">
           {TIMEFRAMES.map(key => (
             <button key={key} type="button" data-action={`timeframe-${key}`} aria-pressed={timeframe === key}
               onClick={() => pickTimeframe(key)}
-              className={cn('rounded px-2 py-0.5 font-mono text-xs outline-none focus-visible:ring-ring/50 focus-visible:ring-[3px]',
-                timeframe === key ? 'bg-accent font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground')}>
+              className={cn('rounded-full px-2.5 py-1 font-mono text-xs leading-none outline-none transition-colors focus-visible:ring-ring/50 focus-visible:ring-[3px]',
+                timeframe === key ? 'bg-background font-semibold text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>
               {key}
             </button>
           ))}
@@ -435,8 +442,9 @@ export function DashboardV3Page({ navigate, live, snapshotTick, startAuthorizati
         </Button>
       </div>
 
-      {/* KPI row (R2 §1): 5 cards with sparklines; wraps instead of overflowing at 390px */}
-      <div data-surface="dashboard-kpis" className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      {/* KPI strip (R2 §1): one instrument panel with hairline dividers, not five
+          separate boxes; wraps instead of overflowing at 390px */}
+      <div data-surface="dashboard-kpis" className="mb-4 grid gap-px overflow-hidden rounded-xl border bg-border shadow-xs sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <KpiCard metricKey="requests" label="Requests" value={requestsValue} sub={requestsSub}
           quality={dq?.requests.quality.quality ?? 'unknown'} points={dq?.trends.requests}
           sparkColor="var(--chart-1)" comparison={dq?.comparison.requests} canCompare={dq?.comparison.canCompare} />
@@ -462,29 +470,35 @@ export function DashboardV3Page({ navigate, live, snapshotTick, startAuthorizati
         <>
           {/* Credits donuts + pace render independently of accounts/requests (partial sections). */}
           {dashData ? <CreditsSection dash={dashData} /> : (
-            <div data-surface="dashboard-credits" data-surface-state="loading" className="mb-4 rounded-xl border bg-card p-4 shadow-xs">
-              <h2 className="text-base font-semibold">Credits</h2>
+            <div data-surface="dashboard-credits" data-surface-state="loading" className="mb-4 rounded-xl border bg-card p-5 shadow-xs">
+              <h2 className="text-sm font-semibold">Credits</h2>
               <p className="mt-2 text-sm text-muted-foreground">Loading quota snapshot…</p>
             </div>
           )}
 
           <div data-surface="dashboard-accounts" data-view={view} className="mb-4">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-baseline gap-3">
                 <h2 className="text-sm font-semibold">Accounts</h2>
-                <span data-metric="account-counts" className="text-sm text-muted-foreground">
-                  {items.length} registered · {statusCounts.active} active · {unavailableCount} unavailable
+                <span data-metric="account-counts" className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <span>{items.length} registered</span>
+                  <span aria-hidden="true" className="text-border">·</span>
+                  <span className="flex items-center gap-1"><span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-500" />{statusCounts.active} active</span>
+                  <span aria-hidden="true" className="text-border">·</span>
+                  <span className={unavailableCount > 0 ? 'flex items-center gap-1 text-amber-700 dark:text-amber-400' : 'flex items-center gap-1'}>
+                    {unavailableCount > 0 ? <span aria-hidden="true" className="size-1.5 rounded-full bg-amber-500" /> : null}{unavailableCount} unavailable
+                  </span>
                 </span>
               </div>
-              <div className="flex items-center gap-1 rounded-md border p-0.5" role="group" aria-label="Accounts view">
+              <div className="flex items-center gap-0.5 rounded-full bg-muted p-1" role="group" aria-label="Accounts view">
                 <button type="button" data-action="viewCards" aria-pressed={view === 'cards'} onClick={() => switchView('cards')}
-                  className={cn('flex size-7 items-center justify-center rounded [&_svg]:size-4', view === 'cards' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground')}><LayoutGrid /><span className="sr-only">Card view</span></button>
+                  className={cn('flex size-7 items-center justify-center rounded-full transition-colors [&_svg]:size-4', view === 'cards' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}><LayoutGrid /><span className="sr-only">Card view</span></button>
                 <button type="button" data-action="viewList" aria-pressed={view === 'list'} onClick={() => switchView('list')}
-                  className={cn('flex size-7 items-center justify-center rounded [&_svg]:size-4', view === 'list' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground')}><List /><span className="sr-only">List view</span></button>
+                  className={cn('flex size-7 items-center justify-center rounded-full transition-colors [&_svg]:size-4', view === 'list' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}><List /><span className="sr-only">List view</span></button>
               </div>
             </div>
             {view === 'cards' ? (
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {items.map(account => {
                   const status = accountStatus(account);
                   const summary = exclusionSummary(account);
@@ -495,10 +509,10 @@ export function DashboardV3Page({ navigate, live, snapshotTick, startAuthorizati
                     ? `${fmtCount(win.used.value)}/${fmtCount(win.limit.value)}` : null;
                   return (
                     <button key={account.id} type="button" data-account-id={account.id} onClick={() => navigate(`/accounts?selected=${encodeURIComponent(account.id)}`)}
-                      className="flex flex-col gap-1.5 rounded-xl border bg-card p-3 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:shadow-sm motion-reduce:transition-none motion-reduce:hover:translate-y-0">
+                      className={cn('group flex flex-col gap-2 rounded-xl border border-l-2 bg-card p-4 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:shadow-md motion-reduce:transition-none motion-reduce:hover:translate-y-0', accountStatusEdge(status.key))}>
                       <span className="flex items-center justify-between gap-2">
                         <span className="flex min-w-0 items-center gap-1.5">
-                          <span className="privacy-blur truncate text-base font-medium">{account.label ?? account.id}</span>
+                          <span className="privacy-blur truncate text-sm font-semibold">{account.label ?? account.id}</span>
                           <Badge variant="secondary" data-plan={account.plan ?? 'none'} title={`plan quality: ${account.planQuality}`}
                             className="shrink-0 font-mono text-[10px]">{account.plan ?? '—'}</Badge>
                         </span>
@@ -513,7 +527,7 @@ export function DashboardV3Page({ navigate, live, snapshotTick, startAuthorizati
                         <span className="truncate text-xs text-muted-foreground">
                           {creditsCell ? `credits ${creditsCell}` : summary ?? `load ${account.scheduling ? `${account.scheduling.active} / ${account.scheduling.limit ?? '—'}` : '—'}`}
                         </span>
-                        <span className="shrink-0 text-xs text-primary">Details →</span>
+                        <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground/40 transition-colors group-hover:text-primary" />
                       </span>
                     </button>
                   );
@@ -580,13 +594,22 @@ export function DashboardV3Page({ navigate, live, snapshotTick, startAuthorizati
 
           {/* R2 batch 1: the internal event-catalog stream was operator-noise here; codex-lb's
               corresponding section is the Request Logs table, so that is what renders now. */}
-          <div data-surface="dashboard-requests" data-surface-state={resolveSurfaceState(requests, { isEmpty: page => page.items.length === 0 })} className="rounded-xl border bg-card shadow-xs">
-            <div className="flex items-center justify-between px-3 py-2">
+          <div data-surface="dashboard-requests" data-surface-state={resolveSurfaceState(requests, { isEmpty: page => page.items.length === 0 })} className="overflow-hidden rounded-xl border bg-card shadow-xs">
+            <div className="flex items-center justify-between border-b px-4 py-3">
               <h2 className="text-sm font-semibold">Request logs</h2>
-              <a className="text-xs text-primary hover:underline" href="/activity/requests" onClick={event => { event.preventDefault(); navigate('/activity/requests'); }}>All requests →</a>
+              <span className="flex items-center gap-3">
+                {requestItems.length > 0 ? (
+                  <span className="text-xs text-muted-foreground">
+                    latest {requestItems.length}{typeof requests.data?.total === 'number' && requests.data.total > requestItems.length ? ` of ${fmtCount(requests.data.total)}` : ''}
+                  </span>
+                ) : null}
+                <a className="flex items-center gap-1 text-xs font-medium text-primary no-underline hover:underline" href="/activity/requests" onClick={event => { event.preventDefault(); navigate('/activity/requests'); }}>
+                  All requests<ChevronRight aria-hidden="true" className="size-3.5" />
+                </a>
+              </span>
             </div>
             {requestItems.length === 0 ? (
-              <p className="px-3 pb-3 text-sm text-muted-foreground">No requests in the retained window.</p>
+              <p className="px-4 py-6 text-sm text-muted-foreground">No requests in the retained window.</p>
             ) : (
               <RequestLogsTable items={requestItems} onOpen={setOpenRequest} />
             )}

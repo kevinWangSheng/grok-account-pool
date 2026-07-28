@@ -28,10 +28,10 @@ function TokensCell({ tokens }: { tokens: RequestItem['tokens'] }) {
   const total: RequestTokenCell = tokens.total;
   const detail = `in ${fmtTokens(tokens.input.value)} · out ${fmtTokens(tokens.output.value)} · reasoning ${fmtTokens(tokens.reasoning.value)}`;
   return (
-    <div className="text-right font-mono text-sm tabular-nums" title={detail}>
+    <div className="whitespace-nowrap text-right font-mono text-sm tabular-nums" title={detail}>
       <div>{total.value === null ? '—' : `${total.complete ? '' : '≈'}${fmtTokens(total.value)}`}</div>
       {tokens.cached.value !== null && tokens.cached.value > 0 ? (
-        <div className="text-muted-foreground">{fmtTokens(tokens.cached.value)} cached</div>
+        <div className="text-xs text-muted-foreground">{fmtTokens(tokens.cached.value)} cached</div>
       ) : null}
     </div>
   );
@@ -91,7 +91,7 @@ export function RequestLogsTable({ items, onOpen }: { items: RequestItem[]; onOp
           {items.map(item => (
             <tr key={item.id} data-request-id={item.id} className="cursor-pointer border-b last:border-b-0 hover:bg-accent/50"
               onClick={() => onOpen(item.id)}>
-              <td className="px-3 py-3 font-mono text-sm tabular-nums" title={fmtDateTime(item.receivedAt)}>
+              <td className="whitespace-nowrap px-3 py-3 font-mono text-sm tabular-nums" title={fmtDateTime(item.receivedAt)}>
                 <div>{fmtTime(item.receivedAt)}</div>
                 <div className="text-xs text-muted-foreground">{item.receivedAt.slice(0, 10)}</div>
               </td>
@@ -108,7 +108,7 @@ export function RequestLogsTable({ items, onOpen }: { items: RequestItem[]; onOp
               </td>
               <td className="px-3 py-3 text-right font-mono text-sm tabular-nums">{item.attemptCount > 0 ? item.attemptCount : '—'}</td>
               <td className="px-3 py-3"><TokensCell tokens={item.tokens} /></td>
-              <td className="px-3 py-3 text-right font-mono text-sm tabular-nums">{fmtDuration(item.durationMs)}</td>
+              <td className="whitespace-nowrap px-3 py-3 text-right font-mono text-sm tabular-nums">{fmtDuration(item.durationMs)}</td>
               <td className="truncate px-3 py-3 font-mono text-sm text-muted-foreground" title={item.id}>{fmtId(item.id, 16)}</td>
             </tr>
           ))}

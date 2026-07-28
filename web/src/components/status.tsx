@@ -10,14 +10,18 @@ import { fmtDateTime } from '../format';
 
 export type AccountStatusKey = 'active' | 'paused' | 'limited' | 'exceeded' | 'reauth' | 'deactivated';
 
-const STATUS_STYLES: Record<AccountStatusKey, { chip: string; dot: string }> = {
-  active: { chip: 'bg-emerald-500/15 border-emerald-500/20 text-emerald-800 dark:text-emerald-400', dot: 'bg-emerald-500' },
-  paused: { chip: 'bg-amber-500/15 border-amber-500/20 text-amber-800 dark:text-amber-400', dot: 'bg-amber-500' },
-  limited: { chip: 'bg-orange-500/15 border-orange-500/20 text-orange-800 dark:text-orange-400', dot: 'bg-orange-500' },
-  exceeded: { chip: 'bg-red-500/15 border-red-500/20 text-red-700 dark:text-red-400', dot: 'bg-red-500' },
-  reauth: { chip: 'bg-sky-500/15 border-sky-500/20 text-sky-700 dark:text-sky-400', dot: 'bg-sky-500' },
-  deactivated: { chip: 'bg-zinc-500/15 border-zinc-500/20 text-zinc-700 dark:text-zinc-400', dot: 'bg-zinc-500' },
+const STATUS_STYLES: Record<AccountStatusKey, { chip: string; dot: string; edge: string }> = {
+  active: { chip: 'bg-emerald-500/15 border-emerald-500/20 text-emerald-800 dark:text-emerald-400', dot: 'bg-emerald-500', edge: 'border-l-emerald-500' },
+  paused: { chip: 'bg-amber-500/15 border-amber-500/20 text-amber-800 dark:text-amber-400', dot: 'bg-amber-500', edge: 'border-l-amber-500' },
+  limited: { chip: 'bg-orange-500/15 border-orange-500/20 text-orange-800 dark:text-orange-400', dot: 'bg-orange-500', edge: 'border-l-orange-500' },
+  exceeded: { chip: 'bg-red-500/15 border-red-500/20 text-red-700 dark:text-red-400', dot: 'bg-red-500', edge: 'border-l-red-500' },
+  reauth: { chip: 'bg-sky-500/15 border-sky-500/20 text-sky-700 dark:text-sky-400', dot: 'bg-sky-500', edge: 'border-l-sky-500' },
+  deactivated: { chip: 'bg-zinc-500/15 border-zinc-500/20 text-zinc-700 dark:text-zinc-400', dot: 'bg-zinc-500', edge: 'border-l-zinc-400' },
 };
+
+export function accountStatusEdge(status: AccountStatusKey): string {
+  return STATUS_STYLES[status].edge;
+}
 
 const STATUS_LABELS: Record<AccountStatusKey, string> = {
   active: 'active', paused: 'paused', limited: 'limited', exceeded: 'exceeded', reauth: 'reauth', deactivated: 'deactivated',

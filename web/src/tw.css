@@ -116,16 +116,6 @@
   }
   body {
     @apply bg-background text-foreground antialiased;
-    /* Quiet instrument-console atmosphere: a faint accent wash at the top of the
-       viewport that dissolves into the page background. Image only — the base
-       background color stays on `body` so this never changes contrast. */
-    background-image:
-      radial-gradient(1200px 480px at 50% -160px, oklch(from var(--primary) l c h / 0.07), transparent 70%);
-    background-repeat: no-repeat;
-  }
-  [data-theme="dark"] body {
-    background-image:
-      radial-gradient(1200px 480px at 50% -160px, oklch(from var(--primary) l c h / 0.12), transparent 70%);
   }
 }
 
