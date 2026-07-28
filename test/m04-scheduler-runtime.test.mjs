@@ -76,6 +76,43 @@ test('a bound conversation migrates off a cooled account and leaves a released t
   await fx.store.close();
 });
 
+test('a pinned session owner survives the cooldown migration that moved the binding away', async t => {
+  const fx = await fixture(t, { accountCount: 2, config: { perAccountLimit: 4, globalLimit: 8 } });
+  const conversationId = fx.conversation();
+  const first = fx.service.admit({ conversationId, requestKey: 'owner-first', inputs: fx.inputs() }); fx.service.release(first.admission.id);
+  const owner = first.admission.account_id;
+  // A failure cools the owner, so the conversation migrates off it and the binding is released.
+  fx.service.recordFailure(owner, 'network');
+  const migrated = fx.service.admit({ conversationId, requestKey: 'owner-migrate', inputs: fx.inputs() }); fx.service.release(migrated.admission.id);
+  assert.notEqual(migrated.admission.account_id, owner);
+  // The owner's cooldown elapses. A session-scoped request must go back to the owner — upstream
+  // authorizes /sessions/{id} against it alone — even though the binding now names the other one.
+  fx.clock.value = Date.parse(fx.store.getSchedulerHealth(owner).cooldown_until) + 1;
+  const pinned = fx.service.admit({ conversationId, requestKey: 'owner-pinned', inputs: fx.inputs(), pinnedAccountId: owner });
+  assert.equal(pinned.admission.account_id, owner);
+  assert.equal(pinned.decision.reasonCode, 'session-owner-affinity');
+  assert.equal(fx.store.getSchedulerDecision(pinned.admission.id).selected_account_id, owner);
+  fx.service.release(pinned.admission.id);
+  await fx.store.close();
+});
+
+test('a pinned request fails fast instead of migrating when its session owner cannot serve', async t => {
+  const fx = await fixture(t, { accountCount: 2, config: { perAccountLimit: 4, globalLimit: 8 } });
+  const conversationId = fx.conversation();
+  const first = fx.service.admit({ conversationId, requestKey: 'pin-first', inputs: fx.inputs() }); fx.service.release(first.admission.id);
+  const owner = first.admission.account_id;
+  fx.service.recordFailure(owner, 'rate-limit');
+  assert.throws(() => fx.service.admit({ conversationId, requestKey: 'pin-cooled', inputs: fx.inputs(), pinnedAccountId: owner }), error => error.code === 'session-owner-unavailable');
+  // An owner that is no longer in the pool at all fails the same way rather than silently
+  // falling through to another account.
+  const absent = crypto.randomUUID();
+  assert.throws(() => fx.service.admit({ conversationId, requestKey: 'pin-absent', inputs: fx.inputs(), pinnedAccountId: absent }), error => error.code === 'session-owner-unavailable');
+  // The binding is untouched by a rejected pin: no tombstone, no migration.
+  assert.equal(fx.store.getBinding(conversationId).account_id, owner);
+  assert.equal(fx.store.getBinding(conversationId).state, 'active');
+  await fx.store.close();
+});
+
 test('elapsed scheduler cooldowns auto-recover to healthy while live ones keep cooling', async t => {
   const fx = await fixture(t, { accountCount: 2 });
   const [a, b] = fx.accounts.map(account => account.id);

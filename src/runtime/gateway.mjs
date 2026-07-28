@@ -29,6 +29,7 @@ const errorStatus = Object.freeze({
   'conversation-turn-active': 409,
   'no-eligible-account': 503,
   'bound-account-missing': 503,
+  'session-owner-unavailable': 503,
   'admission-timeout': 503,
   'admission-cancelled': 499,
   'scheduler-overloaded': 503,
@@ -275,10 +276,19 @@ export class AssembledRequestGateway {
         throw new GatewayError('conversation-not-found', 'auxiliary request has no accepted turn', { status: 409 });
       }
 
+      // Session-scoped auxiliary routes (/sessions/{id}/signals, /turn-deltas) address a resource
+      // upstream created for one account, which answers 403 ownership for every other account.
+      // Pin them to that account instead of letting the scheduler re-select: a conversation whose
+      // binding was migrated off (cooldown) would otherwise 403 on every poll for the rest of the
+      // session's life, since nothing ever migrates it back.
+      const sessionOwnerId = route.auxScope === 'turn-scoped'
+        ? this.store.conversationUpstreamOwner(conversation.identity.conversationId)
+        : null;
       schedulerAdmission = this.scheduler.admit({
         conversationId: conversation.identity.conversationId,
         requestKey: conversation.context.requestId,
         inputs: await this.schedulerInputs({ context: conversation.context, identity: conversation.identity }),
+        pinnedAccountId: sessionOwnerId,
       });
       const activeAdmission = schedulerAdmission.admission.state === 'active'
         ? schedulerAdmission.admission
@@ -314,7 +324,7 @@ export class AssembledRequestGateway {
       emitOperational({ eventType: 'scheduler.candidates.built', producer: 'M04', sourceObservationId: `gateway-candidates:${schedulerAdmission.admission.id}`, data: { candidateCount: schedulerAdmission.decision.candidates.length, excludedCount: schedulerAdmission.decision.exclusions.length, policyVersion: schedulerAdmission.decision.policyVersion } });
       emitOperational({ eventType: 'scheduler.selection.made', producer: 'M04', sourceObservationId: `gateway-selection:${schedulerAdmission.admission.id}`, data: { reasonCode: schedulerAdmission.decision.reasonCode, policyVersion: schedulerAdmission.decision.policyVersion, candidateCount: schedulerAdmission.decision.candidates.length } });
       const binding = this.store.getBinding(conversation.identity.conversationId);
-      emitOperational({ eventType: 'scheduler.binding.changed', producer: 'M04', sourceObservationId: `gateway-binding:${schedulerAdmission.admission.id}`, data: { state: binding.state, reasonCode: schedulerAdmission.bindingCreated ? 'first-assignment' : 'durable-affinity', version: binding.version } });
+      emitOperational({ eventType: 'scheduler.binding.changed', producer: 'M04', sourceObservationId: `gateway-binding:${schedulerAdmission.admission.id}`, data: { state: binding.state, reasonCode: sessionOwnerId ? 'session-owner-affinity' : schedulerAdmission.bindingCreated ? 'first-assignment' : 'durable-affinity', version: binding.version } });
       ingest(conversation.event);
       let result;
       let upstreamResponseHeaders = null;

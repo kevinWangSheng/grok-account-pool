@@ -88,7 +88,7 @@ export class SchedulerService {
     });
   }
 
-  admit({ conversationId, requestKey, inputs, requiredCapabilities = [], manualAccountId = null, recovery = false }) {
+  admit({ conversationId, requestKey, inputs, requiredCapabilities = [], manualAccountId = null, recovery = false, pinnedAccountId = null }) {
     // Idempotency is the first durable read. A replay must never run cooldown recovery,
     // candidate selection or binding migration before returning the original decision.
     const replay = typeof requestKey === 'string' && requestKey.length >= 8 && requestKey.length <= 256
@@ -103,13 +103,30 @@ export class SchedulerService {
     // Self-heal: return every account whose cooldown window elapsed to healthy, except this
     // conversation's own bound account — a cooled bound account must still be migrated off
     // below even if its window has lapsed, rather than silently re-served.
-    this.store.recoverElapsedSchedulerCooldowns(this.now().toISOString(), binding?.account_id ?? null);
+    // A pinned request has nowhere else to go, so its owner is never held back from recovery:
+    // the exclusion exists only to force a migratable conversation off its cooled account.
+    this.store.recoverElapsedSchedulerCooldowns(this.now().toISOString(), pinnedAccountId ? null : binding?.account_id ?? null);
     // Capture exactly one active-policy snapshot for the whole decision/admission. A policy
     // activation in another runtime may commit while candidate evaluation is in progress;
     // that new version applies to the next decision, while this decision keeps one coherent
     // set of selection inputs, limits and recorded policy version.
     const config = this.#config();
-    if (binding && !this.#boundAccountServable(binding.account_id)) {
+    // A pinned request names the only account that can serve it (upstream session ownership),
+    // so neither cooldown migration nor binding affinity applies: migrating it away is what
+    // produces an unrecoverable 403 loop upstream. When the owner cannot serve, fail the single
+    // request and let the caller retry — the conversation keeps its owner either way.
+    if (pinnedAccountId) {
+      const owner = inputs.find(input => input.account?.id === pinnedAccountId);
+      if (!owner) throw new SchedulerRuntimeError('session-owner-unavailable', 'session owner account is absent from scheduler inputs', { accountId: pinnedAccountId });
+      if (!this.#boundAccountServable(pinnedAccountId)) throw new SchedulerRuntimeError('session-owner-unavailable', 'session owner account is cooling down', { accountId: pinnedAccountId });
+      const policy = this.#policyFor(config);
+      const evaluated = policy.candidates(this.#policyInputs(inputs, config), { requiredCapabilities, manualAccountId, recovery, allowQueue: true });
+      const found = [...evaluated.candidates, ...evaluated.exclusions].find(item => item.accountId === pinnedAccountId);
+      if (!found) throw new SchedulerRuntimeError('session-owner-unavailable', 'session owner account was not evaluated', { accountId: pinnedAccountId });
+      decision = Object.freeze({ policyVersion: config.schedulerPolicyVersion, request: evaluated.request, selectedAccountId: pinnedAccountId, reasonCode: 'session-owner-affinity', candidates: Object.freeze([Object.freeze({ ...found, included: true, reasons: Object.freeze(['session-owner-affinity']) })]), exclusions: Object.freeze([]), evaluatedCount: inputs.length, selectedPriority: found.priority, selectedEffectiveWeight: found.effectiveWeight });
+      binding = null;
+    }
+    else if (binding && !this.#boundAccountServable(binding.account_id)) {
       // The bound account is cooling down: migrate the conversation to a different healthy
       // account. Select only among the alternatives (never re-pick the cooled account, which
       // lazy recovery might otherwise make eligible again) and release the sticky binding
@@ -130,7 +147,7 @@ export class SchedulerService {
       decision = this.#select(inputs, { requiredCapabilities, manualAccountId, recovery }, config);
       if (!decision.selectedAccountId) throw new SchedulerRuntimeError('no-eligible-account', 'no account is eligible', { exclusions: decision.exclusions.map(item => ({ accountId: item.accountId, reasons: item.reasons })) });
     }
-    const at = this.now(); const claimed = this.store.claimSchedulerAdmission({ requestKey, conversationId, selectedAccountId: decision.selectedAccountId, perAccountLimit: config.perAccountLimit, perAccountLimits: this.#perAccountLimits(config), globalLimit: config.globalLimit, maxQueued: config.maxQueued, deadlineAt: new Date(at.getTime() + config.queueTimeoutMs).toISOString(), decision, at: at.toISOString() });
+    const at = this.now(); const claimed = this.store.claimSchedulerAdmission({ requestKey, conversationId, selectedAccountId: decision.selectedAccountId, pinnedAccountId, perAccountLimit: config.perAccountLimit, perAccountLimits: this.#perAccountLimits(config), globalLimit: config.globalLimit, maxQueued: config.maxQueued, deadlineAt: new Date(at.getTime() + config.queueTimeoutMs).toISOString(), decision, at: at.toISOString() });
     return this.#recordedResult(claimed.admission, claimed);
   }
 

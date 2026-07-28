@@ -917,8 +917,9 @@ export class Phase2Store {
 
   getRefreshOperation(id) { uuid(id, 'refreshOperationId'); return mapRow(this.#database.prepare('SELECT * FROM account_refresh_operations WHERE id=?').get(id.toLowerCase())); }
 
-  claimSchedulerAdmission({ id = crypto.randomUUID(), requestKey, conversationId, selectedAccountId, perAccountLimit, perAccountLimits = {}, globalLimit, maxQueued, deadlineAt, decision, at = this.now().toISOString(), faultInjector = null }) {
+  claimSchedulerAdmission({ id = crypto.randomUUID(), requestKey, conversationId, selectedAccountId, pinnedAccountId = null, perAccountLimit, perAccountLimits = {}, globalLimit, maxQueued, deadlineAt, decision, at = this.now().toISOString(), faultInjector = null }) {
     this.#writeGuard(); uuid(id, 'admissionId'); uuid(conversationId, 'conversationId'); uuid(selectedAccountId, 'selectedAccountId'); timestamp(deadlineAt, 'deadlineAt'); timestamp(at);
+    if (pinnedAccountId !== null) uuid(pinnedAccountId, 'pinnedAccountId');
     const hasEnvelope = decision && Array.isArray(decision.candidates) && Array.isArray(decision.exclusions);
     const evaluations = hasEnvelope ? [...decision.candidates, ...decision.exclusions] : decision?.evaluations;
     if (typeof requestKey !== 'string' || requestKey.length < 8 || requestKey.length > 256 || ![perAccountLimit, globalLimit, maxQueued].every(value => Number.isSafeInteger(value) && value >= 1) || !perAccountLimits || typeof perAccountLimits !== 'object' || Array.isArray(perAccountLimits) || Object.entries(perAccountLimits).some(([accountId, limit]) => !UUID.test(accountId) || !Number.isSafeInteger(limit) || limit < 1) || !decision || typeof decision.policyVersion !== 'string' || typeof decision.reasonCode !== 'string' || !Array.isArray(evaluations)) throw new StorageError('scheduler-admission-invalid', 'scheduler admission input is invalid');
@@ -929,7 +930,10 @@ export class Phase2Store {
       // A released binding is a tombstone left by a cooldown migration; it no longer pins
       // the conversation, so serve via the freshly selected account without resurrecting it.
       const activeBinding = existingBinding && existingBinding.state !== 'released' ? existingBinding : null;
-      const effectiveAccountId = activeBinding?.account_id ?? selectedAccountId.toLowerCase();
+      // A pin (upstream session ownership) outranks the binding: the binding follows cooldown
+      // migrations, upstream ownership does not, and a session-scoped route sent to the bound
+      // account after a migration is answered 403 by upstream.
+      const effectiveAccountId = pinnedAccountId?.toLowerCase() ?? activeBinding?.account_id ?? selectedAccountId.toLowerCase();
       const effectivePerAccountLimit = perAccountLimits[effectiveAccountId] ?? perAccountLimit;
       const account = this.getAccount(effectiveAccountId); if (!account || !['enabled', 'draining'].includes(account.administrative_state) || account.authorization_state !== 'authorized') throw new StorageError('scheduler-account-ineligible', 'bound or selected account is not eligible');
       const fault = point => { const result = faultInjector?.(point); if (result && typeof result.then === 'function') throw new StorageError('async-transaction-forbidden', 'scheduler transaction fault injector must be synchronous'); };
@@ -1006,6 +1010,23 @@ export class Phase2Store {
     });
   }
   getBinding(conversationId) { uuid(conversationId, 'conversationId'); return mapRow(this.#database.prepare('SELECT * FROM bindings WHERE conversation_id=?').get(conversationId.toLowerCase())); }
+
+  // The account that owns this conversation's upstream session: the one that served its first
+  // model turn, and therefore the one that created the `/sessions/{id}` resource upstream.
+  // Upstream authorizes session-scoped auxiliary routes against that account and answers 403 for
+  // any other, so the binding is NOT a valid substitute — a cooldown migration moves the binding
+  // while upstream ownership stays put. Derived from the durable attempt history rather than a
+  // dedicated column so no migration or second source of truth is needed; returns null once the
+  // conversation's first turn falls outside retention, in which case callers fall back to the
+  // binding (the pre-existing behavior).
+  conversationUpstreamOwner(conversationId) {
+    uuid(conversationId, 'conversationId');
+    const row = this.#database.prepare(`SELECT a.account_id FROM attempts a
+      JOIN requests r ON r.id=a.request_id JOIN turns t ON t.id=r.turn_id
+      WHERE t.conversation_id=? AND r.route_class='model' AND a.account_id IS NOT NULL
+      ORDER BY a.started_at, a.id LIMIT 1`).get(conversationId.toLowerCase());
+    return row?.account_id ?? null;
+  }
   listSchedulerServiceState() { return Object.freeze(this.#database.prepare('SELECT * FROM scheduler_service_state ORDER BY account_id').all().map(mapRow)); }
 
   // Pool policy history is immutable: every activation (including rollback) appends a new

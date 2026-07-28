@@ -91,7 +91,7 @@ async function fixture(t, { upstreamHandler, accountCount = 1, overrides = {}, s
   t.after(async () => {
     await close(proxy); await close(upstream); vault.close(); await store.close(); await runtime.shutdown(); await fs.rm(root, { recursive: true, force: true });
   });
-  return { root, store, runtime, accounts, proxyUrl, upstreamUrl };
+  return { root, store, runtime, accounts, proxyUrl, upstreamUrl, scheduler };
 }
 
 test('assembled gateway preserves wire bytes and correlates session scheduler credential attempt and events', async t => {
@@ -262,6 +262,59 @@ test('native turn-scoped auxiliary attaches to the conversation named in the pat
   const unknown = await fetch(`${fx.proxyUrl}/v1/sessions/${crypto.randomUUID()}/signals`, { method: 'POST', headers: nativeHeaders({ conversationId: crypto.randomUUID() }), body: '{}' });
   assert.equal(unknown.status, 409);
   assert.equal((await unknown.json()).error.code, 'conversation-not-found');
+});
+
+// Upstream owns a /sessions/{id} resource per account: it answers 403 to any account other than
+// the one whose token created it, while /responses is accepted from either. A cooldown migration
+// moves the conversation's binding but cannot move that ownership, so before the session-owner pin
+// every subsequent poll on a migrated conversation 403'd for the remaining life of the session.
+test('session-scoped auxiliary stays on the account that owns the upstream session after a migration', async t => {
+  let sessionOwnerToken = null;
+  const fx = await fixture(t, {
+    accountCount: 2,
+    schedulerConfig: { baseCooldownMs: 5, maxCooldownMs: 10 },
+    upstreamHandler: (request, response) => {
+      if (request.url.includes('/sessions/')) {
+        if (request.headers.authorization !== sessionOwnerToken) { response.writeHead(403, { 'content-type': 'application/json' }); response.end('{"error":"ownership"}'); return; }
+        response.writeHead(200, { 'content-type': 'application/json' }); response.end('{}'); return;
+      }
+      sessionOwnerToken ??= request.headers.authorization;
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.end('data: {"type":"response.completed"}\n\n');
+    },
+  });
+  const conversationId = crypto.randomUUID();
+  const first = await fetch(`${fx.proxyUrl}/responses`, { method: 'POST', headers: nativeHeaders({ conversationId, turnIdx: 1 }), body: '{}' });
+  assert.equal(first.status, 200); await first.arrayBuffer();
+  const owner = fx.store.getBinding(conversationId).account_id;
+  assert.equal(fx.store.conversationUpstreamOwner(conversationId), owner);
+
+  // A transient failure cools the owner; the next model turn migrates the conversation away and
+  // leaves the binding released on the owner.
+  fx.scheduler.recordFailure(owner, 'network');
+  const migrated = await fetch(`${fx.proxyUrl}/responses`, { method: 'POST', headers: nativeHeaders({ conversationId, turnIdx: 2 }), body: '{}' });
+  assert.equal(migrated.status, 200); await migrated.arrayBuffer();
+  const migratedAttempt = fx.store.rawForVerification('SELECT a.account_id FROM attempts a JOIN requests r ON r.id=a.request_id JOIN turns t ON t.id=r.turn_id WHERE t.conversation_id=? ORDER BY a.started_at DESC LIMIT 1', conversationId)[0];
+  assert.notEqual(migratedAttempt.account_id, owner);
+  assert.equal(fx.store.conversationUpstreamOwner(conversationId), owner);
+
+  // The owner's cooldown lapses; the session poll must go back to it, not to the bound account.
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const signal = await fetch(`${fx.proxyUrl}/v1/sessions/${conversationId}/signals`, { method: 'POST', headers: nativeHeaders({ conversationId }), body: '{}' });
+  assert.equal(signal.status, 200); await signal.arrayBuffer();
+  const signalAttempt = fx.store.rawForVerification("SELECT a.account_id FROM attempts a JOIN requests r ON r.id=a.request_id JOIN turns t ON t.id=r.turn_id WHERE t.conversation_id=? AND r.route_class='model-auxiliary' ORDER BY a.started_at DESC LIMIT 1", conversationId)[0];
+  assert.equal(signalAttempt.account_id, owner);
+});
+
+test('a session poll fails fast while its owner is cooling instead of 403-looping on another account', async t => {
+  const fx = await fixture(t, { accountCount: 2, schedulerConfig: { baseCooldownMs: 60000, maxCooldownMs: 60000 } });
+  const conversationId = crypto.randomUUID();
+  const turn = await fetch(`${fx.proxyUrl}/responses`, { method: 'POST', headers: nativeHeaders({ conversationId, turnIdx: 1 }), body: '{}' });
+  assert.equal(turn.status, 200); await turn.arrayBuffer();
+  fx.scheduler.recordFailure(fx.store.conversationUpstreamOwner(conversationId), 'network');
+  const signal = await fetch(`${fx.proxyUrl}/v1/sessions/${conversationId}/signals`, { method: 'POST', headers: nativeHeaders({ conversationId }), body: '{}' });
+  assert.equal(signal.status, 503);
+  assert.equal((await signal.json()).error.code, 'session-owner-unavailable');
 });
 
 test('wrapper identity takes precedence over native headers and unverified native versions fail closed', async t => {

@@ -87,6 +87,7 @@ Verified end-to-end against Grok CLI **0.2.93**, **0.2.103**, and **0.2.106**. T
 - The `free-usage-exhausted` cooldown code is the free-tier signal; paid tiers may report exhaustion differently.
 - In wrapper-less (native) mode, resume/fork lineage is not tracked — every continued turn is recorded as `continue`. The CLI's identity-less warmup request (one per launch) is forwarded but not persisted.
 - A conversation that exhausts its account mid-stream cannot hot-swap accounts; the session is unbound and continues on the next request.
+- Upstream owns each `/sessions/{id}` resource per account, so the CLI's session polls are pinned to the account that served the conversation's first turn — they never migrate. While that account is in cooldown those polls answer `503 session-owner-unavailable` and the CLI retries; the conversation's `/responses` turns migrate normally in the meantime.
 
 ## License
 
