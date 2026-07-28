@@ -1,6 +1,6 @@
 # M11-T10 — Dashboard information hierarchy and instrument redesign
 
-Status: draft
+Status: ready
 Module: M11
 Requirements: M11-R02–R04, M11-R07, M11-R09, M11-R13, M11-R14
 Depends on: M11-T05 accepted; M11-T08 Activity requests surface; M08 operational-analytics bucket contract (see P1)
@@ -45,18 +45,26 @@ own known defects and the two layout traps found while building it.
 
 ## Preconditions
 
-### P1 — Trend bucket granularity is unverified
+### P1 — Trend bucket granularity — RESOLVED 2026-07-28
 
 `trends` granularity is owned by M08 operational-analytics; the Dashboard only forwards
-`bucketSeconds` / `bucketCount` (`src/management/domains/t02-dashboard.mjs:205`). Whether a 24-bucket
-hourly chart is achievable depends on the `bucketSeconds` that `timeframe: '1d'` resolves to, and this
-is **unverified** (未确认).
+`bucketSeconds` / `bucketCount` (`src/management/domains/t02-dashboard.mjs:205`).
 
-Before batch 2 starts, call `getDashboard({ timeframe: '1d' })` against the fixture and product servers
-and record the observed `bucketSeconds` / `bucketCount` in `evidence/M11-T10/`.
+`getDashboard({ timeframe: '1d' })` was called against both phase3 servers; both return
+`bucketSeconds: 3600`, `bucketCount: 24`, with all four `trends` series 24 entries long.
+Record: [`evidence/M11-T10/p1-bucket-observation.md`](../evidence/M11-T10/p1-bucket-observation.md).
 
-- If hourly buckets are available, the chart renders 24 hourly buckets.
-- If they are not, the chart renders the buckets that exist and labels the real granularity on the axis.
+**The chart renders 24 hourly buckets.** Three constraints follow:
+
+- The client reads `snapshot.timeframe.bucketSeconds` — the snapshot flattens M08's `window.*`
+  onto `timeframe.*` (`t02-dashboard.mjs:198-205`). `data-bucket-seconds` is fed from there.
+- The window end is floored to the last complete UTC hour
+  (`src/observability/operational-analytics.mjs:169`), so the rightmost bucket trails wall-clock
+  by 0–59 minutes and does not change on a 5s poll. The axis is UTC hours and is never labelled
+  "now"; L3 sliding-series motion has an hourly cadence on this chart.
+- Bucket `value: null` is unknown and leaves a gap; `value: 0` is an observation and draws a
+  baseline. The product server returns 24 zero request buckets with 24 null errorRate/latency
+  buckets, so both renderings are exercised by the existing servers.
 
 **This task does not change M08.** A backend bucket change requires its own accepted requirement.
 
@@ -194,8 +202,8 @@ desktop/narrow candidates; human review; `evidence/M11-T10/index.md`.
 - **R1 — Batch 4 spans two pages.** The Grid rewrite lands on the Dashboard and Activity at once, and
   `m13-v05-scale` is a 50/100-row gate. If Grid regresses at scale, D1 falls back to percentage `<col>`
   and the column-role split is reduced accordingly.
-- **R2 — P1 may not hold.** If hourly buckets are unavailable, the chart degrades to the real
-  granularity. It must not be compensated for by client-side interpolation.
+- **R2 — retired.** P1 confirmed hourly buckets on both servers; the degradation path is not taken.
+  The standing rule survives: a missing bucket is never compensated for by client-side interpolation.
 - **R3 — Baseline acceptance is the only non-automatable gate** and is therefore scheduled last; the
   previous baselines are retained until it passes.
 

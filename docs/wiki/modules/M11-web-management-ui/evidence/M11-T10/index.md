@@ -1,14 +1,14 @@
 # M11-T10 evidence index — Dashboard information hierarchy
 
-Task: [M11-T10](../../tasks/M11-T10-dashboard-information-hierarchy.md). Design evidence only,
-2026-07-24 owner review. No implementation has run; no verification case has passed.
+Task: [M11-T10](../../tasks/M11-T10-dashboard-information-hierarchy.md). Design evidence plus the
+P1 observation. No implementation has run; no verification case has passed.
 
 ## Status of this directory
 
 | Artifact | State |
 | --- | --- |
 | Design reference (`design/`) | present — owner-reviewed 2026-07-24 |
-| P1 bucket observation | **not collected** — blocks `ready` |
+| P1 bucket observation | **collected 2026-07-28** — [`p1-bucket-observation.md`](p1-bucket-observation.md); hourly buckets available, task is `ready` |
 | Batch 1–5 command output | not collected |
 | Baseline recapture | not collected |
 | Human visual review | not collected |
@@ -69,16 +69,18 @@ Screenshots cannot carry the motion layer. Read the HTML for anything about move
   `flex: 1 1 auto` and `preserveAspectRatio="none"`; use `vector-effect="non-scaling-stroke"` so a
   non-uniformly scaled chart keeps its stroke width.
 
-## P1 — required before the task becomes `ready`
+## P1 — resolved 2026-07-28
 
-Trend bucket granularity is owned by M08; the Dashboard forwards it
-(`src/management/domains/t02-dashboard.mjs:205`). Record the observed values from both servers:
+Full record: [`p1-bucket-observation.md`](p1-bucket-observation.md).
 
-```text
-npm run web:fixture     # then GET the dashboard snapshot with timeframe=1d
-npm run web:product     # same against the product server
-```
+Both servers resolve `timeframe: '1d'` to `bucketSeconds: 3600`, `bucketCount: 24`, with all four
+`trends` series 24 entries long. The chart renders 24 hourly buckets; risk R2 did not materialise
+and **M08 is not changed by this task**.
 
-Record `trends.requests.length`, `window.bucketSeconds` and `window.bucketCount` here as
-`p1-bucket-observation.md`. If buckets are not hourly, the chart renders the real granularity and
-labels it — **M08 is not changed by this task**.
+Three things the observation adds that the design reference does not carry:
+
+- the snapshot field is `timeframe.bucketSeconds`, not `window.bucketSeconds`;
+- the window end is floored to the last complete UTC hour, so the rightmost bucket trails
+  wall-clock by up to 59 minutes and does not move on a 5s poll;
+- the product server is an all-zero-requests / all-null-errorRate-and-latency pool — the case
+  that forces zero and unknown to render differently, which the spike never shows.
