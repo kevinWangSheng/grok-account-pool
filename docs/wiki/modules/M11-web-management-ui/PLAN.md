@@ -100,6 +100,7 @@ or reconciled by M10 version, cursor, freshness, mutation, and live-gap contract
 | M11-R02–R04, R09, R13, R14 Reports | [M11-T07](tasks/M11-T07-reports-and-usage-ui.md) | [M13-V07](../M13-testing-release/tasks/M13-V07-full-product-parity-acceptance.md) |
 | M11-R02, R03, R07, R08, R13, R14 Activity | [M11-T08](tasks/M11-T08-activity-investigation-ui.md) | [M13-V07](../M13-testing-release/tasks/M13-V07-full-product-parity-acceptance.md) |
 | M11-R02–R04, R10–R14 Pool/client/System | [M11-T09](tasks/M11-T09-pool-client-system-ui.md) | [M13-V07](../M13-testing-release/tasks/M13-V07-full-product-parity-acceptance.md) |
+| M11-R02–R04, R07, R09, R13, R14 Dashboard information hierarchy | [M11-T10](tasks/M11-T10-dashboard-information-hierarchy.md) | [M13-V07](../M13-testing-release/tasks/M13-V07-full-product-parity-acceptance.md) |
 
 ## Executed architecture decision
 
