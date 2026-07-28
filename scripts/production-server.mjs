@@ -353,6 +353,11 @@ export async function startProductionServer({ argv = process.argv.slice(2), env 
   const oauthServiceFactory = context => { oauthStoreRef.current = context.store; return realOAuthServiceFactory(context); };
 
   const webRoot = path.resolve(env.GROK_POOL_WEB_ROOT || 'dist/web');
+  // Opt-in proxy access log (GROK_POOL_ACCESS_LOG=<path>): the only place a request that never
+  // reaches the store shows up — a rejected client version, an unclassified route, or a stateless
+  // auxiliary retry loop. Structure only, mode 0600 like every other file we write.
+  const accessLogPath = env.GROK_POOL_ACCESS_LOG ? path.resolve(env.GROK_POOL_ACCESS_LOG) : null;
+  const accessLogStream = accessLogPath ? fsSync.createWriteStream(accessLogPath, { flags: 'a', mode: 0o600 }) : null;
   const supervisor = await startManagedPhase2Application({
     config,
     upstreamBaseUrl: UPSTREAM_BASE_URL,
@@ -366,6 +371,9 @@ export async function startProductionServer({ argv = process.argv.slice(2), env 
     // healthy): long enough for bound conversations to migrate off it, short enough to resume
     // promptly once the upstream window resets.
     scheduler: { baseCooldownMs: Number(env.GROK_POOL_SCHEDULER_BASE_COOLDOWN_MS ?? 4_000) },
+    accessLogger: accessLogPath
+      ? ({ method, path: requestPath, status, durationMs }) => { accessLogStream.write(`${new Date().toISOString()} ${method} ${requestPath} ${status} ${durationMs}ms\n`); }
+      : null,
     managementSecretWriter: async ({ name, value }) => { if (name === 'oauth.clientSecret') await secretStore.write(value); },
     managementSecretConfigured: () => secretStore.configured(),
   });

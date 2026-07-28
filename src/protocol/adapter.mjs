@@ -71,8 +71,8 @@ export function classifyProtocolRoute(rawUrl) {
   let pathname = url.pathname;
   if (pathname === '/v1' || pathname.startsWith('/v1/')) pathname = pathname.slice(3) || '/';
   if (pathname === '/responses') return { group: 'model', routeClass: 'model' };
-  if (/^\/(?:models|settings|user|feedback\/config|traces)$/.test(pathname)
-    || pathname.startsWith('/bundle/') || pathname.startsWith('/subagents/')
+  if (/^\/(?:models|settings|user|feedback\/config|traces|billing)$/.test(pathname)
+    || pathname.startsWith('/bundle/') || pathname.startsWith('/subagents/') || pathname.startsWith('/mcp/')
     || /^\/sessions\/[^/]+\/(?:signals|turn-deltas)$/.test(pathname)) {
     return { group: 'auxiliary', routeClass: 'model-auxiliary' };
   }

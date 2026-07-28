@@ -73,7 +73,7 @@ test('adapter classifies every accepted model and auxiliary route', () => {
   }
   // grok 0.2.103 keeps the /v1 API prefix; classification normalizes it away.
   for (const route of ['/v1/responses']) assert.deepEqual(classifyProtocolRoute(route), { group: 'model', routeClass: 'model' });
-  for (const route of ['/v1/models', '/v1/settings', '/v1/user', '/v1/user?include=subscription', '/v1/feedback/config']) {
+  for (const route of ['/v1/models', '/v1/settings', '/v1/user', '/v1/user?include=subscription', '/v1/feedback/config', '/v1/billing', '/v1/billing?format=credits', '/v1/mcp/tools/list']) {
     assert.deepEqual(classifyProtocolRoute(route), { group: 'auxiliary', routeClass: 'model-auxiliary' });
   }
 });

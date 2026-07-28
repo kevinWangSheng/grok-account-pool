@@ -196,6 +196,8 @@ test('grok 0.2.103 /v1-prefixed auxiliary routes classify as stateless model-aux
     '/v1/user', '/v1/settings', '/v1/feedback/config', '/v1/models', '/v1/traces',
     '/v1/bundle/archive', '/v1/subagents/bundle',
     '/user', '/settings', '/feedback/config', '/models', '/traces', '/bundle/archive', '/subagents/bundle',
+    // grok 0.2.112 additions, observed on live traffic; both are account-scoped, not session-scoped.
+    '/v1/billing', '/billing', '/v1/mcp/tools/list', '/mcp/tools/list',
   ]) {
     const route = classifyRuntimeRoute(pathname);
     assert.equal(route.routeClass, 'model-auxiliary', pathname);

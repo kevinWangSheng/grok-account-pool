@@ -61,6 +61,7 @@ export async function startPhase2Application({
   managementSecretConfigured = () => false,
   managementWebRoot = path.resolve('dist/web'),
   quotaCollector = null,
+  accessLogger = null,
 } = {}) {
   if (!config || typeof upstreamBaseUrl !== 'string' || !upstreamBaseUrl || (typeof pseudonymKey !== 'string' && !Buffer.isBuffer(pseudonymKey)) || pseudonymKey.length < 16) {
     throw new TypeError('phase2 application configuration is incomplete');
@@ -145,7 +146,18 @@ export async function startPhase2Application({
           credentialRefresher: refreshWithQuota,
           quotaCollector: activeQuotaCollector,
         });
-        server = http.createServer({ maxHeaderSize: config.headerBytes }, gateway.handle);
+        // Optional proxy access log. Requests rejected before admission (unsupported client
+        // version, unclassified route) and stateless auxiliary passthroughs never reach the
+        // requests table, so without this a retrying client is invisible in stored state.
+        // Method, path, status and duration only — no headers, no bodies.
+        const handleModelRequest = accessLogger
+          ? (request, response) => {
+            const startedAt = now().getTime();
+            response.once('finish', () => accessLogger({ method: request.method, path: request.url, status: response.statusCode, durationMs: now().getTime() - startedAt }));
+            return gateway.handle(request, response);
+          }
+          : gateway.handle;
+        server = http.createServer({ maxHeaderSize: config.headerBytes }, handleModelRequest);
         await listen(server, { host: config.host, port: config.modelPort });
         let resolveManagementHandler;
         const managementHandlerReady = new Promise(resolve => { resolveManagementHandler = resolve; });

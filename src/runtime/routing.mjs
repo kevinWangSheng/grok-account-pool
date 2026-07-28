@@ -5,9 +5,11 @@ import { RuntimeError } from './errors.mjs';
 // modify turn state. They select an account and pass through with swapped credentials, but carry
 // no conversation turn, so they must not be gated on an accepted turn (see gateway). grok 0.2.103
 // issues /models, /settings, /user, /feedback/config, /bundle/*, /subagents/*, and /traces here.
-const statelessAuxiliaryExact = new Set(['/models', '/settings', '/user', '/feedback/config', '/traces']);
+// grok 0.2.112 adds /billing (the account's own credit/quota view — the same route this pool's
+// quota probe already calls upstream) and /mcp/*. Both are account-scoped, not session-scoped.
+const statelessAuxiliaryExact = new Set(['/models', '/settings', '/user', '/feedback/config', '/traces', '/billing']);
 function isStatelessAuxiliary(pathname) {
-  return statelessAuxiliaryExact.has(pathname) || pathname.startsWith('/bundle/') || pathname.startsWith('/subagents/');
+  return statelessAuxiliaryExact.has(pathname) || pathname.startsWith('/bundle/') || pathname.startsWith('/subagents/') || pathname.startsWith('/mcp/');
 }
 
 // Normalize the CLI's `/v1` API prefix so a single canonical path drives classification. Mirrors
