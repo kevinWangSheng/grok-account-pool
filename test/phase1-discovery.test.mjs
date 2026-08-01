@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { compatibilityResult, forwardingContract, migrationDecision, MigrationTransactionModel, normalizeFailure, OAuthLifecycleModel, RotatingCredentialModel, SessionIdentityModel, UsageLedger } from '../src/discovery/contracts.mjs';
-import { standardScenarios, startMockUpstream } from '../src/evidence/mock-upstream.mjs';
+import { standardScenarios, startMockUpstream } from './helpers/mock-upstream.mjs';
 
 test('M02-E02 exercises success, status classes, malformed, partial, tool, terminal, and cancellation boundaries', async () => {
   const server = await startMockUpstream(standardScenarios);

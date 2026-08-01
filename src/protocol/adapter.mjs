@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 
-import { assertNoSecrets } from '../evidence/redaction.mjs';
+import { assertNoSecrets } from '../security/redaction.mjs';
 import { validateRequestContext } from '../runtime/request-context.mjs';
 
 export const protocolContractVersion = 'grok-cli-pool-protocol/v1';

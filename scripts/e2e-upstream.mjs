@@ -3,7 +3,7 @@
 // TEST INFRASTRUCTURE ONLY. Injected into the real production server through the
 // existing GROK_POOL_UPSTREAM env override, so the genuine gateway forwards to it.
 //
-// - Streams a minimal valid SSE response (modeled on src/evidence/mock-upstream.mjs
+// - Streams a minimal valid SSE response (modeled on test/helpers/mock-upstream.mjs
 //   `success` scenario) so the gateway records a completed model request.
 // - Distinguishes accounts by the forwarded Authorization bearer token.
 // - Injects HTTP 429 with a `subscription:free-usage-exhausted` body for chosen

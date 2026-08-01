@@ -11,7 +11,7 @@
 // (GROK_POOL_* env / optional --config file). OAuth/upstream knobs are additional
 // env overrides documented in README.md.
 //
-// This is the real product entry. pool.mjs remains the legacy reference prototype.
+// This is the product entry point.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -236,7 +236,7 @@ function createRealOAuthServiceFactory({ endpoints, clientId, redirectUri, scope
 }
 
 // The provider validates redirect_uri against the client registration. The only
-// redirect shape known from the reverse-engineered CLI client (pool.mjs) is
+// redirect shape known from the reverse-engineered CLI client is
 // http://127.0.0.1:8787/callback, so we default to exactly that and run a tiny
 // loopback forwarder on it that 302s into the SPA's /oauth/callback route.
 // Returns null when the redirect already lives on the management origin.

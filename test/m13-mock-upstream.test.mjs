@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { standardScenarios, startMockUpstream } from '../src/evidence/mock-upstream.mjs';
+import { standardScenarios, startMockUpstream } from './helpers/mock-upstream.mjs';
 
 async function withServer(run) {
   const server = await startMockUpstream(standardScenarios);
