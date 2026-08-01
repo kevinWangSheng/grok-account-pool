@@ -75,10 +75,21 @@ function distributionSlices(distribution: ReportDistribution): ReportSlice[] {
 }
 
 function DistributionPanel({ title, distribution, slices, privacyBlur = false }: { title: string; distribution: ReportDistribution; slices: ReportSlice[]; privacyBlur?: boolean }) {
+  // A ring drawn entirely from the `unattributed` bucket carries no distribution at all — it is
+  // one full-circle slice. Real pools hit this whenever traffic is dominated by requests with no
+  // usage leaf (session polls), so state the reason instead of drawing a meaningless solid ring.
+  const attributed = distribution.rows.some(row => row.requests > 0) || (distribution.other?.requests ?? 0) > 0;
+  const unattributedOnly = !attributed && (distribution.unattributed?.requests ?? 0) > 0;
   return (
-    <section data-surface={`report-distribution-${title.toLowerCase().replaceAll(' ', '-')}`} data-surface-state={slices.length ? 'ready' : 'empty'} className="rounded-xl border bg-card p-4 shadow-xs">
+    <section data-surface={`report-distribution-${title.toLowerCase().replaceAll(' ', '-')}`} data-surface-state={attributed ? 'ready' : unattributedOnly ? 'partial' : 'empty'} className="rounded-xl border bg-card p-4 shadow-xs">
       <h2 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{title}</h2>
-      {slices.length === 0 ? (
+      {unattributedOnly ? (
+        <div data-metric="unattributed-only" className="flex h-[188px] flex-col items-center justify-center gap-1 text-center">
+          <p className="font-mono text-lg tabular-nums">{fmtCount(distribution.unattributed?.requests ?? 0)}</p>
+          <p className="text-sm text-muted-foreground">requests, none attributable</p>
+          <p className="max-w-[28ch] text-xs text-muted-foreground/80">{distribution.unattributed?.reason ?? 'no attribution observed in this range'}</p>
+        </div>
+      ) : slices.length === 0 ? (
         <p className="flex h-[188px] items-center justify-center text-center text-sm text-muted-foreground">No attributed requests in this range.</p>
       ) : (
         <>

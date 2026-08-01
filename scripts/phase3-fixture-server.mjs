@@ -229,7 +229,9 @@ function baseMigrations() {
 // the page's own rendering, so an approximate shape here would hide contract drift.
 const REPORT_PRESETS = { '1d': { windowMs: 86_400_000, bucketSeconds: 3_600, mode: 'hour' }, '7d': { windowMs: 7 * 86_400_000, bucketSeconds: 21_600, mode: 'six-hour' }, '30d': { windowMs: 30 * 86_400_000, bucketSeconds: 86_400, mode: 'day' } };
 
-function reportFor({ preset, from, to, bucket }, empty = false) {
+// `unattributed` reproduces the real-pool shape where traffic is dominated by requests with no
+// usage leaf (session polls): a byModel distribution whose every request is unattributable.
+function reportFor({ preset, from, to, bucket }, empty = false, unattributed = false) {
   const nowMs = Date.parse(T0);
   let fromMs; let toMs; let bucketSeconds; let mode;
   if (preset) {
@@ -270,7 +272,7 @@ function reportFor({ preset, from, to, bucket }, empty = false) {
     { account: 'acct-8b16f0a9c2d3e415', requests: Math.round(requests.total * 0.29), attempts: Math.round(requests.attempts * 0.29), failedAttempts: 1 },
     { account: 'acct-c47d19e6f8a2b530', requests: requests.total - Math.round(requests.total * 0.58) - Math.round(requests.total * 0.29), attempts: 0, failedAttempts: 0 },
   ].filter(row => row.requests > 0);
-  const modelRows = empty ? [] : [
+  const modelRows = empty || unattributed ? [] : [
     { model: 'grok-4', requests: Math.round(requests.total * 0.62), tokens: tokens(Math.round(sumTokens('input') * 0.62), Math.round(sumTokens('output') * 0.62), 0, 0) },
     { model: 'grok-4-mini', requests: requests.total - Math.round(requests.total * 0.62), tokens: tokens(Math.round(sumTokens('input') * 0.38), Math.round(sumTokens('output') * 0.38), 0, 0) },
   ].filter(row => row.requests > 0);
@@ -309,7 +311,7 @@ function reportFor({ preset, from, to, bucket }, empty = false) {
     series,
     distributions: {
       byAccount: distribution('request-account attributions: a request retried or migrated across accounts counts once per serving account', accountRows, empty ? null : { requests: 2, attempts: 2, failedAttempts: 0, reason: 'requests without any account-attributed attempt' }),
-      byModel: distribution('logical requests with an active usage correction leaf per observed model', modelRows, empty ? null : { requests: 4, reason: 'requests without an active usage leaf, or whose usage leaves carry no model observation' }),
+      byModel: distribution('logical requests with an active usage correction leaf per observed model', modelRows, empty ? null : { requests: unattributed ? requests.total : 4, reason: 'requests without an active usage leaf, or whose usage leaves carry no model observation' }),
       bySession: distribution('logical requests per session (conversation)', empty ? [] : [{ sessionId: 'b2c4d6e8-1a2b-4c5d-8e9f-0a1b2c3d4e01', requests: 37, success: 36, failed: 1, cancelled: 0 }]),
       byRouteClass: distribution('logical requests per observed route class', routeRows),
     },
@@ -1006,7 +1008,7 @@ async function api(request, response, url) {
     if (!preset && (!from || !to)) return problem(response, 400, 'report-range-invalid', 'a custom report range requires both from and to', false);
     if (preset && !REPORT_PRESETS[preset]) return problem(response, 400, 'report-preset-invalid', 'report preset must be one of 1d, 7d, 30d', false);
     if (from && to && Date.parse(from) >= Date.parse(to)) return problem(response, 400, 'report-range-invalid', 'report range start must be before its end', false);
-    return json(response, 200, reportFor({ preset, from, to, bucket: url.searchParams.get('bucket') }, state === 'empty'));
+    return json(response, 200, reportFor({ preset, from, to, bucket: url.searchParams.get('bucket') }, state === 'empty', state === 'unattributed'));
   }
   if (path.endsWith('/usage/analytics')) return json(response, 200, state === 'empty' ? { contractVersion: 'fixture', groupBy: ['model'], series: [], observationCount: 0, quality: 'unknown', freshness: 'fresh' } : analyticsFor(url.searchParams.get('groupBy') ?? 'model', state === 'unknown'));
   if (path.endsWith('/quota/history')) {

@@ -22,6 +22,23 @@ test('report renders KPI cards, both per-bucket charts and both distributions', 
   await expect(page.locator('[data-chart="report-distribution-by-account"] svg .recharts-pie-sector').first()).toBeVisible();
 });
 
+test('a distribution with nothing attributable states the reason instead of drawing a full ring', async ({ page }) => {
+  // Real pools hit this whenever traffic is dominated by requests with no usage leaf (session
+  // polls): every request lands in `unattributed`, and a donut of one 100% slice says nothing.
+  await page.setExtraHTTPHeaders({ 'x-simulated-fixture': 'unattributed' });
+  await page.goto('/usage/report');
+  const byModel = page.locator('[data-surface="report-distribution-by-model"]');
+  await expect(byModel).toHaveAttribute('data-surface-state', 'partial', { timeout: 15_000 });
+  await expect(byModel.locator('[data-metric="unattributed-only"]')).toContainText('none attributable');
+  await expect(byModel).toContainText('without an active usage leaf');
+  await expect(byModel.locator('svg .recharts-pie-sector')).toHaveCount(0);
+
+  // The account distribution still has real rows, so it keeps its donut.
+  const byAccount = page.locator('[data-surface="report-distribution-by-account"]');
+  await expect(byAccount).toHaveAttribute('data-surface-state', 'ready');
+  await expect(byAccount.locator('svg .recharts-pie-sector').first()).toBeVisible();
+});
+
 test('cost is stated as unavailable rather than silently omitted or inferred', async ({ page }) => {
   await page.goto('/usage/report');
   const provenance = page.locator('[data-surface="report-provenance"]');
