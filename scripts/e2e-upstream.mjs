@@ -53,13 +53,24 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
-  // Minimal successful SSE stream. The trailing bearer tail lets a journey assert
-  // which account served the request without exposing the full token. The terminal
-  // event carries a token-usage payload so the gateway records a usage observation
-  // attributed to the serving account.
+  // A realistic grok 0.2.112 SSE stream, not a minimal one. The live stream wraps its output in
+  // item/part lifecycle events, several of which end in `.completed` — an earlier tracker counted
+  // those as response terminals and recorded successful responses as failures. Every fake here
+  // emitted a single-part stream, so no test could reproduce it. Keep the part events.
+  // The trailing bearer tail lets a journey assert which account served the request without
+  // exposing the full token; the response-level terminal carries the usage payload.
   response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
-  response.write(`data: ${JSON.stringify({ type: 'output_text.delta', text: `echo:${bearer.slice(-6)}` })}\n\n`);
-  response.write(`data: ${JSON.stringify({ type: 'response.completed', response: { usage: { input_tokens: 12, output_tokens: 8, total_tokens: 20 } } })}\n\n`);
+  const frame = payload => response.write(`data: ${JSON.stringify(payload)}\n\n`);
+  frame({ type: 'response.created' });
+  frame({ type: 'response.in_progress' });
+  frame({ type: 'response.output_item.added', output_index: 0 });
+  frame({ type: 'response.reasoning_summary_part.added', output_index: 0 });
+  frame({ type: 'response.reasoning_summary_part.completed', output_index: 0 });
+  frame({ type: 'response.content_part.added', output_index: 0 });
+  frame({ type: 'output_text.delta', text: `echo:${bearer.slice(-6)}` });
+  frame({ type: 'response.content_part.done', output_index: 0 });
+  frame({ type: 'response.output_item.completed', output_index: 0 });
+  frame({ type: 'response.completed', response: { usage: { input_tokens: 12, output_tokens: 8, total_tokens: 20 } } });
   response.write('data: [DONE]\n\n');
   response.end();
 });

@@ -51,7 +51,12 @@ export class StreamBoundaryTracker {
       if (type) this.#eventNames.add(type);
       if (type && /(?:tool|function_call)/i.test(type)) this.#sideEffect = true;
       if (type && /(?:output_text\.delta|content\.delta|text\.delta)/i.test(type)) this.#content = true;
-      if (type && /(?:response\.)?completed$/i.test(type)) this.#terminal += 1;
+      // Only the response-level terminal counts. The stream also carries per-part completions
+      // (`response.output_item.completed`, `response.reasoning_summary_part.completed`, …); an
+      // unanchored /completed$/ counted every one of them, so an ordinary successful stream
+      // reached #terminal >= 2, tripped duplicateTerminal, and was recorded as a failure while
+      // returning 200 with full usage. Anchor the match to the whole type.
+      if (type && /^(?:response\.)?completed$/i.test(type)) this.#terminal += 1;
       const usage = parsed?.usage ?? parsed?.response?.usage;
       if (usage && typeof usage === 'object' && !Array.isArray(usage)) {
         const values = {

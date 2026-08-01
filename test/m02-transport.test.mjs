@@ -12,6 +12,31 @@ const context = () => createRequestContext({
   routeClass: 'model', clientVersion: { value: '0.2.93', source: 'fixture' },
 });
 
+// Regression: an ordinary grok 0.2.112 stream carries several `*.completed` part events before
+// the single response-level terminal. Counting those as terminals tripped duplicateTerminal and
+// recorded successful, fully-billed responses as failures — the entire observed error rate on
+// the real pool. The event names below are the ones the live stream actually emits.
+test('a real multi-part stream has exactly one terminal and is not a duplicate', () => {
+  const tracker = new StreamBoundaryTracker();
+  const frames = [
+    'response.created', 'response.in_progress', 'response.output_item.added',
+    'response.content_part.added', 'response.reasoning_summary_part.added',
+    'response.reasoning_summary_part.completed', 'response.content_part.done',
+    'response.output_item.completed', 'response.completed',
+  ];
+  for (const type of frames) tracker.observe(Buffer.from(`data: {"type":${JSON.stringify(type)}}\n\n`));
+  tracker.observe(Buffer.from('data: {"type":"response.output_text.delta","delta":"hi"}\n\n'));
+  const summary = tracker.finish();
+  assert.equal(summary.terminalEvents, 1);
+  assert.equal(summary.duplicateTerminal, false, 'part-level completions are not terminals');
+  assert.equal(summary.malformed, false);
+
+  // A genuinely duplicated response-level terminal is still caught.
+  const duplicated = new StreamBoundaryTracker();
+  duplicated.observe(Buffer.from('data: {"type":"response.completed"}\n\ndata: {"type":"response.completed"}\n\n'));
+  assert.equal(duplicated.finish().duplicateTerminal, true);
+});
+
 test('stream tracker classifies text, tool, terminal, duplicates, malformed, and bounded frames without retaining content', () => {
   const text = new StreamBoundaryTracker();
   text.observe(Buffer.from('data: {"type":"response.output_text.delta","delta":"private"}\n\n'));
