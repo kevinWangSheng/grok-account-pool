@@ -1,9 +1,0 @@
-{
-  "taskId": "M08-T02",
-  "environment": {"node":"v24.18.0","platform":"darwin","arch":"arm64","fixture":"simulated","rows":10000,"queryRuns":100},
-  "thresholds": {"queryP99Ms":50,"maxPage":1000,"cursorTtlMs":900000,"retentionBatch":1000,"liveRing":256,"subscriberBacklog":64,"exportEvents":10000,"exportBytes":26214400},
-  "ingestion": {"rows":10000,"durationMs":306.150291,"rowsPerSecond":32663.69588392781},
-  "query": {"minMs":0.32137500000004593,"medianMs":0.38645800000000463,"p95Ms":0.5683750000000032,"p99Ms":0.8281670000000076,"maxMs":1.3850419999999986},
-  "storage": {"databaseBytes":8491008},
-  "pass": {"queryP99":true}
-}
