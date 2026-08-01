@@ -165,9 +165,10 @@ export class AssembledRequestGateway {
   // are not ingested (they would violate the events table's foreign keys) — this path is
   // deliberately observability-light. Scheduler health is still recorded so a bad credential on
   // an account cools it off just as the model path would.
-  async #handleStatelessAuxiliary({ request, response, conversation, body, path, runtimeAdmission, limits, started }) {
+  async #handleStatelessAuxiliary({ request, response, conversation, body, path, runtimeAdmission, limits, started, pinnedAccountId = null }) {
     const selection = this.scheduler.selectStateless({
       inputs: await this.schedulerInputs({ context: conversation.context, identity: conversation.identity }),
+      pinnedAccountId,
     });
     const attemptId = crypto.randomUUID();
     let result;
@@ -239,56 +240,59 @@ export class AssembledRequestGateway {
       // headers; turn-scoped auxiliary requests name their conversation in the path (the CLI's
       // session id equals its conversation id) and attach to that conversation's latest turn.
       const native = { hasConversation: id => Boolean(this.sessions.history(id)) };
+      // A session-scoped auxiliary path names its conversation (the CLI's session id is its
+      // conversation id). That is all these routes need: the id resolves the account that owns
+      // the upstream session. They no longer attach to a turn — they are not turns.
       if (route.auxScope === 'turn-scoped') {
         const sessionId = path.match(/^\/sessions\/([0-9a-f-]{36})\//i)?.[1]?.toLowerCase() ?? null;
-        if (sessionId) {
-          native.conversationIdOverride = sessionId;
-          const latestTurnId = this.sessions.history(sessionId)?.turns.at(-1)?.id;
-          if (latestTurnId) native.turnId = latestTurnId;
-        }
+        if (sessionId) native.conversationIdOverride = sessionId;
       }
       try {
         conversation = createConversationRequest({ headers: request.headers, requestId: runtimeAdmission.id, routeClass: route.routeClass, signal: runtimeAdmission.signal, now: () => started, timeoutMs: limits.requestTimeoutMs, native });
       } catch (error) {
         throw new GatewayError(error?.message === 'unsupported-client-version' ? 'protocol-incompatible' : 'invalid-conversation-identity', 'conversation identity is invalid', { status: 400 });
       }
-      if (route.auxScope === 'stateless' || conversation.identity.ephemeral) {
-        // Stateless auxiliary passthrough: select an account, swap credentials, forward. No
-        // conversation turn is begun, no binding pinned, and nothing is persisted — so these
-        // pre-flight GETs need no accepted turn (unlike turn-scoped auxiliary below). The CLI's
-        // identity-less warmup /responses (fired once per launch with empty conversation headers)
-        // takes the same path: it belongs to no conversation, so it is forwarded, not persisted.
-        return await this.#handleStatelessAuxiliary({ request, response, conversation, body, path, runtimeAdmission, limits, started });
+      if (route.routeClass === 'model-auxiliary' || conversation.identity.ephemeral) {
+        // Auxiliary passthrough: select an account, swap credentials, forward, stream back. No
+        // turn, attempt, admission, recovery decision or event is persisted.
+        //
+        // Only /responses is a conversation. Everything else the CLI issues — config and user
+        // GETs, telemetry, and the once-a-minute /sessions/{id}/signals post — is plumbing. On
+        // the owner's real pool that plumbing was 97% of all recorded requests at ~12 events
+        // each, which is what grew the database to 115 MB to serve 191 actual model requests,
+        // and it dominated the error rate with failures that mean nothing to a conversation
+        // (a signals poll the client abandons is not a failed turn). It also demanded an
+        // accepted turn and answered 409 when it had none.
+        //
+        // Session-scoped routes stay pinned to the account that owns the upstream session
+        // resource, which answers 403 for every other account. That pin is the one piece of
+        // conversation state auxiliary traffic still needs, and it reads from the model-route
+        // attempt ledger, so it survives auxiliary requests no longer being recorded.
+        // The CLI's identity-less warmup /responses takes this path too: it belongs to no
+        // conversation, so it is forwarded rather than persisted.
+        const pinnedAccountId = route.auxScope === 'turn-scoped' && !conversation.identity.ephemeral
+          ? this.store.conversationUpstreamOwner(conversation.identity.conversationId)
+          : null;
+        return await this.#handleStatelessAuxiliary({ request, response, conversation, body, path, runtimeAdmission, limits, started, pinnedAccountId });
       }
+      // Only /responses reaches here: it is the conversation, and it alone gets a turn, an
+      // admission slot, a persisted attempt, usage accounting and recovery.
       const existing = this.sessions.history(conversation.identity.conversationId);
-      if (route.routeClass === 'model') {
-        this.sessions.begin({
-          clientId: conversation.identity.clientId,
-          conversationId: conversation.identity.conversationId,
-          turnId: conversation.identity.turnId,
-          operation: conversation.identity.operation,
-          parentConversationId: conversation.identity.parentConversationId,
-          contextQuality: 'complete-cumulative-text-no-compaction',
-          ownershipQuality: existing?.conversation.ownership_quality ?? 'observed-account-bound',
-        });
-        turnStarted = true;
-      } else if (!existing?.turns.some(turn => turn.id === conversation.identity.turnId)) {
-        throw new GatewayError('conversation-not-found', 'auxiliary request has no accepted turn', { status: 409 });
-      }
+      this.sessions.begin({
+        clientId: conversation.identity.clientId,
+        conversationId: conversation.identity.conversationId,
+        turnId: conversation.identity.turnId,
+        operation: conversation.identity.operation,
+        parentConversationId: conversation.identity.parentConversationId,
+        contextQuality: 'complete-cumulative-text-no-compaction',
+        ownershipQuality: existing?.conversation.ownership_quality ?? 'observed-account-bound',
+      });
+      turnStarted = true;
 
-      // Session-scoped auxiliary routes (/sessions/{id}/signals, /turn-deltas) address a resource
-      // upstream created for one account, which answers 403 ownership for every other account.
-      // Pin them to that account instead of letting the scheduler re-select: a conversation whose
-      // binding was migrated off (cooldown) would otherwise 403 on every poll for the rest of the
-      // session's life, since nothing ever migrates it back.
-      const sessionOwnerId = route.auxScope === 'turn-scoped'
-        ? this.store.conversationUpstreamOwner(conversation.identity.conversationId)
-        : null;
       schedulerAdmission = this.scheduler.admit({
         conversationId: conversation.identity.conversationId,
         requestKey: conversation.context.requestId,
         inputs: await this.schedulerInputs({ context: conversation.context, identity: conversation.identity }),
-        pinnedAccountId: sessionOwnerId,
       });
       const activeAdmission = schedulerAdmission.admission.state === 'active'
         ? schedulerAdmission.admission
@@ -324,7 +328,7 @@ export class AssembledRequestGateway {
       emitOperational({ eventType: 'scheduler.candidates.built', producer: 'M04', sourceObservationId: `gateway-candidates:${schedulerAdmission.admission.id}`, data: { candidateCount: schedulerAdmission.decision.candidates.length, excludedCount: schedulerAdmission.decision.exclusions.length, policyVersion: schedulerAdmission.decision.policyVersion } });
       emitOperational({ eventType: 'scheduler.selection.made', producer: 'M04', sourceObservationId: `gateway-selection:${schedulerAdmission.admission.id}`, data: { reasonCode: schedulerAdmission.decision.reasonCode, policyVersion: schedulerAdmission.decision.policyVersion, candidateCount: schedulerAdmission.decision.candidates.length } });
       const binding = this.store.getBinding(conversation.identity.conversationId);
-      emitOperational({ eventType: 'scheduler.binding.changed', producer: 'M04', sourceObservationId: `gateway-binding:${schedulerAdmission.admission.id}`, data: { state: binding.state, reasonCode: sessionOwnerId ? 'session-owner-affinity' : schedulerAdmission.bindingCreated ? 'first-assignment' : 'durable-affinity', version: binding.version } });
+      emitOperational({ eventType: 'scheduler.binding.changed', producer: 'M04', sourceObservationId: `gateway-binding:${schedulerAdmission.admission.id}`, data: { state: binding.state, reasonCode: schedulerAdmission.bindingCreated ? 'first-assignment' : 'durable-affinity', version: binding.version } });
       ingest(conversation.event);
       let result;
       let upstreamResponseHeaders = null;

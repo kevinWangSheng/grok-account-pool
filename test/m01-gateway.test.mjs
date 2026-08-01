@@ -213,14 +213,22 @@ test('stateless auxiliary GETs pass through with swapped credentials and no turn
   assert.equal(fx.store.rawForVerification('SELECT count(*) AS count FROM scheduler_admissions')[0].count, 0);
 });
 
-test('turn-scoped auxiliary still requires an accepted turn', async t => {
+// Auxiliary traffic is plumbing, not a turn. Requiring an accepted turn made the pool answer 409
+// to the client's own session bookkeeping whenever it arrived before, after or outside a turn —
+// a failure the pool invented. It is forwarded on a selected credential instead.
+test('auxiliary traffic is forwarded without an accepted turn and is never recorded as one', async t => {
   let upstreamCalls = 0;
   const fx = await fixture(t, { upstreamHandler: (_request, response) => { upstreamCalls += 1; response.writeHead(200, { 'content-type': 'application/json' }); response.end('{}'); } });
   const identity = { clientId: crypto.randomUUID(), conversationId: crypto.randomUUID(), turnId: crypto.randomUUID(), operation: 'new' };
   const response = await fetch(`${fx.proxyUrl}/v1/sessions/${crypto.randomUUID()}/signals`, { method: 'POST', headers: wrapperHeaders(identity), body: '{}' });
-  assert.equal(response.status, 409);
-  assert.equal((await response.json()).error.code, 'conversation-not-found');
-  assert.equal(upstreamCalls, 0);
+  assert.equal(response.status, 200); await response.arrayBuffer();
+  assert.equal(upstreamCalls, 1);
+
+  // Nothing durable was written for it: no turn, no request row, no attempt, no admission.
+  assert.equal(fx.store.rawForVerification('SELECT count(*) c FROM requests')[0].c, 0);
+  assert.equal(fx.store.rawForVerification('SELECT count(*) c FROM attempts')[0].c, 0);
+  assert.equal(fx.store.rawForVerification('SELECT count(*) c FROM turns')[0].c, 0);
+  assert.equal(fx.store.rawForVerification('SELECT count(*) c FROM scheduler_admissions')[0].c, 0);
 });
 
 function nativeHeaders({ conversationId = null, turnIdx = null, version = '0.2.106', userId = '0ee86469-c11b-4706-bf8d-bbd845418f6e' } = {}) {
@@ -251,17 +259,21 @@ test('native CLI identity is accepted without the wrapper and keeps conversation
   assert.equal(requests.every(row => row.state === 'completed'), true);
 });
 
-test('native turn-scoped auxiliary attaches to the conversation named in the path', async t => {
+test('a session poll leaves the conversation it names untouched', async t => {
   const fx = await fixture(t, { upstreamHandler: (_request, response) => { response.writeHead(200, { 'content-type': 'application/json' }); response.end('{}'); } });
   const conversationId = crypto.randomUUID();
   const turn = await fetch(`${fx.proxyUrl}/responses`, { method: 'POST', headers: nativeHeaders({ conversationId, turnIdx: 1 }), body: '{}' });
   assert.equal(turn.status, 200); await turn.arrayBuffer();
+
   const signal = await fetch(`${fx.proxyUrl}/v1/sessions/${conversationId}/signals`, { method: 'POST', headers: nativeHeaders({ conversationId }), body: '{}' });
   assert.equal(signal.status, 200); await signal.arrayBuffer();
+  // The one real turn is still the only turn: polling neither adds nor completes one.
   assert.equal(fx.store.sessionHistory(conversationId).turns.length, 1);
+
+  // A poll for a conversation this pool has never seen is still forwarded — the session belongs
+  // to upstream, which is the authority on whether it exists.
   const unknown = await fetch(`${fx.proxyUrl}/v1/sessions/${crypto.randomUUID()}/signals`, { method: 'POST', headers: nativeHeaders({ conversationId: crypto.randomUUID() }), body: '{}' });
-  assert.equal(unknown.status, 409);
-  assert.equal((await unknown.json()).error.code, 'conversation-not-found');
+  assert.equal(unknown.status, 200); await unknown.arrayBuffer();
 });
 
 // Upstream owns a /sessions/{id} resource per account: it answers 403 to any account other than
@@ -300,21 +312,34 @@ test('session-scoped auxiliary stays on the account that owns the upstream sessi
 
   // The owner's cooldown lapses; the session poll must go back to it, not to the bound account.
   await new Promise(resolve => setTimeout(resolve, 20));
+  // The upstream double 403s any session request that does not carry the owner's token, so a 200
+  // here is itself the proof that the pin held. Auxiliary requests are no longer persisted as
+  // attempts, so the ledger cannot answer this — and should not have to: which credential the
+  // proxy presented is an upstream-observable fact, not something to be read back from our rows.
   const signal = await fetch(`${fx.proxyUrl}/v1/sessions/${conversationId}/signals`, { method: 'POST', headers: nativeHeaders({ conversationId }), body: '{}' });
-  assert.equal(signal.status, 200); await signal.arrayBuffer();
-  const signalAttempt = fx.store.rawForVerification("SELECT a.account_id FROM attempts a JOIN requests r ON r.id=a.request_id JOIN turns t ON t.id=r.turn_id WHERE t.conversation_id=? AND r.route_class='model-auxiliary' ORDER BY a.started_at DESC LIMIT 1", conversationId)[0];
-  assert.equal(signalAttempt.account_id, owner);
+  assert.equal(signal.status, 200, 'the session poll reached the owning account'); await signal.arrayBuffer();
+
+  // And it stayed plumbing: no turn, request or attempt row was created for it.
+  assert.equal(fx.store.rawForVerification("SELECT count(*) c FROM requests WHERE route_class='model-auxiliary'")[0].c, 0);
 });
 
-test('a session poll fails fast while its owner is cooling instead of 403-looping on another account', async t => {
+// A cooldown is a routing decision about where to send the next model turn. It says nothing about
+// whether the account may still service the session resource it alone owns: the credential is
+// valid and a poll is not a turn. The pool used to answer 503 session-owner-unavailable for the
+// whole cooldown, which broke the CLI's polling for minutes at a time and manufactured failures
+// out of a healthy session. Auxiliary traffic now reaches the owner regardless of cooldown.
+test('a session poll still reaches its owner while that owner is cooling', async t => {
   const fx = await fixture(t, { accountCount: 2, schedulerConfig: { baseCooldownMs: 60000, maxCooldownMs: 60000 } });
   const conversationId = crypto.randomUUID();
   const turn = await fetch(`${fx.proxyUrl}/responses`, { method: 'POST', headers: nativeHeaders({ conversationId, turnIdx: 1 }), body: '{}' });
   assert.equal(turn.status, 200); await turn.arrayBuffer();
-  fx.scheduler.recordFailure(fx.store.conversationUpstreamOwner(conversationId), 'network');
+  const owner = fx.store.conversationUpstreamOwner(conversationId);
+  fx.scheduler.recordFailure(owner, 'network');
+
+  // 200, not the manufactured 503 this used to answer for the whole cooldown window.
   const signal = await fetch(`${fx.proxyUrl}/v1/sessions/${conversationId}/signals`, { method: 'POST', headers: nativeHeaders({ conversationId }), body: '{}' });
-  assert.equal(signal.status, 503);
-  assert.equal((await signal.json()).error.code, 'session-owner-unavailable');
+  assert.equal(signal.status, 200); await signal.arrayBuffer();
+  assert.equal(fx.store.conversationUpstreamOwner(conversationId), owner, 'ownership is unchanged by polling');
 });
 
 test('wrapper identity takes precedence over native headers and unverified native versions fail closed', async t => {

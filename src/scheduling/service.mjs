@@ -157,9 +157,15 @@ export class SchedulerService {
   // so it must not pin the conversation to an account. The in-memory policy service counter that
   // #select touches is transient (overwritten from persisted state on the next #select), so this
   // leaves no durable scheduler state.
-  selectStateless({ inputs, requiredCapabilities = [] }) {
+  // Auxiliary selection: no admission slot, no binding, no persisted decision. `pinnedAccountId`
+  // serves session-scoped routes, whose upstream resource belongs to exactly one account and
+  // answers 403 for every other — those must not be re-selected even when the account is busy.
+  selectStateless({ inputs, requiredCapabilities = [], pinnedAccountId = null }) {
     this.store.recoverElapsedSchedulerCooldowns(this.now().toISOString(), null);
     const config = this.#config();
+    if (pinnedAccountId && inputs.some(input => input.account?.id === pinnedAccountId)) {
+      return Object.freeze({ accountId: pinnedAccountId, decision: null, pinned: true });
+    }
     const decision = this.#select(inputs, { requiredCapabilities }, config);
     if (!decision.selectedAccountId) throw new SchedulerRuntimeError('no-eligible-account', 'no account is eligible', { exclusions: decision.exclusions.map(item => ({ accountId: item.accountId, reasons: item.reasons })) });
     return Object.freeze({ accountId: decision.selectedAccountId, decision });
