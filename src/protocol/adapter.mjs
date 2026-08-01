@@ -8,7 +8,11 @@ export const protocolContractVersion = 'grok-cli-pool-protocol/v1';
 // is env-extensible (GROK_POOL_SUPPORTED_CLIENTS, comma-separated) so a newly shipped CLI can
 // be accepted without a code change once its protocol is confirmed. Resolved per call so tests
 // and operators can set the env var after this module is imported.
-const BASE_SUPPORTED_CLIENTS = ['0.2.93', '0.2.103', '0.2.106'];
+// 0.2.112 is included on the strength of the owner's own pool: thousands of requests over
+// weeks, and src/runtime/routing.mjs already classifies the routes it added (/billing, /mcp/*).
+// Leaving it out meant the only verified way to run the current CLI was an env var, and a
+// restart without that var rejected every request with protocol-incompatible.
+const BASE_SUPPORTED_CLIENTS = ['0.2.93', '0.2.103', '0.2.106', '0.2.112'];
 function supportedClients() {
   const extra = (process.env.GROK_POOL_SUPPORTED_CLIENTS ?? '')
     .split(',').map(value => value.trim()).filter(Boolean);

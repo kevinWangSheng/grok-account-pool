@@ -77,11 +77,18 @@ State is written to `GROK_POOL_DATA_DIR` (default `.local/grok-pool`), all files
 ## Development
 
 ```sh
-npm test                 # unit + integration (Node test runner)
+npm test                 # unit + integration + soak (Node test runner)
 npm run web:typecheck     # TypeScript check for the web UI
 npm run web:test          # Playwright UI suite (fixture backend)
 npm run web:test:e2e      # end-to-end journeys against the real server
 ```
+
+`test/soak.test.mjs` is the gate that matters most. It drives the assembled gateway with the
+traffic mix a real CLI produces — multi-part streams, interleaved session polls, config reads,
+an abandoned turn — and asserts on aggregates: no request is recorded as failed unless it
+actually failed, auxiliary traffic persists nothing, write amplification per turn stays bounded,
+and no request leaks an in-flight slot. Every assertion in it corresponds to a defect that
+reached a running pool while every other suite was green.
 
 ## Security
 
@@ -91,7 +98,7 @@ npm run web:test:e2e      # end-to-end journeys against the real server
 
 ## Compatibility
 
-Verified end-to-end against Grok CLI **0.2.93**, **0.2.103**, and **0.2.106**. The pool speaks the CLI's protocol directly, so a new CLI build may need its endpoints re-checked; extend the accepted set with `GROK_POOL_SUPPORTED_CLIENTS` once verified.
+Verified end-to-end against Grok CLI **0.2.93**, **0.2.103**, **0.2.106**, and **0.2.112**. The pool speaks the CLI's protocol directly, so a new CLI build may need its endpoints re-checked; extend the accepted set with `GROK_POOL_SUPPORTED_CLIENTS` once verified.
 
 ## Limitations
 
@@ -99,7 +106,8 @@ Verified end-to-end against Grok CLI **0.2.93**, **0.2.103**, and **0.2.106**. T
 - The `free-usage-exhausted` cooldown code is the free-tier signal; paid tiers may report exhaustion differently.
 - In wrapper-less (native) mode, resume/fork lineage is not tracked — every continued turn is recorded as `continue`. The CLI's identity-less warmup request (one per launch) is forwarded but not persisted.
 - A conversation that exhausts its account mid-stream cannot hot-swap accounts; the session is unbound and continues on the next request.
-- Upstream owns each `/sessions/{id}` resource per account, so the CLI's session polls are pinned to the account that served the conversation's first turn — they never migrate. While that account is in cooldown those polls answer `503 session-owner-unavailable` and the CLI retries; the conversation's `/responses` turns migrate normally in the meantime.
+- Upstream owns each `/sessions/{id}` resource per account, so the CLI's session polls stay pinned to the account that served the conversation's first turn — they never migrate. They do still reach that account while it is cooling down, since a cooldown decides where the next *turn* goes and the credential remains valid; the conversation's `/responses` turns migrate normally in the meantime.
+- Only `/responses` is recorded as a conversation. Everything else the CLI issues — config and user reads, telemetry, session polls — is forwarded on a selected credential and not persisted, so it does not appear in Activity, Usage or the error rate.
 
 ## License
 
