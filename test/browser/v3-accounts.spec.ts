@@ -349,7 +349,7 @@ test('remove requires a second confirmation and drops the account (runs last)', 
 
 test('M11-T06 evidence screenshots: list/detail/error/OAuth in light/dark × desktop/narrow', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'chromium-desktop', 'evidence captured once');
-  const dir = path.resolve('docs/wiki/modules/M11-web-management-ui/evidence/M11-T06');
+  const dir = path.resolve('.local/evidence/ui/accounts');
   fs.mkdirSync(dir, { recursive: true });
   for (const theme of ['light', 'dark']) {
     for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['narrow', { width: 390, height: 844 }]] as const) {

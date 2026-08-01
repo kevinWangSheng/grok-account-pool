@@ -24,7 +24,6 @@
     "test:m10": "node --test --test-concurrency=1 test/m10-*.test.mjs",
     "management:generate": "node scripts/generate-management-contract.mjs",
     "management:contract": "node scripts/validate-management-contract.mjs",
-    "evidence:check": "node scripts/evidence-check.mjs",
     "phase2:harness": "node --test test/m13-phase2-harness.test.mjs",
     "phase3:harness": "node --test test/m13-phase3-harness.test.mjs",
     "web:typecheck": "tsc --noEmit",
@@ -44,7 +43,6 @@
     "m08:t02:measure": "node scripts/m08-t02-measure.mjs",
     "m09:t03:measure": "node scripts/m09-t03-measure.mjs",
     "m04:t01:measure": "node scripts/m04-t01-measure.mjs",
-    "phase1:audit": "node scripts/phase1-audit.mjs",
     "p0:capture": "GROK_POOL_PROTOCOL_LOG=.local/protocol-events.jsonl node pool.mjs",
     "p0:report": "node scripts/protocol-report.mjs .local/protocol-events.jsonl",
     "web:csp-check": "node scripts/web-csp-check.mjs"

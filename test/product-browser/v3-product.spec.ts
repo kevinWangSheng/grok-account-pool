@@ -16,7 +16,7 @@ test('V3-01 loads the same-origin assembled shell and every live V3 workspace', 
   await expect(page.locator('body')).not.toContainText('SIMULATED DOMAIN DATA');
   await expect(page.locator('[data-surface="statusbar"] [data-live-state]')).toHaveAttribute('data-live-state', 'connected');
   await expect(page.locator('[data-surface="statusbar"] [data-live-state]')).toContainText(/evt \d+/);
-  if (testInfo.project.name === 'chromium-product') await page.screenshot({ path: 'docs/wiki/modules/M11-web-management-ui/evidence/M11-REDESIGN/assembled-dashboard.png', fullPage: true, animations: 'disabled' });
+  if (testInfo.project.name === 'chromium-product') await page.screenshot({ path: '.local/evidence/ui/redesign/assembled-dashboard.png', fullPage: true, animations: 'disabled' });
   // V3 IA: Activity carries Requests/Sessions/Migrations under one heading;
   // Usage and Audit are first-class routes; System keeps its 3 sub-views.
   const routes: Array<[string, string, string]> = [
@@ -239,7 +239,7 @@ test('V3-01 assembled product has no automated WCAG A/AA violations at desktop a
       const results = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
       expect(results.violations).toEqual([]);
       if (testInfo.project.name === 'chromium-product' && viewport.width === 390 && theme === 'dark') {
-        await page.screenshot({ path: 'docs/wiki/modules/M11-web-management-ui/evidence/M11-REDESIGN/assembled-dashboard-narrow.png', fullPage: true, animations: 'disabled' });
+        await page.screenshot({ path: '.local/evidence/ui/redesign/assembled-dashboard-narrow.png', fullPage: true, animations: 'disabled' });
       }
     }
   }

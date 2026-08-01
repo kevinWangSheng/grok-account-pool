@@ -24,6 +24,12 @@ import type {
   Page,
   QuotaHistoryPage,
   ReadinessView,
+  HistoricalReport,
+  ReportDistribution,
+  ReportDistributionRow,
+  ReportLatency,
+  ReportRequests,
+  ReportTokens,
   RequestDetail,
   RequestItem,
   RequestTokenCell,
@@ -421,6 +427,106 @@ export function normalizeUsageAnalytics(value: unknown): UsageAnalytics {
   };
 }
 
+/* M11-T07 — historical report. Every distribution row is folded to one shape keyed by its own
+ * dimension so the page renders account/model/session/route uniformly; nothing is recomputed
+ * client-side, shares and totals are the server's own. */
+const reportTokens = (value: unknown): ReportTokens => {
+  const row = obj(value);
+  return { input: num(row.input), output: num(row.output), reasoning: num(row.reasoning), cached: num(row.cached), total: num(row.total) };
+};
+
+const reportRequests = (value: unknown): ReportRequests => {
+  const row = obj(value);
+  return { total: num(row.total) ?? 0, success: num(row.success) ?? 0, failed: num(row.failed) ?? 0, cancelled: num(row.cancelled) ?? 0, attempts: num(row.attempts) ?? 0, errorRate: num(row.errorRate), lastHour: num(row.lastHour) };
+};
+
+const reportLatency = (value: unknown): ReportLatency | null => {
+  if (!value || typeof value !== 'object') return null;
+  const row = obj(value);
+  return { count: num(row.count) ?? 0, missingCount: num(row.missingCount) ?? 0, averageMs: num(row.averageMs), p50Ms: num(row.p50Ms), p95Ms: num(row.p95Ms) };
+};
+
+// `keys` are the candidate dimension fields, tried in order; the first present one names the row.
+function reportDistributionRow(value: unknown, keys: string[]): ReportDistributionRow & { reason: string | null } {
+  const row = obj(value);
+  const key = keys.map(name => str(row[name])).find(candidate => candidate !== null) ?? str(row.key) ?? 'unattributed';
+  return {
+    key, requests: num(row.requests) ?? 0, share: num(row.share),
+    tokens: row.tokens === undefined ? null : reportTokens(row.tokens),
+    success: num(row.success), failed: num(row.failed), reason: str(row.reason),
+  };
+}
+
+function reportDistribution(value: unknown, keys: string[]): ReportDistribution {
+  const row = obj(value);
+  return {
+    metric: str(row.metric) ?? '', denominator: num(row.denominator) ?? 0,
+    rows: arr(row.rows).map(entry => reportDistributionRow(entry, keys)),
+    other: row.other ? reportDistributionRow(row.other, keys) : null,
+    unattributed: row.unattributed ? reportDistributionRow(row.unattributed, keys) : null,
+    truncated: bool(row.truncated), groups: num(row.groups) ?? 0,
+  };
+}
+
+export function normalizeHistoricalReport(value: unknown): HistoricalReport {
+  const row = obj(value);
+  const bucket = obj(row.bucket);
+  const summary = obj(row.summary);
+  const accountsActive = obj(summary.accountsActive);
+  const distributions = obj(row.distributions);
+  const comparison = obj(row.comparison);
+  const coverage = obj(row.coverage);
+  const quality = obj(row.sourceQuality);
+  const topError = obj(summary.topError);
+  const previous = comparison.previous ? obj(comparison.previous) : null;
+  const preset = str(row.preset);
+  return {
+    contractVersion: str(row.contractVersion) ?? 'unknown',
+    preset: preset === '1d' || preset === '7d' || preset === '30d' ? preset : null,
+    range: { from: str(obj(row.range).from) ?? '', to: str(obj(row.range).to) ?? '' },
+    timezone: str(row.timezone) ?? 'UTC',
+    bucket: { mode: str(bucket.mode) ?? 'day', seconds: num(bucket.seconds) ?? 0, count: num(bucket.count) ?? 0, partial: str(bucket.partial) ?? '' },
+    summary: {
+      requests: reportRequests(summary.requests),
+      topError: str(topError.class) ? { class: str(topError.class) as string, count: num(topError.count) ?? 0 } : null,
+      latency: reportLatency(summary.latency),
+      tokens: reportTokens(summary.tokens),
+      accountsActive: { count: num(accountsActive.count) ?? 0, definition: { rule: str(obj(accountsActive.definition).rule) ?? '' } },
+    },
+    series: arr(row.series).map(entry => {
+      const item = obj(entry);
+      return {
+        from: str(item.from) ?? '', to: str(item.to) ?? '', partial: bool(item.partial),
+        requests: num(item.requests) ?? 0, attempts: num(item.attempts) ?? 0, success: num(item.success) ?? 0,
+        failed: num(item.failed) ?? 0, cancelled: num(item.cancelled) ?? 0,
+        errorRate: num(item.errorRate), averageLatencyMs: num(item.averageLatencyMs), tokens: reportTokens(item.tokens),
+      };
+    }),
+    distributions: {
+      byAccount: reportDistribution(distributions.byAccount, ['account']),
+      byModel: reportDistribution(distributions.byModel, ['model']),
+      bySession: reportDistribution(distributions.bySession, ['sessionId']),
+      byRouteClass: reportDistribution(distributions.byRouteClass, ['routeClass']),
+    },
+    comparison: {
+      canCompare: bool(comparison.canCompare),
+      earliestRetainedAt: str(comparison.earliestRetainedAt),
+      previous: previous ? { requests: reportRequests(previous.requests), latency: reportLatency(previous.latency), tokens: reportTokens(previous.tokens) } : null,
+    },
+    coverage: {
+      earliestRetainedAt: str(coverage.earliestRetainedAt), truncated: bool(coverage.truncated),
+      coveredFrom: str(coverage.coveredFrom) ?? '', definition: str(coverage.definition) ?? '',
+    },
+    sourceQuality: {
+      requests: str(quality.requests) ?? 'unknown', attempts: str(quality.attempts) ?? 'unknown',
+      tokens: str(quality.tokens) ?? 'unknown', latency: str(quality.latency) ?? 'unknown',
+      accountsActive: str(quality.accountsActive) ?? 'unknown', cost: str(quality.cost) ?? 'unknown',
+    },
+    cost: null,
+    snapshotAt: str(row.snapshotAt) ?? '',
+  };
+}
+
 export const normalizeUsagePage = (value: unknown): Page<UsageObservation> => page(value, entry => {
   const row = obj(entry);
   return { id: str(row.id) ?? '', account: str(row.account) ?? 'unknown', sessionId: str(row.sessionId), requestId: str(row.requestId), attemptId: str(row.attemptId), model: str(row.model), category: str(row.category) ?? 'unknown', value: num(row.value), unit: str(row.unit) ?? 'tokens', source: str(row.source) ?? 'unobserved', quality: str(row.quality) ?? 'unknown', freshness: str(row.freshness) ?? 'unknown', observedAt: str(row.observedAt) ?? '' };
@@ -635,6 +741,7 @@ export const getMigration = (migrationId: string) => read<unknown>('getMigration
 export const getUsage = (query: Record<string, string | number> = {}) => read<unknown>('getUsage', { query: { limit: 50, ...query } }).then(outcome => ({ ...outcome, data: normalizeUsagePage(outcome.data) }));
 export const getUsageAnalytics = (query: Record<string, string | number> = {}) => read<unknown>('getUsageAnalytics', { query: { groupBy: 'model', ...query } }).then(outcome => ({ ...outcome, data: normalizeUsageAnalytics(outcome.data) }));
 export const getQuotaHistory = (query: Record<string, string | number> = {}) => read<unknown>('getQuotaHistory', { query: { ...query } }).then(outcome => ({ ...outcome, data: normalizeQuotaHistoryPage(outcome.data) }));
+export const getHistoricalReport = (query: Record<string, string | number> = {}) => read<unknown>('getHistoricalReport', { query: { ...query } }).then(outcome => ({ ...outcome, data: normalizeHistoricalReport(outcome.data) }));
 
 export const listAuditEvents = (query: Record<string, string | number> = {}) => read<unknown>('listAuditEvents', { query: { limit: 50, ...query } }).then(outcome => ({ ...outcome, data: normalizeAuditPage(outcome.data) }));
 

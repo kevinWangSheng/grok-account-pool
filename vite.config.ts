@@ -13,7 +13,7 @@ export default defineConfig({
     manifest: true,
     sourcemap: true,
     rollupOptions: {
-      input: { index: resolve(import.meta.dirname, 'web/index.html'), spike: resolve(import.meta.dirname, 'web/spike.html') },
+      input: { index: resolve(import.meta.dirname, 'web/index.html') },
       output: { manualChunks: id => id.includes('/node_modules/react') ? 'react' : undefined },
     },
   },

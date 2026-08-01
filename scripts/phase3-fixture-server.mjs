@@ -224,6 +224,110 @@ function baseMigrations() {
   ];
 }
 
+// M10-T07 historical report fixture. Buckets are UTC-aligned and half-open like the real
+// query, and the shape mirrors grok-pool-historical-report/v1 exactly — the L1 suite asserts
+// the page's own rendering, so an approximate shape here would hide contract drift.
+const REPORT_PRESETS = { '1d': { windowMs: 86_400_000, bucketSeconds: 3_600, mode: 'hour' }, '7d': { windowMs: 7 * 86_400_000, bucketSeconds: 21_600, mode: 'six-hour' }, '30d': { windowMs: 30 * 86_400_000, bucketSeconds: 86_400, mode: 'day' } };
+
+function reportFor({ preset, from, to, bucket }, empty = false) {
+  const nowMs = Date.parse(T0);
+  let fromMs; let toMs; let bucketSeconds; let mode;
+  if (preset) {
+    const spec = REPORT_PRESETS[preset] ?? REPORT_PRESETS['7d'];
+    bucketSeconds = spec.bucketSeconds; mode = spec.mode;
+    toMs = Math.floor(nowMs / (bucketSeconds * 1000)) * (bucketSeconds * 1000);
+    fromMs = toMs - spec.windowMs;
+  } else {
+    fromMs = Date.parse(from); toMs = Date.parse(to);
+    mode = bucket === 'hour' ? 'hour' : 'day';
+    bucketSeconds = mode === 'hour' ? 3_600 : 86_400;
+  }
+  const bucketMs = bucketSeconds * 1000;
+  const firstStartMs = Math.floor(fromMs / bucketMs) * bucketMs;
+  const count = Math.max(0, Math.ceil((toMs - firstStartMs) / bucketMs));
+  const tokens = (input, output, reasoning, cached) => ({ input, output, reasoning, cached, total: input + output + reasoning });
+  const series = Array.from({ length: count }, (_, index) => {
+    const startMs = firstStartMs + index * bucketMs;
+    // Deterministic synthetic shape: a weekly-ish rhythm, no randomness, so baselines are stable.
+    const scale = empty ? 0 : 6 + ((index * 7) % 11);
+    const failed = empty ? 0 : index % 5 === 3 ? 2 : 0;
+    const success = Math.max(0, scale - failed);
+    return {
+      from: new Date(startMs).toISOString(), to: new Date(startMs + bucketMs).toISOString(),
+      partial: startMs < fromMs || startMs + bucketMs > toMs,
+      requests: success + failed, attempts: success + failed + failed, success, failed, cancelled: 0,
+      errorRate: success + failed > 0 ? failed / (success + failed) : null,
+      averageLatencyMs: empty ? null : 640 + ((index * 37) % 480),
+      tokens: empty ? tokens(0, 0, 0, 0) : tokens(scale * 1_450, scale * 690, scale * 120, scale * 310),
+    };
+  });
+  const sum = key => series.reduce((total, row) => total + row[key], 0);
+  const sumTokens = key => series.reduce((total, row) => total + (row.tokens[key] ?? 0), 0);
+  const requests = { total: sum('requests'), success: sum('success'), failed: sum('failed'), cancelled: 0, attempts: sum('attempts'), errorRate: sum('success') + sum('failed') > 0 ? sum('failed') / (sum('success') + sum('failed')) : null, lastHour: empty ? 0 : 9 };
+  const share = (value, denominator) => (denominator > 0 ? value / denominator : null);
+  const accountRows = empty ? [] : [
+    { account: 'acct-3f9a2c81d4e5b706', requests: Math.round(requests.total * 0.58), attempts: Math.round(requests.attempts * 0.58), failedAttempts: 3 },
+    { account: 'acct-8b16f0a9c2d3e415', requests: Math.round(requests.total * 0.29), attempts: Math.round(requests.attempts * 0.29), failedAttempts: 1 },
+    { account: 'acct-c47d19e6f8a2b530', requests: requests.total - Math.round(requests.total * 0.58) - Math.round(requests.total * 0.29), attempts: 0, failedAttempts: 0 },
+  ].filter(row => row.requests > 0);
+  const modelRows = empty ? [] : [
+    { model: 'grok-4', requests: Math.round(requests.total * 0.62), tokens: tokens(Math.round(sumTokens('input') * 0.62), Math.round(sumTokens('output') * 0.62), 0, 0) },
+    { model: 'grok-4-mini', requests: requests.total - Math.round(requests.total * 0.62), tokens: tokens(Math.round(sumTokens('input') * 0.38), Math.round(sumTokens('output') * 0.38), 0, 0) },
+  ].filter(row => row.requests > 0);
+  const routeRows = empty ? [] : [
+    { routeClass: 'model', requests: Math.round(requests.total * 0.9), success: Math.round(requests.success * 0.9), failed: requests.failed, cancelled: 0 },
+    { routeClass: 'model-auxiliary', requests: requests.total - Math.round(requests.total * 0.9), success: requests.success - Math.round(requests.success * 0.9), failed: 0, cancelled: 0 },
+  ].filter(row => row.requests > 0);
+  const distribution = (metric, rows, unattributed = null) => {
+    const denominator = rows.reduce((total, row) => total + row.requests, 0) + (unattributed?.requests ?? 0);
+    return {
+      metric, denominator,
+      rows: rows.map(row => ({ ...row, share: share(row.requests, denominator) })),
+      other: null,
+      unattributed: unattributed ? { ...unattributed, share: share(unattributed.requests, denominator) } : null,
+      truncated: false, groups: rows.length,
+    };
+  };
+  const previous = empty ? null : {
+    requests: { ...requests, total: Math.round(requests.total * 0.82), success: Math.round(requests.success * 0.82), attempts: Math.round(requests.attempts * 0.82) },
+    latency: { count: 120, missingCount: 2, averageMs: 910, p50Ms: 780, p95Ms: 1_640 },
+    tokens: tokens(Math.round(sumTokens('input') * 0.74), Math.round(sumTokens('output') * 0.74), Math.round(sumTokens('reasoning') * 0.74), Math.round(sumTokens('cached') * 0.74)),
+  };
+  return {
+    contractVersion: 'grok-pool-historical-report/v1',
+    preset: preset ?? null,
+    range: { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString() },
+    timezone: 'UTC',
+    bucket: { mode, seconds: bucketSeconds, count, alignment: 'UTC', halfOpen: true, partial: 'first/last buckets are partial when a custom range cuts into their UTC boundary' },
+    summary: {
+      requests,
+      topError: empty || requests.failed === 0 ? null : { class: 'upstream-timeout', count: requests.failed },
+      latency: empty ? null : { count: 148, missingCount: 3, averageMs: 812, p50Ms: 690, p95Ms: 1_480 },
+      tokens: tokens(sumTokens('input'), sumTokens('output'), sumTokens('reasoning'), sumTokens('cached')),
+      accountsActive: { count: accountRows.length, definition: { rule: 'distinct accounts that served at least one attempt on a request received in the range' } },
+    },
+    series,
+    distributions: {
+      byAccount: distribution('request-account attributions: a request retried or migrated across accounts counts once per serving account', accountRows, empty ? null : { requests: 2, attempts: 2, failedAttempts: 0, reason: 'requests without any account-attributed attempt' }),
+      byModel: distribution('logical requests with an active usage correction leaf per observed model', modelRows, empty ? null : { requests: 4, reason: 'requests without an active usage leaf, or whose usage leaves carry no model observation' }),
+      bySession: distribution('logical requests per session (conversation)', empty ? [] : [{ sessionId: 'b2c4d6e8-1a2b-4c5d-8e9f-0a1b2c3d4e01', requests: 37, success: 36, failed: 1, cancelled: 0 }]),
+      byRouteClass: distribution('logical requests per observed route class', routeRows),
+    },
+    comparison: { canCompare: !empty, earliestRetainedAt: empty ? null : '2026-06-01T00:00:00.000Z', previous },
+    coverage: { earliestRetainedAt: empty ? null : '2026-06-01T00:00:00.000Z', truncated: false, coveredFrom: new Date(fromMs).toISOString(), definition: 'retained request history begins at earliestRetainedAt; ranges reaching before it are truncated and flagged' },
+    sourceQuality: {
+      requests: 'authoritative requests ledger through the transactionally maintained request_operational_facts projection',
+      attempts: 'authoritative attempts ledger; attempts never inflate logical request counts',
+      tokens: 'active usage_observations correction leaves; unobserved categories are known zero, observed-only-unknown categories are null',
+      latency: 'terminal request durations; missing or clock-skewed durations are excluded and counted',
+      accountsActive: 'distinct accounts that served at least one attempt on a request received in the range',
+      cost: 'unavailable: no accepted provider cost source exists (M07); cost is null and never inferred from token counts',
+    },
+    cost: null,
+    snapshotAt: T0,
+  };
+}
+
 function analyticsFor(groupBy, unknown = false) {
   const make = (dimensions, input, output, extra = {}) => ({
     dimensions,
@@ -894,6 +998,16 @@ async function api(request, response, url) {
   }
 
   // usage / quota
+  if (path.endsWith('/usage/report')) {
+    const preset = url.searchParams.get('preset');
+    const from = url.searchParams.get('from');
+    const to = url.searchParams.get('to');
+    if (preset && (from || to)) return problem(response, 400, 'report-input-conflict', 'a preset range does not accept explicit from/to/bucket', false);
+    if (!preset && (!from || !to)) return problem(response, 400, 'report-range-invalid', 'a custom report range requires both from and to', false);
+    if (preset && !REPORT_PRESETS[preset]) return problem(response, 400, 'report-preset-invalid', 'report preset must be one of 1d, 7d, 30d', false);
+    if (from && to && Date.parse(from) >= Date.parse(to)) return problem(response, 400, 'report-range-invalid', 'report range start must be before its end', false);
+    return json(response, 200, reportFor({ preset, from, to, bucket: url.searchParams.get('bucket') }, state === 'empty'));
+  }
   if (path.endsWith('/usage/analytics')) return json(response, 200, state === 'empty' ? { contractVersion: 'fixture', groupBy: ['model'], series: [], observationCount: 0, quality: 'unknown', freshness: 'fresh' } : analyticsFor(url.searchParams.get('groupBy') ?? 'model', state === 'unknown'));
   if (path.endsWith('/quota/history')) {
     const accountFilter = url.searchParams.get('account');

@@ -12,6 +12,7 @@ import { fmtClock } from './format';
 import { AccountsV3Page } from './pages/AccountsV3';
 import { DashboardV3Page } from './pages/DashboardV3';
 import { UsageV3Page } from './pages/UsageV3';
+import { UsageReportPage } from './pages/UsageReport';
 import { ActivityPage, type ActivityScope } from './pages/Activity';
 import { ActivityV3Page } from './pages/ActivityV3';
 import { SystemV3Page } from './pages/SystemV3';
@@ -28,6 +29,7 @@ export interface RouteMatch {
   sessionId?: string;
   migrationId?: string;
   systemView?: 'settings' | 'backups' | 'diagnostics';
+  usageView?: 'analytics' | 'report';
   sessionsSubview?: 'sessions' | 'migrations';
   /** Old-route deep links resolve to their new home + a client redirect (301 semantics). */
   redirectTo?: string;
@@ -56,7 +58,7 @@ export function matchRoute(pathname: string): RouteMatch {
     return { name: 'not-found' };
   }
 
-  if (parts[0] === 'usage') return { name: 'usage' };
+  if (parts[0] === 'usage') return { name: 'usage', usageView: parts[1] === 'report' ? 'report' : 'analytics' };
   if (parts[0] === 'audit') return { name: 'audit' };
 
   if (parts[0] === 'system') {
@@ -148,6 +150,27 @@ const ACCOUNT_EVENT_PATTERN = /^(account\.|scheduler\.|recovery\.|conversation\.
 const plainLeftClick = (event: React.MouseEvent) => event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 
 const iconButtonClass = 'inline-flex size-8 shrink-0 items-center justify-center rounded-md border bg-background text-muted-foreground shadow-xs transition-colors hover:bg-accent hover:text-accent-foreground outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] [&_svg]:size-4';
+
+/* Usage holds two surfaces under one nav pill: the live analytics view and the historical
+ * report (M11-T07). Same sub-nav idiom as System, so a deep link names the surface it opens. */
+const USAGE_VIEWS: Array<{ value: 'analytics' | 'report'; label: string; route: string }> = [
+  { value: 'analytics', label: 'Analytics', route: '/usage' },
+  { value: 'report', label: 'Report', route: '/usage/report' },
+];
+
+function UsageSubNav({ view, navigate }: { view: 'analytics' | 'report'; navigate: Navigate }) {
+  return (
+    <div data-subview={view} className="mb-4 flex w-fit items-center gap-1 rounded-md border p-0.5" role="group" aria-label="Usage view">
+      {USAGE_VIEWS.map(option => (
+        <a key={option.value} href={option.route} data-nav-subview={option.value} aria-current={view === option.value ? 'page' : undefined}
+          onClick={event => { if (plainLeftClick(event)) { event.preventDefault(); navigate(option.route); } }}
+          className={cn('rounded px-2.5 py-1 text-sm font-medium transition-colors motion-reduce:transition-none', view === option.value ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground')}>
+          {option.label}
+        </a>
+      ))}
+    </div>
+  );
+}
 
 function Shell({ route, attention, themePreference, privacy, onToggleTheme, onTogglePrivacy, onRefresh, onAddAccount, navigate }: {
   route: RouteMatch;
@@ -467,7 +490,14 @@ function ControlRoom() {
           route.name === 'dashboard' ? <DashboardV3Page navigate={navigate} live={live} snapshotTick={snapshotTick} startAuthorization={startAuthorization} setAttention={setAttention} setPoolSummary={setPoolSummary} setLastObserved={setLastObserved} /> :
           route.name === 'accounts' ? <AccountsV3Page navigate={navigate} live={live} snapshotTick={snapshotTick} startAuthorization={startAuthorization} setAttention={setAttention} accountId={route.accountId ?? new URLSearchParams(location.search).get('selected') ?? undefined} /> :
           route.name === 'activity' ? <ActivityV3Page navigate={navigate} live={live} snapshotTick={snapshotTick} scope={route.scope === 'sessions' ? 'sessions' : 'requests'} requestId={route.requestId} sessionId={route.sessionId} migrationId={route.migrationId} sessionsSubview={route.sessionsSubview} /> :
-          route.name === 'usage' ? <UsageV3Page navigate={navigate} live={live} snapshotTick={snapshotTick} /> :
+          route.name === 'usage' ? (
+            <>
+              <UsageSubNav view={route.usageView ?? 'analytics'} navigate={navigate} />
+              {route.usageView === 'report'
+                ? <UsageReportPage navigate={navigate} live={live} snapshotTick={snapshotTick} />
+                : <UsageV3Page navigate={navigate} live={live} snapshotTick={snapshotTick} />}
+            </>
+          ) :
           route.name === 'audit' ? <ActivityPage navigate={navigate} live={live} snapshotTick={snapshotTick} scope="log" /> :
           <SystemV3Page navigate={navigate} live={live} snapshotTick={snapshotTick} view={route.systemView ?? 'settings'} />}
       </main>

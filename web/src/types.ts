@@ -357,6 +357,50 @@ export interface QuotaHistoryPage extends Page<QuotaObservation> {
   freshness?: string;
 }
 
+/* M11-T07 — historical Usage Report (grok-pool-historical-report/v1). Token categories stay
+ * nullable: an observed-only-unknown category is null, an unobserved one is a known zero.
+ * `cost` is permanently null — Grok exposes no accepted cost source and it is never inferred. */
+export interface ReportTokens { input: number | null; output: number | null; reasoning: number | null; cached: number | null; total: number | null }
+export interface ReportRequests { total: number; success: number; failed: number; cancelled: number; attempts: number; errorRate: number | null; lastHour: number | null }
+export interface ReportLatency { count: number; missingCount: number; averageMs: number | null; p50Ms: number | null; p95Ms: number | null }
+export interface ReportBucketRow { from: string; to: string; partial: boolean; requests: number; attempts: number; success: number; failed: number; cancelled: number; errorRate: number | null; averageLatencyMs: number | null; tokens: ReportTokens }
+export interface ReportDistributionRow { key: string; requests: number; share: number | null; tokens: ReportTokens | null; success: number | null; failed: number | null }
+export interface ReportDistribution {
+  metric: string;
+  denominator: number;
+  rows: ReportDistributionRow[];
+  other: ReportDistributionRow | null;
+  unattributed: (ReportDistributionRow & { reason: string | null }) | null;
+  truncated: boolean;
+  groups: number;
+}
+
+export interface HistoricalReport {
+  contractVersion: string;
+  preset: '1d' | '7d' | '30d' | null;
+  range: { from: string; to: string };
+  timezone: string;
+  bucket: { mode: string; seconds: number; count: number; partial: string };
+  summary: {
+    requests: ReportRequests;
+    topError: { class: string; count: number } | null;
+    latency: ReportLatency | null;
+    tokens: ReportTokens;
+    accountsActive: { count: number; definition: { rule: string } };
+  };
+  series: ReportBucketRow[];
+  distributions: { byAccount: ReportDistribution; byModel: ReportDistribution; bySession: ReportDistribution; byRouteClass: ReportDistribution };
+  comparison: {
+    canCompare: boolean;
+    earliestRetainedAt: string | null;
+    previous: { requests: ReportRequests; latency: ReportLatency | null; tokens: ReportTokens } | null;
+  };
+  coverage: { earliestRetainedAt: string | null; truncated: boolean; coveredFrom: string; definition: string };
+  sourceQuality: { requests: string; attempts: string; tokens: string; latency: string; accountsActive: string; cost: string };
+  cost: null;
+  snapshotAt: string;
+}
+
 export interface AuditItem {
   auditId: string;
   actorType: string;

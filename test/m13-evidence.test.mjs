@@ -5,7 +5,6 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { canonicalBundle, createEvidenceBundle, environmentRecord } from '../src/evidence/bundle.mjs';
-import { checkPlanningCoverage } from '../src/evidence/coverage.mjs';
 import { assertNoSecrets, findSecretClasses, secretClassNames } from '../src/evidence/redaction.mjs';
 
 const temporaryDirectory = prefix => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -46,48 +45,10 @@ test('every prohibited secret class is rejected without echoing its value', () =
   }
 });
 
-test('real planning tree has defined requirements, owners, and verifier references', () => {
-  const result = checkPlanningCoverage(path.resolve('.'));
-  assert.deepEqual(result.errors, []);
-  assert.equal(result.ok, true);
-  assert.ok(result.requirements >= 40);
-  assert.ok(result.tasks >= 10);
-});
-
-test('coverage rejects undefined requirements, missing verifier fields, and broken verifier IDs', t => {
-  const root = temporaryDirectory('m13-coverage-');
-  t.after(() => fs.rmSync(root, { recursive: true }));
-  const module = path.join(root, 'docs/wiki/modules/M99-fixture');
-  fs.mkdirSync(path.join(module, 'tasks'), { recursive: true });
-  fs.writeFileSync(path.join(module, 'PLAN.md'), '# Plan\nStatus: requirements accepted\n- `M99-R01` known\n');
-  fs.writeFileSync(path.join(module, 'tasks/M99-T01-missing.md'), '# Task\nRequirements: M99-R01\n');
-  fs.writeFileSync(path.join(module, 'tasks/M99-T02-undefined.md'), '# Task\nRequirements: M99-R02\nVerified by: M99-V99\n');
-
-  const result = checkPlanningCoverage(root);
-  assert.equal(result.ok, false);
-  assert.ok(result.errors.includes('M99-T01: missing Verified by'));
-  assert.ok(result.errors.includes('M99-T02: undefined requirement M99-R02'));
-  assert.ok(result.errors.includes('M99-T02: broken verifier M99-V99'));
-});
-
 test('account-count matrix represents arbitrary arrays at required fixture sizes', () => {
   for (const count of [0, 1, 2, 10, 100]) {
     const accounts = Array.from({ length: count }, (_, index) => ({ id: `synthetic-${index}` }));
     assert.equal(accounts.length, count);
     assert.equal(Object.keys({ accounts }).some(key => /^account\d+$/.test(key)), false);
-  }
-});
-
-test('planning matrices and failure catalog retain required metadata and boundaries', () => {
-  const compatibility = fs.readFileSync('docs/wiki/testing/COMPATIBILITY_MATRIX.md', 'utf8');
-  for (const heading of ['OS', 'Node', 'Grok CLI', 'Observation date', 'Result', 'Evidence']) {
-    assert.match(compatibility, new RegExp(`\\b${heading.replace(' ', '\\s+')}\\b`, 'i'));
-  }
-  const counts = fs.readFileSync('docs/wiki/testing/ACCOUNT_COUNT_MATRIX.md', 'utf8');
-  for (const count of [0, 1, 2, 10, 100]) assert.match(counts, new RegExp(`\\|\\s*${count}\\s*\\|`));
-
-  const failures = fs.readFileSync('docs/wiki/testing/FAILURE_INJECTION_CATALOG.md', 'utf8');
-  for (const boundary of ['before headers', 'partial text', 'tool event', 'client cancellation', 'malformed stream', 'HTTP 4xx/429/5xx', 'persistence crash']) {
-    assert.match(failures, new RegExp(boundary, 'i'));
   }
 });

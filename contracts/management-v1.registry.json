@@ -702,6 +702,19 @@
         "M11-T03"
       ],
       "implementationTask": "M10-T03"
+    },
+    {
+      "method": "GET",
+      "route": "/usage/report",
+      "operationId": "getHistoricalReport",
+      "backendOwners": [
+        "M07",
+        "M08"
+      ],
+      "m11Consumers": [
+        "M11-T07"
+      ],
+      "implementationTask": "M10-T07"
     }
   ]
 }

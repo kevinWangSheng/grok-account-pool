@@ -133,7 +133,7 @@ test('axe: dashboard has no serious/critical violations (both themes)', async ({
 
 test('evidence screenshots (light/dark desktop)', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'chromium-desktop', 'evidence captured once');
-  const dir = path.resolve('docs/wiki/testing/evidence/v3');
+  const dir = path.resolve('.local/evidence/ui');
   fs.mkdirSync(dir, { recursive: true });
   for (const theme of ['light', 'dark']) {
     await page.setViewportSize({ width: 1280, height: 900 });

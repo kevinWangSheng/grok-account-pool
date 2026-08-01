@@ -74,8 +74,8 @@ function seed(application) {
 
 test('M10-V01 independently binds every canonical operation to an executable handler task', async t => {
   const { application } = await fixture(t); const registry = createEndpointRegistry(loadManagementContract());
-  assert.equal(registry.endpoints.length, 49);
-  assert.ok(registry.endpoints.every(endpoint => /^M10-T0[1-6]$/.test(endpoint.implementationTask)));
+  assert.equal(registry.endpoints.length, 50);
+  assert.ok(registry.endpoints.every(endpoint => /^M10-T0[1-7]$/.test(endpoint.implementationTask)));
   const foundation = new Set(['getCompatibility', 'getProtection', 'getOpenApi', 'getEndpointRegistry', 'getTransportHealth']);
   const executable = new Set([...foundation, ...Object.keys(application.management.handlers)]);
   assert.deepEqual(registry.endpoints.filter(endpoint => !executable.has(endpoint.operationId)), []);

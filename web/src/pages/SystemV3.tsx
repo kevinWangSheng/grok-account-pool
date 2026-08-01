@@ -8,7 +8,6 @@ import { Input } from '../components/ui/input';
 import { ConnectCli } from '../components';
 import type { LiveSnapshot, Navigate } from '../App';
 import { cn } from '../lib/utils';
-import { OperationsConsole } from '../components/OperationsConsole';
 
 interface SystemV3Props {
   navigate: Navigate;
@@ -506,7 +505,6 @@ function DiagnosticsViewPanel({ live, snapshotTick }: { live: LiveSnapshot; snap
   const observability = data.observability as Record<string, unknown>;
   return (
     <div data-surface="system-diagnostics" data-surface-state="ready" data-data-source={diagnostics.simulated ? 'fixture' : 'live'}>
-      <OperationsConsole reconcileTick={live.reconcileTick + snapshotTick} />
       <div className="px-0 pb-3">
         <Notice notice={notice} />
       </div>

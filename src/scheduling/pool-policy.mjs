@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 
 // Versioned operator-configurable Pool policy. Defaults reproduce the accepted M04-V01
-// scheduler behavior exactly (see docs/wiki/modules/M04-account-scheduling/POLICY_CONTRACT.md);
+// scheduler behavior exactly (the scheduler policy contract);
 // every knob is validated against fixed bounds before it can be activated, and the
 // accepted exclusion classes can only ever be widened (to also exclude unknown capacity),
 // never narrowed.

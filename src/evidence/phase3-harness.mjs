@@ -12,7 +12,7 @@ const REQUIRED_OPERATIONS = Object.freeze([
   'getPool', 'removeAccount', 'startAuthorization', 'getAuthorizationStatus', 'launchAuthorization',
   'completeAuthorization', 'cancelAuthorization', 'reauthorizeAccount', 'refreshAccountAuthorization',
   'listRequests', 'getRequest', 'getRequestTimeline', 'exportRequests', 'listSessions', 'getSession',
-  'listMigrations', 'getMigration', 'recoverMigration', 'getUsage', 'getUsageAnalytics', 'getQuotaHistory',
+  'listMigrations', 'getMigration', 'recoverMigration', 'getUsage', 'getUsageAnalytics', 'getQuotaHistory', 'getHistoricalReport',
   'listAuditEvents', 'getSettings', 'updateSettings', 'listBackups', 'createBackup', 'preflightRestore',
   'confirmRestore', 'getBackupStatus', 'getRestoreStatus', 'getReadiness', 'getDiagnostics',
   'downloadDiagnostics', 'exportAuditEvents', 'subscribeEvents',
@@ -88,6 +88,7 @@ const COVERAGE_DESCRIPTORS = Object.freeze({
   getUsage: { requirements: ['M10-R09', 'M11-R09'], surface: 'usage', page: 'Usage/quota', workflow: 'inspect quality-attributed usage analytics and table alternatives', states: ['loading', 'empty', 'partial', 'stale', 'unknown', 'conditional'] },
   getUsageAnalytics: { requirements: ['M10-R09', 'M11-R09'], surface: 'usage', page: 'Usage analytics', workflow: 'aggregate usage by account model session and time', states: ['loading', 'empty', 'partial', 'stale', 'unknown', 'conditional'] },
   getQuotaHistory: { requirements: ['M10-R09', 'M11-R09'], surface: 'usage', page: 'Quota history', workflow: 'inspect quota provenance quality freshness unit and projection', states: ['loading', 'empty', 'partial', 'stale', 'unknown', 'conditional'] },
+  getHistoricalReport: { requirements: ['M10-R09', 'M11-R09'], surface: 'usage', page: 'Usage report', workflow: 'report requests tokens latency and distributions over a preset or custom UTC range with a previous-period comparison', states: ['loading', 'empty', 'partial', 'stale', 'unknown', 'validation'] },
   listAuditEvents: { requirements: ['M10-R04', 'M10-R07', 'M11-R12'], surface: 'audit', page: 'Audit', workflow: 'filter and inspect redacted audit events', states: ['loading', 'empty', 'partial', 'stale', 'unknown'] },
   exportAuditEvents: { requirements: ['M10-R07', 'M11-R12', 'M11-R14'], surface: 'audit', page: 'Audit', workflow: 'download a bounded redacted audit export', states: ['loading', 'forbidden', 'dependency-failure', 'terminal'] },
   getSettings: { requirements: ['M10-R10', 'M11-R10'], surface: 'settings', page: 'Settings', workflow: 'inspect typed settings, sources, defaults, and write-only fields', states: ['loading', 'partial', 'stale', 'unknown', 'conditional'] },
@@ -151,7 +152,7 @@ function contractOperations(contract) {
 
 export function createContractCoverageFixture(contract = loadManagementContract(), {
   verifier = 'test/m13-phase3-harness.test.mjs',
-  evidence = 'docs/wiki/modules/M13-testing-release/evidence/M13-T04/coverage-report.json',
+  evidence = '.local/evidence/contract-coverage-report.json',
 } = {}) {
   return [...contractOperations(contract).values()].map(operation => {
     const descriptor = COVERAGE_DESCRIPTORS[operation.operationId];

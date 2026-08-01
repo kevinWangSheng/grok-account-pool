@@ -71,7 +71,7 @@ export function createManagementRuntimeServices({
       return Object.freeze({ replayed: false, operationId: 'recoverMigration', status: outcome.state === 'manual-action' ? 'recoverable' : 'succeeded', auditId, migration: migrations.detail(migrationId) });
     }),
   };
-  const t03 = createT03ManagementHandlers({ requests, sessions, migrations, accounting: accountingQuery, migrationActions });
+  const t03 = createT03ManagementHandlers({ requests, sessions, migrations, accounting: accountingQuery, reports, migrationActions });
   const handlers = Object.freeze({ ...t02, ...t03, ...t04.handlerCandidates() });
   const auditSink = record => {
     const observedAt = now().toISOString();

@@ -47,7 +47,19 @@ Then:
 
    (`scripts/grok-pool-wrapper.mjs` still works and takes precedence when its `x-grok-pool-*` headers are present; it remains useful for scripted flows that need explicit resume/fork lineage.)
 
-The **Pool** page shows each account's status, capacity, and what to do when one needs attention.
+The management UI has five pages: **Dashboard** (pool health at a glance), **Accounts** (per-account
+status, capacity, and what to do when one needs attention), **Activity** (requests, sessions,
+migrations), **Usage**, and **System** (settings, backups, diagnostics).
+
+Usage has two views. **Analytics** is the live token breakdown by model, account, and session.
+**Report** (`/usage/report`) is the historical view: a preset (1 d / 7 d / 30 d) or a custom UTC
+range, requests/tokens/error-rate/latency against the preceding equal-length range, per-bucket
+charts, model and account distributions, and a sortable breakdown with CSV export. Ranges are UTC
+and buckets are half-open; a boundary bucket that a custom range cuts into is labelled `partial`,
+and a range reaching before retained history says so rather than reading the gap as zero.
+
+There is no cost column anywhere. Grok exposes no accepted per-request cost source, so the report
+reports tokens and states that cost is unavailable rather than inferring a price from token counts.
 
 ## Configuration
 

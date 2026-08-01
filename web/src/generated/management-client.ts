@@ -31,6 +31,22 @@ export type DashboardUnavailable = { "field": string; "reason": string; "require
 
 export type Dashboard = { "contractVersion": "grok-pool-dashboard-snapshot/v1"; "snapshotId": string; "observedAt": string; "timeframe": { "key": "1d" | "7d" | "30d"; "from": string | null; "to": string | null; "bucketSeconds": number | null; "bucketCount": number | null }; "pool": {  }; "runtime": {  } | null; "accounts": { "total": number; "serving": number; "active": number; "attention": number; "states": { [key: string]: number }; "quality": SourceQuality }; "requests": { "total": number | null; "lastHour": number | null; "success": number | null; "failed": number | null; "cancelled": number | null; "attempts": number | null; "errorRate": number | null; "topError": { "class": string; "count": number } | null; "latency": DashboardLatency; "quality": SourceQuality }; "tokens": { "input": number | null; "output": number | null; "reasoning": number | null; "cached": number | null; "total": number | null; "quality": SourceQuality }; "sessions": { "active": number | null; "total": number | null; "activityTtlSeconds": number | null; "definition": {  } | null; "quality": SourceQuality }; "trends": { "requests": ReadonlyArray<TrendPoint>; "tokens": ReadonlyArray<TrendPoint>; "errorRate": ReadonlyArray<TrendPoint>; "latency": ReadonlyArray<TrendPoint> }; "comparison": { "canCompare": boolean; "earliestRetainedAt": string | null; "requests": ComparisonPair; "tokens": ComparisonPair; "errors": ComparisonPair; "latency": ComparisonPair }; "quota": { "accounts": ReadonlyArray<DashboardQuotaAccount>; "aggregate": { "groups": ReadonlyArray<{ "periodKind": string | null; "unit": string | null; "accountsIncluded": number; "limit": number | null; "used": number | null; "remaining": number | null; "usedPercent": number | null; "excluded": ReadonlyArray<{ "account": string; "reason": string }> }>; "excludedAccounts": ReadonlyArray<{ "account": string; "reason": string }> }; "quality": SourceQuality }; "projections": { "prerequisites": { "satisfied": boolean; "missing": ReadonlyArray<{ "account": string; "reason": string }> }; "accounts": ReadonlyArray<DashboardProjectionRow>; "depletion": { "account": string; "label": string | null; "burnRatePercentPerHour": number | null; "projectedExhaustionAt": string | null; "exhaustsBeforeReset": boolean | null; "resetAt": string | null; "quality": "authoritative" | "derived" | "estimated" | "unknown" } | null; "pace": {  } | null; "quality": SourceQuality }; "unavailable": ReadonlyArray<DashboardUnavailable> };
 
+export type ReportTokens = { "input": number | null; "output": number | null; "reasoning": number | null; "cached": number | null; "total": number | null };
+
+export type ReportRequests = { "total": number; "success": number; "failed": number; "cancelled": number; "attempts": number; "errorRate": number | null; "lastHour": number | null };
+
+export type ReportLatency = { "count": number; "missingCount": number; "averageMs": number | null; "p50Ms": number | null; "p95Ms": number | null } | null;
+
+export type ReportTopError = { "class": string; "count": number } | null;
+
+export type ReportBucketRow = { "from": string; "to": string; "partial"?: boolean; "requests": number; "attempts": number; "success": number; "failed": number; "cancelled": number; "errorRate": number | null; "averageLatencyMs": number | null; "tokens": ReportTokens };
+
+export type ReportWindowAggregate = { "window": { "from": string; "to": string; "bucketSeconds": number; "bucketCount": number }; "requests": ReportRequests; "topError": ReportTopError; "latency": ReportLatency; "tokens": ReportTokens; "buckets": ReadonlyArray<ReportBucketRow> } | null;
+
+export type ReportDistribution = { "metric": string; "denominator": number; "rows": ReadonlyArray<{  }>; "other": {  } | null; "unattributed": {  } | null; "truncated": boolean; "groups": number };
+
+export type HistoricalReport = { "contractVersion": "grok-pool-historical-report/v1"; "preset": "1d" | "7d" | "30d" | null; "range": { "from": string; "to": string }; "timezone": "UTC"; "bucket": { "mode": "hour" | "six-hour" | "day"; "seconds": number; "count": number; "alignment": "UTC"; "halfOpen": boolean; "partial": string }; "summary": { "requests": ReportRequests; "topError": ReportTopError; "latency": ReportLatency; "tokens": ReportTokens; "accountsActive": { "count": number; "definition": { "rule": string } } }; "series": ReadonlyArray<ReportBucketRow>; "distributions": { "byAccount": ReportDistribution; "byModel": ReportDistribution; "bySession": ReportDistribution; "byRouteClass": ReportDistribution }; "comparison": { "canCompare": boolean; "earliestRetainedAt": string | null; "previous": ReportWindowAggregate }; "coverage": { "earliestRetainedAt": string | null; "truncated": boolean; "coveredFrom": string; "definition": string }; "sourceQuality": { "requests": string; "attempts": string; "tokens": string; "latency": string; "accountsActive": string; "cost": string }; "cost": null; "snapshotAt": string };
+
 export type CliConnection = { "contractVersion": string; "modelGateway": { "available": boolean; "origin": string | null; "chatCompletionsBaseUrl": string | null }; "recommendedEnv": { "name": "GROK_CLI_CHAT_PROXY_BASE_URL"; "value": string | null; "line": string | null } };
 
 export type Account = { "id": string; "label": string | null; "state": string; "health": string; "quota": SourceQuality; "revision": string };
@@ -111,6 +127,7 @@ export interface ManagementOperationMap {
   "getTransportHealth": { response: TransportHealth; body: never };
   "getUsage": { response: GenericPage; body: never };
   "getUsageAnalytics": { response: {  }; body: never };
+  "getHistoricalReport": { response: HistoricalReport; body: never };
 }
 
 export type ManagementOperationId = keyof ManagementOperationMap;
@@ -172,6 +189,7 @@ const operations = {
   "getTransportHealth": { method: "GET", route: "/transport/health" },
   "getUsage": { method: "GET", route: "/usage" },
   "getUsageAnalytics": { method: "GET", route: "/usage/analytics" },
+  "getHistoricalReport": { method: "GET", route: "/usage/report" },
 } as const;
 
 export class ManagementApiError extends Error {
