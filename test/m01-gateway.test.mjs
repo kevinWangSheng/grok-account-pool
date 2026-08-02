@@ -176,9 +176,18 @@ test('no eligible account and unsupported client fail closed with typed redacted
   const unavailable = await fetch(`${empty.proxyUrl}/responses`, { method: 'POST', headers: wrapperHeaders(identity), body: '{}' });
   assert.equal(unavailable.status, 503); assert.equal((await unavailable.json()).error.code, 'no-eligible-account');
   assert.equal(empty.store.sessionHistory(identity.conversationId).turns[0].state, 'failed');
+  // An unverified client build is served, not refused, so a CLI auto-update cannot take the pool
+  // down. With no account available it still fails on availability, never on the version.
   const headers = wrapperHeaders({ clientId: crypto.randomUUID(), conversationId: crypto.randomUUID() }); headers['x-grok-pool-client-version'] = '99.0.0';
-  const incompatible = await fetch(`${empty.proxyUrl}/responses`, { method: 'POST', headers, body: '{}' });
-  assert.equal(incompatible.status, 400); assert.equal((await incompatible.json()).error.code, 'protocol-incompatible');
+  const unverified = await fetch(`${empty.proxyUrl}/responses`, { method: 'POST', headers, body: '{}' });
+  assert.equal((await unverified.json()).error.code, 'no-eligible-account');
+
+  // Fail-closed stays available for anyone who wants it.
+  process.env.GROK_POOL_REJECT_UNVERIFIED_CLIENTS = '1';
+  try {
+    const rejected = await fetch(`${empty.proxyUrl}/responses`, { method: 'POST', headers: { ...wrapperHeaders({ clientId: crypto.randomUUID(), conversationId: crypto.randomUUID() }), 'x-grok-pool-client-version': '99.0.0' }, body: '{}' });
+    assert.equal(rejected.status, 400); assert.equal((await rejected.json()).error.code, 'protocol-incompatible');
+  } finally { delete process.env.GROK_POOL_REJECT_UNVERIFIED_CLIENTS; }
 });
 
 test('stateless auxiliary GETs pass through with swapped credentials and no turn, binding, or admission', async t => {
@@ -342,7 +351,7 @@ test('a session poll still reaches its owner while that owner is cooling', async
   assert.equal(fx.store.conversationUpstreamOwner(conversationId), owner, 'ownership is unchanged by polling');
 });
 
-test('wrapper identity takes precedence over native headers and unverified native versions fail closed', async t => {
+test('wrapper identity takes precedence over native headers, and an unverified native build is served', async t => {
   const fx = await fixture(t);
   const wrapperConversation = crypto.randomUUID(); const nativeConversation = crypto.randomUUID();
   const both = await fetch(`${fx.proxyUrl}/responses`, {
@@ -353,9 +362,10 @@ test('wrapper identity takes precedence over native headers and unverified nativ
   assert.equal(both.status, 200); await both.arrayBuffer();
   assert.notEqual(fx.store.sessionHistory(wrapperConversation), null);
   assert.equal(fx.store.sessionHistory(nativeConversation), null);
+  // An unverified native build is served rather than refused; the version is still recorded.
   const unverified = await fetch(`${fx.proxyUrl}/responses`, { method: 'POST', headers: nativeHeaders({ conversationId: crypto.randomUUID(), turnIdx: 1, version: '9.9.9' }), body: '{}' });
-  assert.equal(unverified.status, 400);
-  assert.equal((await unverified.json()).error.code, 'protocol-incompatible');
+  assert.equal(unverified.status, 200);
+  await unverified.arrayBuffer();
 });
 
 test('expired access token triggers a refresh and the request succeeds on the fresh credential', async t => {

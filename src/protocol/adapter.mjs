@@ -12,7 +12,7 @@ export const protocolContractVersion = 'grok-cli-pool-protocol/v1';
 // weeks, and src/runtime/routing.mjs already classifies the routes it added (/billing, /mcp/*).
 // Leaving it out meant the only verified way to run the current CLI was an env var, and a
 // restart without that var rejected every request with protocol-incompatible.
-const BASE_SUPPORTED_CLIENTS = ['0.2.93', '0.2.103', '0.2.106', '0.2.112'];
+const BASE_SUPPORTED_CLIENTS = ['0.2.93', '0.2.103', '0.2.106', '0.2.112', '0.2.118'];
 function supportedClients() {
   const extra = (process.env.GROK_POOL_SUPPORTED_CLIENTS ?? '')
     .split(',').map(value => value.trim()).filter(Boolean);
@@ -83,6 +83,15 @@ export function classifyProtocolRoute(rawUrl) {
   throw new Error('unsupported-protocol-route');
 }
 
+// An unverified build is a fact to report, not a reason to refuse service. Rejecting it meant
+// every CLI auto-update took the whole pool down — 400 protocol-incompatible on every request
+// until someone edited this list or set an env var, with no signal saying why. The owner's CLI
+// updated itself to 0.2.118 and the pool stopped serving it entirely.
+//
+// The protocol this pool speaks is the stable part (two credential headers, /responses, an SSE
+// passthrough); a new CLI build is far more likely to work than not. So unverified versions are
+// served and surfaced as `unverified` on the compatibility endpoint and in request events, where
+// the operator can see them. GROK_POOL_REJECT_UNVERIFIED_CLIENTS=1 restores fail-closed.
 export function compatibilityForClient(version) {
   if (version == null || version === 'unknown') {
     return Object.freeze({ status: 'unknown', action: 'warn-undetectable', reason: 'client-version-undetectable' });
@@ -90,7 +99,10 @@ export function compatibilityForClient(version) {
   if (supportedClients().has(version)) {
     return Object.freeze({ status: 'conditional', action: 'allow', reason: 'accepted-version-row' });
   }
-  return Object.freeze({ status: 'unsupported', action: 'reject', reason: 'client-version-unverified' });
+  if (process.env.GROK_POOL_REJECT_UNVERIFIED_CLIENTS === '1') {
+    return Object.freeze({ status: 'unsupported', action: 'reject', reason: 'client-version-unverified' });
+  }
+  return Object.freeze({ status: 'unverified', action: 'allow', reason: 'client-version-unverified' });
 }
 
 function eventId({ requestId, attemptId, eventType, sourceObservationId = null }) {
@@ -107,7 +119,7 @@ export function createProtocolEvent({
   validateRequestContext(context);
   if (!EVENT_TYPES.has(eventType)) throw new Error('invalid-protocol-event-type');
   if (attemptId !== null && !/^[0-9a-f-]{36}$/i.test(attemptId)) throw new Error('invalid-event-attemptId');
-  if (!compatibility || !['conditional', 'unsupported', 'unknown'].includes(compatibility.status)) {
+  if (!compatibility || !['conditional', 'unverified', 'unsupported', 'unknown'].includes(compatibility.status)) {
     throw new Error('invalid-event-compatibility');
   }
   assertSafeEventData(data);

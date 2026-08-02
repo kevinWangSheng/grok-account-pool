@@ -62,7 +62,10 @@ test('adapter rejects unknown routes, route mismatch, credentials, unsafe extens
   assert.throws(() => adaptProtocolRequest({ ...base, context: context({ routeClass: 'model-auxiliary' }) }), /route-class-mismatch/);
   assert.throws(() => adaptProtocolRequest({ ...base, headers: { 'x-secret-extension': 'value' } }), /credential-like/);
   assert.throws(() => adaptProtocolRequest({ ...base, headers: { 'x-unreviewed': 'value' } }), /unaccepted-extension/);
-  assert.throws(() => adaptProtocolRequest({ ...base, context: context({ clientVersion: { value: '9.9.9', source: 'fixture' } }) }), /unsupported-client/);
+  process.env.GROK_POOL_REJECT_UNVERIFIED_CLIENTS = '1';
+  try {
+    assert.throws(() => adaptProtocolRequest({ ...base, context: context({ clientVersion: { value: '9.9.9', source: 'fixture' } }) }), /unsupported-client/);
+  } finally { delete process.env.GROK_POOL_REJECT_UNVERIFIED_CLIENTS; }
   assert.deepEqual(compatibilityForClient(null), { status: 'unknown', action: 'warn-undetectable', reason: 'client-version-undetectable' });
 });
 
@@ -78,10 +81,31 @@ test('adapter classifies every accepted model and auxiliary route', () => {
   }
 });
 
+// A CLI that updates itself must never take the pool down. Rejecting unverified builds meant
+// every auto-update answered 400 to every request until someone edited the list — which is
+// exactly what happened when the owner's CLI moved to 0.2.118.
+test('an unverified client build is served and reported, not refused', () => {
+  assert.equal(compatibilityForClient('99.0.0').action, 'allow');
+  assert.equal(compatibilityForClient('99.0.0').status, 'unverified');
+  assert.equal(compatibilityForClient('99.0.0').reason, 'client-version-unverified');
+  // A verified build is still distinguishable from a merely-tolerated one.
+  assert.equal(compatibilityForClient('0.2.118').status, 'conditional');
+
+  // Fail-closed remains available for anyone who wants it.
+  const previous = process.env.GROK_POOL_REJECT_UNVERIFIED_CLIENTS;
+  process.env.GROK_POOL_REJECT_UNVERIFIED_CLIENTS = '1';
+  try {
+    assert.equal(compatibilityForClient('99.0.0').action, 'reject');
+    assert.equal(compatibilityForClient('0.2.118').action, 'allow');
+  } finally {
+    if (previous === undefined) delete process.env.GROK_POOL_REJECT_UNVERIFIED_CLIENTS;
+    else process.env.GROK_POOL_REJECT_UNVERIFIED_CLIENTS = previous;
+  }
+});
+
 test('supported client set accepts 0.2.103 and is env-extensible', () => {
   assert.equal(compatibilityForClient('0.2.93').action, 'allow');
   assert.equal(compatibilityForClient('0.2.103').action, 'allow');
-  assert.equal(compatibilityForClient('99.0.0').action, 'reject');
   const previous = process.env.GROK_POOL_SUPPORTED_CLIENTS;
   process.env.GROK_POOL_SUPPORTED_CLIENTS = '0.3.0, 0.3.1';
   try {

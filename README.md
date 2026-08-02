@@ -98,7 +98,12 @@ reached a running pool while every other suite was green.
 
 ## Compatibility
 
-Verified end-to-end against Grok CLI **0.2.93**, **0.2.103**, **0.2.106**, and **0.2.112**. The pool speaks the CLI's protocol directly, so a new CLI build may need its endpoints re-checked; extend the accepted set with `GROK_POOL_SUPPORTED_CLIENTS` once verified.
+Verified end-to-end against Grok CLI **0.2.93**, **0.2.103**, **0.2.106**, **0.2.112** and **0.2.118**.
+
+A CLI build outside that set is still served, and reported as `unverified` on the compatibility
+endpoint and in request events — the pool speaks the stable part of the protocol, so a self-updating
+CLI should never take the pool down. Add a build to the verified set with `GROK_POOL_SUPPORTED_CLIENTS`,
+or set `GROK_POOL_REJECT_UNVERIFIED_CLIENTS=1` to refuse unverified builds instead.
 
 ## Limitations
 

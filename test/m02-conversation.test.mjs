@@ -54,7 +54,12 @@ test('missing, duplicate, malformed, forged-operation, and unsupported-version i
   assert.throws(() => parseWrapperConversationIdentity({ ...headers(), 'x-grok-pool-client-id': [ids.client, ids.parent] }), /duplicate-wrapper-header/);
   assert.throws(() => parseWrapperConversationIdentity(headers('forged')), /invalid-wrapper-operation/);
   assert.throws(() => parseWrapperConversationIdentity({ ...headers(), 'x-grok-pool-conversation-id': 'default' }), /invalid-wrapper-conversation-id/);
-  assert.throws(() => createConversationRequest({ headers: { ...headers(), 'x-grok-pool-client-version': '9.9.9' }, requestId: ids.request, routeClass: 'model' }), /unsupported-client-version/);
+  // An unverified build is served by default; fail-closed is opt-in and still exact.
+  process.env.GROK_POOL_REJECT_UNVERIFIED_CLIENTS = '1';
+  try {
+    assert.throws(() => createConversationRequest({ headers: { ...headers(), 'x-grok-pool-client-version': '9.9.9' }, requestId: ids.request, routeClass: 'model' }), /unsupported-client-version/);
+  } finally { delete process.env.GROK_POOL_REJECT_UNVERIFIED_CLIENTS; }
+  assert.equal(createConversationRequest({ headers: { ...headers(), 'x-grok-pool-client-version': '9.9.9' }, requestId: ids.request, routeClass: 'model' }).identity.clientVersion, '9.9.9');
 });
 
 test('auxiliary signal correlates only through validated context and has no binding authority', () => {
@@ -96,7 +101,10 @@ test('native identity without a conversation id is ephemeral; malformed ids and 
   assert.equal(warmup.ephemeral, true);
   assert.equal(warmup.operation, 'new');
   assert.throws(() => parseNativeConversationIdentity(nativeHeaders({ 'x-grok-conv-id': 'not-a-uuid' })), /invalid-wrapper-conversation-id/);
-  assert.throws(() => createConversationRequest({ headers: nativeHeaders({ 'x-grok-client-version': '9.9.9' }), requestId: ids.request, routeClass: 'model' }), /unsupported-client-version/);
+  process.env.GROK_POOL_REJECT_UNVERIFIED_CLIENTS = '1';
+  try {
+    assert.throws(() => createConversationRequest({ headers: nativeHeaders({ 'x-grok-client-version': '9.9.9' }), requestId: ids.request, routeClass: 'model' }), /unsupported-client-version/);
+  } finally { delete process.env.GROK_POOL_REJECT_UNVERIFIED_CLIENTS; }
   const { identity, context } = createConversationRequest({ headers: nativeHeaders(), requestId: ids.request, routeClass: 'model' });
   assert.equal(identity.source, 'native');
   assert.equal(context.clientVersion.source, 'request-header');
