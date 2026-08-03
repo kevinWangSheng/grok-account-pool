@@ -181,8 +181,10 @@ export class AssembledRequestGateway {
           selectedCredential: { authorization: `Bearer ${accessToken}`, tokenAuth: this.tokenAuth },
           now: () => this.now().toISOString(),
         });
-      } catch {
-        throw new GatewayError('protocol-incompatible', 'protocol request is incompatible', { status: 400 });
+      } catch (cause) {
+        // Carry the adapter's reason. Swallowing it is why a rejected header reached the CLI as a
+        // bare "unknown error", with nothing in the record naming the header responsible.
+        throw new GatewayError('protocol-incompatible', `protocol request is incompatible: ${cause?.message ?? 'unknown'}`, { status: 400, details: { reason: cause?.message ?? 'unknown' } });
       }
       result = await transportProtocolResponse({
         target: `${this.upstreamBaseUrl}${adapted.wire.pathAndQuery}`,
@@ -341,8 +343,10 @@ export class AssembledRequestGateway {
             selectedCredential: { authorization: `Bearer ${accessToken}`, tokenAuth: this.tokenAuth },
             now: () => this.now().toISOString(),
           });
-        } catch {
-          throw new GatewayError('protocol-incompatible', 'protocol request is incompatible', { status: 400 });
+        } catch (cause) {
+          // Carry the adapter's reason. Swallowing it is why a rejected header reached the CLI as a
+          // bare "unknown error", with nothing in the record naming the header responsible.
+          throw new GatewayError('protocol-incompatible', `protocol request is incompatible: ${cause?.message ?? 'unknown'}`, { status: 400, details: { reason: cause?.message ?? 'unknown' } });
         }
         for (const event of adapted.events) ingest(event);
         result = await transportProtocolResponse({

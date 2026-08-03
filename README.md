@@ -107,6 +107,8 @@ or set `GROK_POOL_REJECT_UNVERIFIED_CLIENTS=1` to refuse unverified builds inste
 
 ## Limitations
 
+- Request headers the pool has not catalogued are forwarded to upstream and reported as
+  `unlistedHeaders` on the request event. Credential-like header names are still refused.
 - Identity is derived from the OAuth `id_token` claims without JWKS signature verification (labeled `derived`, not `authoritative`).
 - The `free-usage-exhausted` cooldown code is the free-tier signal; paid tiers may report exhaustion differently.
 - In wrapper-less (native) mode, resume/fork lineage is not tracked — every continued turn is recorded as `continue`. The CLI's identity-less warmup request (one per launch) is forwarded but not persisted.

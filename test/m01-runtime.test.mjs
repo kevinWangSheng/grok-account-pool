@@ -84,6 +84,41 @@ test('writer conflict is enforced across real processes', async t => {
   await next.release();
 });
 
+// A killed process leaves its lock behind. Nothing reclaimed it, so a SIGKILL — or a
+// `launchctl kickstart -k` — left the pool permanently unstartable, crash-looping under
+// KeepAlive until someone deleted the file by hand.
+test('a lease left by a dead process is reclaimed; one held by a live process is not', async t => {
+  const root = await temporaryDirectory(t);
+  const lockPath = path.join(root, '.writer.lock');
+
+  // A live holder still wins — that is what the lock is for.
+  const child = spawn(process.execPath, ['scripts/m01-lock-holder.mjs', root], { cwd: path.resolve('.'), stdio: ['ignore', 'pipe', 'pipe'] });
+  t.after(() => { if (child.exitCode === null) child.kill('SIGKILL'); });
+  const [chunk] = await once(child.stdout, 'data');
+  assert.equal(chunk.toString(), 'locked\n');
+  await assert.rejects(new DataDirectoryLease(root).acquire(), error => error.code === 'writer-conflict');
+
+  // SIGKILL leaves the file behind with a pid that no longer exists.
+  child.kill('SIGKILL');
+  await once(child, 'exit');
+  assert.ok(await fs.stat(lockPath).then(() => true, () => false), 'the killed process left its lock');
+
+  const reclaimed = await new DataDirectoryLease(root).acquire();
+  t.after(() => reclaimed.release());
+  await reclaimed.assertHeld();
+  assert.equal(JSON.parse(await fs.readFile(lockPath, 'utf8')).pid, process.pid);
+
+  // A lock naming a live process is never taken, even by a fresh instance.
+  await assert.rejects(new DataDirectoryLease(root).acquire(), error => error.code === 'writer-conflict');
+});
+
+test('an unreadable lease is treated as held rather than guessed away', async t => {
+  const root = await temporaryDirectory(t);
+  await fs.mkdir(root, { recursive: true });
+  await fs.writeFile(path.join(root, '.writer.lock'), 'not-json', { mode: 0o600 });
+  await assert.rejects(new DataDirectoryLease(root).acquire(), error => error.code === 'writer-conflict');
+});
+
 test('lifecycle starts dependencies in order and shuts down flush-stop in reverse before lease release', async t => {
   const root = await temporaryDirectory(t);
   await writeSchemaFixture(root, 6);

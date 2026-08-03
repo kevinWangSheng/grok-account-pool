@@ -61,7 +61,13 @@ test('adapter rejects unknown routes, route mismatch, credentials, unsafe extens
   const base = { context: context(), attemptId, method: 'POST', url: '/responses', selectedCredential: { authorization: 'selected', tokenAuth: 'marker' } };
   assert.throws(() => adaptProtocolRequest({ ...base, context: context({ routeClass: 'model-auxiliary' }) }), /route-class-mismatch/);
   assert.throws(() => adaptProtocolRequest({ ...base, headers: { 'x-secret-extension': 'value' } }), /credential-like/);
-  assert.throws(() => adaptProtocolRequest({ ...base, headers: { 'x-unreviewed': 'value' } }), /unaccepted-extension/);
+  // An unlisted, non-credential header is forwarded and reported, not rejected: refusing it
+  // broke every conversation the moment grok 0.2.118 added two new headers to /responses.
+  const unlisted = adaptProtocolRequest({ ...base, headers: { 'x-grok-doom-loop-check': 'on', 'x-brand-new': 'v' } });
+  assert.equal(unlisted.wire.headers['x-brand-new'], 'v', 'the unlisted header still reaches upstream');
+  assert.equal(unlisted.wire.headers['x-grok-doom-loop-check'], 'on');
+  const observed = unlisted.events.find(event => event.eventType === 'protocol.request.observed');
+  assert.deepEqual(observed.data.unlistedHeaders, ['x-brand-new'], 'only the unknown one is reported as unlisted');
   process.env.GROK_POOL_REJECT_UNVERIFIED_CLIENTS = '1';
   try {
     assert.throws(() => adaptProtocolRequest({ ...base, context: context({ clientVersion: { value: '9.9.9', source: 'fixture' } }) }), /unsupported-client/);

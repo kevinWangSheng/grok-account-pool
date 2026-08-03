@@ -44,6 +44,8 @@ const KNOWN_SAFE_REQUEST = new Set([
   // authentication; it is not a pool-owned credential, so it is forwarded verbatim like the
   // other correlation headers (listed here so it is not caught by the credential-like guard).
   'x-grok-client-mode', 'x-authenticateresponse',
+  // grok 0.2.118 additions, observed on /responses.
+  'x-compactions-remaining', 'x-grok-doom-loop-check',
 ]);
 const CREDENTIAL_LIKE = /(?:auth|cookie|credential|secret|token|api[-_]?key|private[-_]?key)/i;
 const EVENT_TYPES = new Set([
@@ -141,9 +143,18 @@ export function createProtocolEvent({
   return Object.freeze(event);
 }
 
+// A header the pool has not seen before is not a reason to refuse the request. The CLI would
+// have sent it straight to the same upstream without us, so forwarding it exposes nothing new,
+// while rejecting it breaks every conversation until someone edits this file — which is exactly
+// what grok 0.2.118 did by adding x-compactions-remaining and x-grok-doom-loop-check.
+//
+// Credential-like names are still refused: those are the ones that could leak an identity the
+// pool is supposed to be replacing, and the pool owns that swap. Unlisted names are forwarded
+// and reported on the request event so a new client build is visible rather than silent.
 function acceptedRequestHeaders(headers, acceptedExtensions) {
   const forwarded = {};
   const removed = [];
+  const unlisted = [];
   for (const [name, value] of lowerHeaders(headers)) {
     if (REQUEST_CREDENTIALS.has(name) || OWNED_IDENTITY.has(name) || REQUEST_HOP_BY_HOP.has(name)) {
       removed.push(name);
@@ -154,9 +165,10 @@ function acceptedRequestHeaders(headers, acceptedExtensions) {
       continue;
     }
     if (CREDENTIAL_LIKE.test(name)) throw new Error('rejected-credential-like-header');
-    throw new Error('unaccepted-extension-header');
+    forwarded[name] = value;
+    unlisted.push(name);
   }
-  return { forwarded, removed: [...new Set(removed)].sort() };
+  return { forwarded, removed: [...new Set(removed)].sort(), unlisted: [...new Set(unlisted)].sort() };
 }
 
 export function adaptProtocolRequest({
@@ -170,7 +182,7 @@ export function adaptProtocolRequest({
   if (compatibility.action === 'reject') throw new Error('unsupported-client-version');
   if (!selectedCredential?.authorization || !selectedCredential?.tokenAuth) throw new Error('missing-selected-credential');
   const accepted = new Set(acceptedExtensions.map(name => name.toLowerCase()));
-  const { forwarded, removed } = acceptedRequestHeaders(headers, accepted);
+  const { forwarded, removed, unlisted } = acceptedRequestHeaders(headers, accepted);
   forwarded.authorization = selectedCredential.authorization;
   forwarded['x-xai-token-auth'] = selectedCredential.tokenAuth;
   const url = new URL(rawUrl, 'http://protocol.local');
@@ -182,7 +194,7 @@ export function adaptProtocolRequest({
   };
   const requestEvent = createProtocolEvent({
     context, eventType: 'protocol.request.observed', compatibility, observedAt: now(),
-    data: { method, path: url.pathname, queryNames: [...url.searchParams.keys()].sort(), routeGroup: route.group, bodyBytes: wire.body?.length ?? 0, removedHeaders: removed },
+    data: { method, path: url.pathname, queryNames: [...url.searchParams.keys()].sort(), routeGroup: route.group, bodyBytes: wire.body?.length ?? 0, removedHeaders: removed, unlistedHeaders: unlisted },
   });
   const attemptEvent = createProtocolEvent({
     context, attemptId, eventType: 'protocol.attempt.started', compatibility, observedAt: now(),

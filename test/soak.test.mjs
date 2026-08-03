@@ -201,6 +201,42 @@ test('soak: a client that hangs up mid-stream is recorded as cancelled, and leak
   assert.equal(fx.store.rawForVerification("SELECT count(*) c FROM requests WHERE state IN ('admitted','running')")[0].c, 0, 'nothing is wedged mid-flight');
 });
 
+// The CLI adds headers between releases. 0.2.118 added x-compactions-remaining and
+// x-grok-doom-loop-check to /responses, and the allowlist rejected the whole request — every
+// conversation answered 400, and the reason was swallowed so the CLI printed "unknown error".
+// A header the pool has not seen must never be able to do that again.
+test('soak: a client that adds new headers keeps working, and the new names are visible', async t => {
+  const fx = await soakFixture(t);
+  const conversationId = crypto.randomUUID();
+  const response = await fetch(`${fx.proxyUrl}/responses`, {
+    method: 'POST',
+    headers: {
+      ...nativeHeaders({ conversationId, turnIdx: 1 }),
+      'x-compactions-remaining': '3',
+      'x-grok-doom-loop-check': 'enabled',
+      'x-header-from-a-future-release': 'whatever',
+    },
+    body: '{}',
+  });
+  assert.equal(response.status, 200, 'an unrecognised header does not fail the turn');
+  await response.arrayBuffer();
+  assert.equal(fx.store.rawForVerification("SELECT count(*) c FROM requests WHERE state='completed'")[0].c, 1);
+
+  // The genuinely new name is reported, so an operator can see a client build has moved.
+  const observed = fx.store.rawForVerification("SELECT payload_json FROM events WHERE event_type='protocol.request.observed' LIMIT 1")[0];
+  const unlistedHeaders = JSON.parse(observed.payload_json).data.protocolData.unlistedHeaders;
+  assert.deepEqual(unlistedHeaders, ['x-header-from-a-future-release']);
+
+  // A credential-like header is still refused — that guard is the one that matters.
+  const credential = await fetch(`${fx.proxyUrl}/responses`, {
+    method: 'POST',
+    headers: { ...nativeHeaders({ conversationId: crypto.randomUUID(), turnIdx: 1 }), 'x-session-secret': 'leak' },
+    body: '{}',
+  });
+  assert.equal(credential.status, 400);
+  assert.match((await credential.json()).error.code, /protocol-incompatible/);
+});
+
 test('soak: polling never depends on a turn being open, in flight, or finished', async t => {
   const fx = await soakFixture(t);
   const conversationId = crypto.randomUUID();

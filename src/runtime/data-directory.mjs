@@ -44,13 +44,38 @@ export class DataDirectoryLease {
     this.now = now;
   }
 
+  // A lock file outlives the process that made it if that process was killed rather than shut
+  // down. Nothing reclaimed it, so a hard kill left the pool permanently unstartable — and under
+  // launchd's KeepAlive that becomes a crash loop only a human deleting a file can end. The
+  // holder is always a process on this machine, so its liveness is directly checkable: if the
+  // recorded pid is gone, the lease is stale and this instance takes it. A live holder still
+  // wins, which is the property the lock exists for.
+  async #reclaimIfStale() {
+    let record;
+    try { record = JSON.parse(await fs.readFile(this.lockPath, 'utf8')); }
+    catch { return false; } // unreadable or truncated: treat as held, never guess
+    const pid = Number(record?.pid);
+    if (!Number.isInteger(pid) || pid <= 0) return false;
+    if (pid === process.pid) return false;
+    try { process.kill(pid, 0); return false; } // still running: the lease is genuinely held
+    catch (error) { if (error?.code !== 'ESRCH') return false; } // EPERM etc: assume held
+    await fs.rm(this.lockPath, { force: true });
+    return true;
+  }
+
   async acquire() {
     await fs.mkdir(this.dataDir, { recursive: true, mode: 0o700 });
     await fs.chmod(this.dataDir, 0o700);
     try { this.#handle = await fs.open(this.lockPath, 'wx', 0o600); }
     catch (error) {
-      if (error?.code === 'EEXIST') throw new RuntimeError('writer-conflict', 'data directory already has an authoritative writer');
-      throw new RuntimeError('writer-lock-failed', 'writer lease could not be acquired');
+      if (error?.code === 'EEXIST' && await this.#reclaimIfStale()) {
+        try { this.#handle = await fs.open(this.lockPath, 'wx', 0o600); }
+        catch { throw new RuntimeError('writer-conflict', 'data directory already has an authoritative writer'); }
+      } else if (error?.code === 'EEXIST') {
+        throw new RuntimeError('writer-conflict', 'data directory already has an authoritative writer');
+      } else {
+        throw new RuntimeError('writer-lock-failed', 'writer lease could not be acquired');
+      }
     }
     const record = { contractVersion: writerSchemaContractVersion, instanceId: this.instanceId, pid: process.pid, acquiredAt: this.now().toISOString() };
     await this.#handle.writeFile(`${JSON.stringify(record)}\n`);
