@@ -1381,6 +1381,54 @@ export class Phase2Store {
     return mapRow(this.#database.prepare('SELECT * FROM usage_observations WHERE id=?').get(id.toLowerCase()));
   }
 
+  // The account snapshot only needs the newest surviving observation per
+  // (scope, model, metric) — not the account's whole observation history, which
+  // grows on every proxied request and cost one synchronous page read per 1000
+  // rows to drag through JS.
+  //
+  // Distinct keys first, then one seek each: the key count is bounded by what the
+  // provider reports (14 today) while the history is not, and each seek rides
+  // quota_account_metric_idx instead of sorting the account's whole history the
+  // way a PARTITION BY would. Ordering repeats what the JS reduction did —
+  // observed_at, then id, descending. A key whose every row has been corrected
+  // yields no pick and drops out, as it did before.
+  latestQuotaObservationsPerMetric(accountId) {
+    uuid(accountId, 'accountId');
+    const id = accountId.toLowerCase();
+    const keys = this.#database.prepare('SELECT DISTINCT scope, model_id, metric FROM quota_observations WHERE account_id=?').all(id);
+    // The correction set is uncorrelated so it resolves once per seek instead of
+    // once per candidate row, and it is left unscoped by account on purpose: that
+    // reads straight off the correction_of_id unique index (nearly all NULL, so
+    // the scan finds nothing and stops), whereas adding account_id sends SQLite
+    // back to the table for every one of the account's rows. Same convention as
+    // latestQuotaLabel. A correction filed against another account's observation
+    // now hides it, which is what a correction is supposed to do.
+    const pick = this.#database.prepare(`SELECT scope, model_id, metric, numeric_value, unit, source, quality,
+        freshness_state, fresh_until, reset_at, capacity_class, observed_at
+      FROM quota_observations q
+      WHERE q.account_id=? AND q.scope=? AND coalesce(q.model_id,'')=? AND q.metric=?
+        AND q.id NOT IN (SELECT c.correction_of_id FROM quota_observations c WHERE c.correction_of_id IS NOT NULL)
+      ORDER BY q.observed_at DESC, q.id DESC LIMIT 1`);
+    return Object.freeze(keys.map(key => pick.get(id, key.scope, key.model_id ?? '', key.metric)).filter(Boolean).map(mapRow));
+  }
+
+  // Companion aggregate for the account snapshot: token totals per category plus
+  // the quality/freshness spread, grouped so the caller reduces a handful of rows
+  // instead of every usage observation the account ever recorded. valued_count
+  // separates "no numeric observation at all" (category total null) from a real
+  // zero, which SUM alone cannot express.
+  usageTotalsPerCategory(accountId) {
+    uuid(accountId, 'accountId');
+    const id = accountId.toLowerCase();
+    return Object.freeze(this.#database.prepare(`SELECT u.category, u.quality, u.freshness_state,
+        sum(u.token_count) AS token_total, count(*) AS observation_count,
+        sum(CASE WHEN u.token_count IS NULL THEN 0 ELSE 1 END) AS valued_count
+      FROM usage_observations u
+      WHERE u.account_id=?
+        AND u.id NOT IN (SELECT c.correction_of_id FROM usage_observations c WHERE c.correction_of_id IS NOT NULL)
+      GROUP BY u.category, u.quality, u.freshness_state`).all(id).map(mapRow));
+  }
+
   listQuotaObservations({ accountId = null, conversationId = null, modelId = undefined, provider = undefined, periodKind = undefined, observedFrom = null, observedTo = null, afterId = '', limit = 1000 } = {}) {
     boundedLimit(limit);
     const clauses = ['id > ?'];

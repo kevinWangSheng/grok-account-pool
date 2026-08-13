@@ -25,11 +25,6 @@ function activeLeaves(rows) {
   return rows.filter(row => !corrected.has(row.id));
 }
 
-function newest(left, right) {
-  return left === undefined || left.observed_at < right.observed_at
-    || left.observed_at === right.observed_at && left.id < right.id ? right : left;
-}
-
 function bounded(value, fallback = 100) {
   const parsed = value === undefined || value === null || value === '' ? fallback : Number(value);
   if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 1000) throw new AccountingQueryError('accounting-query-limit-invalid', 'accounting query limit must be between 1 and 1000');
@@ -122,25 +117,27 @@ export class AccountingQueryService {
       nextCursor: nextOffset < snapshot.items.length ? this.#cursor({ v: 1, resource, sid: snapshot.id, offset: nextOffset, exp: snapshot.expiresAt }) : null });
   }
 
+  // Read path behind every account list and dashboard render, which the UI polls
+  // every 5s. Both reductions belong in SQL: the observation tables grow on every
+  // proxied request, and pulling their full history through synchronous page reads
+  // blocked the shared event loop long enough to stall the CLI proxy as well.
   accountSnapshot(accountId) {
-    const quotas = activeLeaves(allPages(afterId => this.store.listQuotaObservations({ accountId, afterId, limit: 1000 })));
-    const usage = activeLeaves(allPages(afterId => this.store.listUsageObservations({ accountId, afterId, limit: 1000 })));
-    const latestByMetric = new Map();
-    for (const row of quotas) {
-      const key = `${row.scope}\0${row.model_id ?? ''}\0${row.metric}`;
-      latestByMetric.set(key, newest(latestByMetric.get(key), row));
-    }
-    const quota = [...latestByMetric.values()].sort((a, b) => a.metric.localeCompare(b.metric) || (a.model_id ?? '').localeCompare(b.model_id ?? '')).map(row => Object.freeze({
+    const quota = this.store.latestQuotaObservationsPerMetric(accountId).map(row => Object.freeze({
       metric: row.metric, scope: row.scope, model: row.model_id, value: row.numeric_value, unit: row.unit,
       source: row.source, quality: row.quality, freshness: row.freshness_state, observedAt: row.observed_at,
       freshUntil: row.fresh_until, resetAt: row.reset_at, capacityClass: row.capacity_class,
-    }));
+    // Scope closes the ordering: one metric name can appear under several scopes,
+    // and SQL row order is not a tiebreak worth depending on.
+    })).sort((a, b) => a.metric.localeCompare(b.metric) || (a.model ?? '').localeCompare(b.model ?? '') || a.scope.localeCompare(b.scope));
     const totals = {};
     const qualities = new Set();
     const freshness = new Set();
-    for (const row of usage) {
-      qualities.add(row.quality); freshness.add(row.freshness_state);
-      if (row.token_count !== null) totals[row.category] = (totals[row.category] ?? 0) + row.token_count;
+    let observationCount = 0;
+    for (const row of this.store.usageTotalsPerCategory(accountId)) {
+      qualities.add(row.quality); freshness.add(row.freshness_state); observationCount += row.observation_count;
+      // A category observed only without a token count stays null; any numeric
+      // observation for it wins, whichever group carries it.
+      if (row.valued_count > 0) totals[row.category] = (totals[row.category] ?? 0) + row.token_total;
       else if (!(row.category in totals)) totals[row.category] = null;
     }
     const newestQuota = [...quota].sort((a, b) => b.observedAt.localeCompare(a.observedAt));
@@ -150,7 +147,7 @@ export class AccountingQueryService {
     return Object.freeze({
       contractVersion: accountingQueryContractVersion,
       quota: Object.freeze(quota),
-      usage: Object.freeze({ totals: Object.freeze(totals), observationCount: usage.length, qualities: Object.freeze([...qualities].sort()), freshness: Object.freeze([...freshness].sort()) }),
+      usage: Object.freeze({ totals: Object.freeze(totals), observationCount, qualities: Object.freeze([...qualities].sort()), freshness: Object.freeze([...freshness].sort()) }),
       capacity: Object.freeze({ capacityClass: capacity.capacityClass, quality: capacity.quality, freshness: capacity.freshness, observedAt: capacity.observedAt, source: capacity.source, resetAt: capacity.resetAt ?? null }),
     });
   }
