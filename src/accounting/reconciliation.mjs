@@ -118,14 +118,6 @@ export class AccountingReconciler {
     return immutable({ accountId: accountId.toLowerCase(), modelId: modelId ?? null, category, quality: authoritativeInputs ? 'derived' : 'estimated', projectedAt, reason: 'linear-observed-rate', doesNotOverrideCapacity: true });
   }
 
-  // M07-T03 provider quota windows (E03/V03 restricted contract). Windowed rows carry
-  // period_start/reset_at; response-scoped rate-limit rows stay unwindowed. A reset
-  // rollover only ever appends a new window; prior periods are immutable history.
-  #providerQuotaLeaves(accountId, provider) {
-    const rows = pageAll(afterId => this.store.listQuotaObservations({ accountId, afterId, limit: 1000 }));
-    return leafRows(rows).filter(row => row.provider === provider);
-  }
-
   quotaCollectionStatus({ accountId, provider = 'grok-cli-oauth' } = {}) {
     const runs = pageAll(afterId => this.store.listQuotaCollectionRuns({ accountId, afterId, limit: 1000 }))
       .filter(run => run.provider === provider);
@@ -146,36 +138,36 @@ export class AccountingReconciler {
     return immutable({ accountId: accountId.toLowerCase(), provider, routes });
   }
 
+  // M07-T03 provider quota windows (E03/V03 restricted contract). Windowed rows carry
+  // period_start/reset_at; response-scoped rate-limit rows stay unwindowed. A reset
+  // rollover only ever appends a new window; prior periods are immutable history.
   quotaWindows({ accountId, provider = 'grok-cli-oauth', at = this.now().toISOString() } = {}) {
+    const account = accountId.toLowerCase();
     const nowMs = Date.parse(at);
-    const rows = this.#providerQuotaLeaves(accountId.toLowerCase(), provider);
-    const windowGroups = new Map();
-    const unwindowed = new Map();
     const metricView = row => ({
       value: row.numeric_value, unit: row.unit, label: row.label, source: row.source, quality: row.quality,
       freshness: effectiveFreshness(row, nowMs), observedAt: row.observed_at,
       freshUntil: row.fresh_until, resetAt: row.reset_at, capacityClass: row.capacity_class,
     });
-    const put = (map, key, row) => {
-      const existing = map.get(key);
-      if (!existing || `${row.observed_at}${row.id}` > `${existing.observed_at}${existing.id}`) map.set(key, row);
-    };
-    for (const row of rows) {
-      if (row.period_start === null) { put(unwindowed, row.metric, row); continue; }
-      const key = `${row.period_start}${row.reset_at ?? ''}`;
-      if (!windowGroups.has(key)) windowGroups.set(key, { periodStart: row.period_start, resetAt: row.reset_at, rows: [] });
-      windowGroups.get(key).rows.push(row);
+    // Windows are identified by the pair the rows carry; the concatenation is safe
+    // because both halves are fixed-width timestamps.
+    const groupKey = (periodStart, resetAt) => `${periodStart}${resetAt ?? ''}`;
+    const metricsByWindow = new Map();
+    for (const row of this.store.latestQuotaPerWindowMetric(account, provider)) {
+      const key = groupKey(row.period_start, row.reset_at);
+      if (!metricsByWindow.has(key)) metricsByWindow.set(key, new Map());
+      metricsByWindow.get(key).set(row.metric, row);
     }
-    const windows = [...windowGroups.values()].map(group => {
-      const metrics = new Map();
-      for (const row of group.rows) put(metrics, row.metric, row);
-      const periodKind = group.rows.find(row => row.period_kind !== null)?.period_kind ?? null;
-      const boundariesValid = group.resetAt === null || Date.parse(group.periodStart) < Date.parse(group.resetAt);
+    const unwindowed = new Map();
+    for (const row of this.store.latestQuotaPerWindowMetric(account, provider, { windowed: false })) unwindowed.set(row.metric, row);
+    const windows = this.store.quotaWindowSummaries(account, provider).map(summary => {
+      const metrics = metricsByWindow.get(groupKey(summary.period_start, summary.reset_at)) ?? new Map();
+      const boundariesValid = summary.reset_at === null || Date.parse(summary.period_start) < Date.parse(summary.reset_at);
       return {
-        periodKind, periodStart: group.periodStart, resetAt: group.resetAt,
+        periodKind: summary.period_kind, periodStart: summary.period_start, resetAt: summary.reset_at,
         boundariesValid,
         metrics: Object.fromEntries([...metrics.entries()].map(([metric, row]) => [metric, metricView(row)])),
-        observationCount: group.rows.length,
+        observationCount: summary.observation_count,
       };
     }).sort((a, b) => a.periodStart.localeCompare(b.periodStart) || (a.resetAt ?? '').localeCompare(b.resetAt ?? ''));
     windows.forEach((window, index) => {
@@ -236,22 +228,21 @@ export class AccountingReconciler {
     }
     const resetMs = Date.parse(currentWindow.resetAt);
     const startMs = Date.parse(currentWindow.periodStart);
-    const samples = this.#providerQuotaLeaves(account, provider)
-      .filter(row => row.metric === metric && row.period_start === currentWindow.periodStart && row.numeric_value !== null)
-      .sort((a, b) => a.observed_at.localeCompare(b.observed_at) || a.id.localeCompare(b.id));
-    const latest = samples.at(-1) ?? null;
+    // A constant rate needs the two ends and the sample count, not the samples.
+    const samples = this.store.quotaSampleBounds(account, provider, metric, currentWindow.periodStart);
+    const latest = samples.last;
     const prerequisites = {
       window: { satisfied: true },
       reset: resetMs > atMs ? { satisfied: true } : { satisfied: false, reason: 'reset-elapsed' },
-      samples: samples.length >= 2 ? { satisfied: true, count: samples.length } : { satisfied: false, count: samples.length, reason: 'insufficient-history' },
+      samples: samples.count >= 2 ? { satisfied: true, count: samples.count } : { satisfied: false, count: samples.count, reason: 'insufficient-history' },
       remaining: latest !== null && latest.numeric_value <= 100 ? { satisfied: true } : { satisfied: false, reason: 'remaining-unknown' },
     };
     const eligible = Object.values(prerequisites).every(prerequisite => prerequisite.satisfied);
     if (!eligible) {
       const reason = Object.values(prerequisites).find(prerequisite => !prerequisite.satisfied)?.reason ?? 'prerequisites-unmet';
-      return done({ eligible: false, quality: 'unknown', reason, sampleCount: samples.length, prerequisites, projectedExhaustionAt: null, pace: null });
+      return done({ eligible: false, quality: 'unknown', reason, sampleCount: samples.count, prerequisites, projectedExhaustionAt: null, pace: null });
     }
-    const first = samples[0];
+    const first = samples.first;
     const elapsedHours = (Date.parse(latest.observed_at) - Date.parse(first.observed_at)) / 3_600_000;
     const burnRate = elapsedHours > 0 ? (latest.numeric_value - first.numeric_value) / elapsedHours : 0;
     const remainingPercent = 100 - latest.numeric_value;
@@ -283,11 +274,11 @@ export class AccountingReconciler {
         absoluteReason: total !== null ? null : 'total-capacity-unknown',
       };
     }
-    const inputQualities = samples.map(row => row.quality);
-    if (currentWindow.metrics['subscription-credit.monthly.limit']) inputQualities.push(currentWindow.metrics['subscription-credit.monthly.limit'].quality);
-    const quality = inputQualities.every(value => value === 'authoritative') ? 'derived' : 'estimated';
+    const limitMetric = currentWindow.metrics['subscription-credit.monthly.limit'];
+    const authoritative = samples.allAuthoritative && (!limitMetric || limitMetric.quality === 'authoritative');
+    const quality = authoritative ? 'derived' : 'estimated';
     return done({
-      eligible: true, quality, reason, sampleCount: samples.length, prerequisites,
+      eligible: true, quality, reason, sampleCount: samples.count, prerequisites,
       samples: { firstObservedAt: first.observed_at, lastObservedAt: latest.observed_at },
       burnRatePercentPerHour: elapsedHours > 0 ? burnRate : null,
       usedPercent: latest.numeric_value,

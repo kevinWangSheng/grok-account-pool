@@ -8,23 +8,6 @@ export class AccountingQueryError extends Error {
   constructor(code, message) { super(message); this.name = 'AccountingQueryError'; this.code = code; }
 }
 
-function allPages(load) {
-  const rows = [];
-  let afterId = '';
-  do {
-    const page = load(afterId);
-    rows.push(...page);
-    afterId = page.at(-1)?.id ?? '';
-    if (page.length < 1000) break;
-  } while (true);
-  return rows;
-}
-
-function activeLeaves(rows) {
-  const corrected = new Set(rows.map(row => row.correction_of_id).filter(Boolean));
-  return rows.filter(row => !corrected.has(row.id));
-}
-
 function bounded(value, fallback = 100) {
   const parsed = value === undefined || value === null || value === '' ? fallback : Number(value);
   if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 1000) throw new AccountingQueryError('accounting-query-limit-invalid', 'accounting query limit must be between 1 and 1000');
@@ -61,8 +44,22 @@ export class AccountingQueryService {
     return this.pseudonymizer.forAccount(accountId);
   }
 
-  #activeUsage() { return activeLeaves(allPages(afterId => this.store.listUsageObservations({ afterId, limit: 1000 }))); }
-  #activeQuota() { return activeLeaves(allPages(afterId => this.store.listQuotaObservations({ afterId, limit: 1000 }))); }
+  // Filters as the store understands them, or null when the account handle names
+  // no stored account — the JS filter simply matched nothing in that case, so the
+  // caller returns an empty result rather than the error the resolver throws.
+  #storeFilters(filters) {
+    const resolved = {
+      conversationId: filters.session ? filters.session.toLowerCase() : null,
+      modelId: filters.model === undefined ? undefined : filters.model || null,
+      observedFrom: filters.observedFrom, observedTo: filters.observedTo,
+    };
+    if (!filters.account) return resolved;
+    try { return { ...resolved, accountId: this.#accountIdForHandle(filters.account) }; }
+    catch (error) {
+      if (error?.code === 'accounting-query-account-unknown') return null;
+      throw error;
+    }
+  }
 
   #filters({ account = null, model = undefined, session = null, observedFrom = null, observedTo = null } = {}) {
     const from = optionalTimestamp(observedFrom, 'observed-from'); const to = optionalTimestamp(observedTo, 'observed-to');
@@ -71,14 +68,6 @@ export class AccountingQueryService {
     if (session !== null && session !== '' && !/^[0-9a-f-]{36}$/i.test(session)) throw new AccountingQueryError('accounting-query-session-invalid', 'session filter is invalid');
     if (model !== undefined && model !== null && typeof model !== 'string') throw new AccountingQueryError('accounting-query-model-invalid', 'model filter is invalid');
     return Object.freeze({ account: account || null, model, session: session || null, observedFrom: from, observedTo: to });
-  }
-
-  #matches(row, filters) {
-    return (!filters.account || this.#account(row.account_id) === filters.account)
-      && (filters.model === undefined || row.model_id === (filters.model || null))
-      && (!filters.session || row.conversation_id === filters.session.toLowerCase())
-      && (!filters.observedFrom || row.observed_at >= filters.observedFrom)
-      && (!filters.observedTo || row.observed_at < filters.observedTo);
   }
 
   #cleanupSnapshots() {
@@ -164,9 +153,8 @@ export class AccountingQueryService {
   }
 
   page(input = {}) {
-    const filters = this.#filters(input);
-    const rows = this.#activeUsage().filter(row => this.#matches(row, filters))
-      .sort((a, b) => b.observed_at.localeCompare(a.observed_at) || b.id.localeCompare(a.id))
+    const filters = this.#filters(input); const scope = this.#storeFilters(filters);
+    const rows = (scope === null ? [] : this.store.listActiveUsageObservations(scope))
       .map(row => Object.freeze({ id: row.id, active: true, corrects: row.correction_of_id, account: this.#account(row.account_id), sessionId: row.conversation_id,
         requestId: row.request_id, attemptId: row.attempt_id, model: row.model_id, category: row.category, value: row.token_count, unit: 'tokens',
         source: row.source, quality: row.quality, freshness: row.freshness_state, observedAt: row.observed_at }));
@@ -177,36 +165,50 @@ export class AccountingQueryService {
     const filters = this.#filters(input); const requested = (input.groupBy || 'model').split(',').filter(Boolean);
     const allowed = new Set(['account', 'model', 'session']);
     if (!requested.length || requested.some(value => !allowed.has(value))) throw new AccountingQueryError('accounting-query-group-invalid', 'groupBy accepts account, model, and session');
-    const rows = this.#activeUsage().filter(row => this.#matches(row, filters)); const groups = new Map();
-    for (const row of rows) {
-      const dimensions = Object.fromEntries(requested.map(dimension => [dimension, dimension === 'account' ? this.#account(row.account_id) : dimension === 'model' ? row.model_id : row.conversation_id]));
-      const key = JSON.stringify(dimensions); if (!groups.has(key)) groups.set(key, { dimensions, rows: [] }); groups.get(key).rows.push(row);
+    const scope = this.#storeFilters(filters);
+    const buckets = scope === null ? [] : this.store.usageAnalyticsBuckets(scope);
+    // worstQuality/worstFreshness read only the set of values present, so one entry
+    // per bucket answers exactly what one entry per observation answered.
+    const groups = new Map(); let observationCount = 0;
+    for (const bucket of buckets) {
+      observationCount += bucket.observation_count;
+      const dimensions = Object.fromEntries(requested.map(dimension => [dimension, dimension === 'account' ? this.#account(bucket.account_id) : dimension === 'model' ? bucket.model_id : bucket.conversation_id]));
+      const key = JSON.stringify(dimensions);
+      if (!groups.has(key)) groups.set(key, { dimensions, categories: new Map() });
+      const categories = groups.get(key).categories;
+      if (!categories.has(bucket.category)) categories.set(bucket.category, { knownCount: 0, unknownCount: 0, total: 0, marks: [] });
+      const category = categories.get(bucket.category);
+      category.knownCount += bucket.known_count;
+      category.unknownCount += bucket.observation_count - bucket.known_count;
+      category.total += bucket.token_total ?? 0;
+      category.marks.push(bucket);
     }
     const series = [...groups.values()].sort((a, b) => JSON.stringify(a.dimensions).localeCompare(JSON.stringify(b.dimensions))).map(group => {
       const values = {};
-      for (const category of [...new Set(group.rows.map(row => row.category))].sort()) {
-        const categoryRows = group.rows.filter(row => row.category === category); const known = categoryRows.filter(row => row.token_count !== null);
-        values[category] = Object.freeze({ value: known.length ? known.reduce((sum, row) => sum + row.token_count, 0) : null, unit: 'tokens',
-          knownCount: known.length, unknownCount: categoryRows.length - known.length, quality: worstQuality(categoryRows), freshness: worstFreshness(categoryRows) });
+      for (const category of [...group.categories.keys()].sort()) {
+        const totals = group.categories.get(category);
+        values[category] = Object.freeze({ value: totals.knownCount ? totals.total : null, unit: 'tokens',
+          knownCount: totals.knownCount, unknownCount: totals.unknownCount, quality: worstQuality(totals.marks), freshness: worstFreshness(totals.marks) });
       }
       return Object.freeze({ dimensions: Object.freeze(group.dimensions), values: Object.freeze(values) });
     });
     return Object.freeze({ contractVersion: accountingQueryContractVersion, groupBy: Object.freeze(requested), series: Object.freeze(series),
-      observationCount: rows.length, quality: worstQuality(rows), freshness: worstFreshness(rows) });
+      observationCount, quality: worstQuality(buckets), freshness: worstFreshness(buckets) });
   }
 
   quotaHistory(input = {}) {
-    const filters = this.#filters(input);
-    const rows = this.#activeQuota().filter(row => this.#matches(row, filters))
-      .sort((a, b) => b.observed_at.localeCompare(a.observed_at) || b.id.localeCompare(a.id))
+    const filters = this.#filters(input); const scope = this.#storeFilters(filters);
+    // One read, not three: the quality and freshness summaries below used to
+    // re-scan and re-filter the whole table for each of them.
+    const matched = scope === null ? [] : this.store.listActiveQuotaObservations(scope);
+    const rows = matched
       .map(row => Object.freeze({ id: row.id, active: true, corrects: row.correction_of_id, account: this.#account(row.account_id), sessionId: row.conversation_id,
         model: row.model_id, scope: row.scope, metric: row.metric, value: row.numeric_value, unit: row.unit, source: row.source,
         quality: row.quality, freshness: row.freshness_state, capacityClass: row.capacity_class, observedAt: row.observed_at,
         freshUntil: row.fresh_until, resetAt: row.reset_at,
         provider: row.provider, periodKind: row.period_kind, periodStart: row.period_start, label: row.label, sourceFetchId: row.source_fetch_id }));
     const result = this.#page('quota', rows, filters, input);
-    return Object.freeze({ ...result, quality: worstQuality(this.#activeQuota().filter(row => this.#matches(row, filters))),
-      freshness: worstFreshness(this.#activeQuota().filter(row => this.#matches(row, filters))) });
+    return Object.freeze({ ...result, quality: worstQuality(matched), freshness: worstFreshness(matched) });
   }
 
   // M07-T03: provider quota windows, collection status and subscription-credit

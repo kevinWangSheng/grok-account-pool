@@ -1429,6 +1429,108 @@ export class Phase2Store {
       GROUP BY u.category, u.quality, u.freshness_state`).all(id).map(mapRow));
   }
 
+  // Provider quota windows, reduced the same way: the window count is bounded by
+  // how long the account has been collected (12 today) while the rows inside each
+  // window are not (993–5010 and climbing). The window itself only needs its row
+  // count and period kind, which one GROUP BY answers; period_kind never varies
+  // within a window, so max() returns what the JS "first non-null" scan returned.
+  quotaWindowSummaries(accountId, provider) {
+    uuid(accountId, 'accountId');
+    return Object.freeze(this.#database.prepare(`SELECT period_start, reset_at, count(*) AS observation_count,
+        max(period_kind) AS period_kind
+      FROM quota_observations
+      WHERE account_id=? AND provider=? AND period_start IS NOT NULL
+        AND id NOT IN (SELECT correction_of_id FROM quota_observations WHERE correction_of_id IS NOT NULL)
+      GROUP BY period_start, reset_at`).all(accountId.toLowerCase(), provider).map(mapRow));
+  }
+
+  // Newest surviving observation per (window, metric), and per metric alone for the
+  // unwindowed rows the provider reports without a period. Same distinct-keys-then-
+  // seek shape as latestQuotaObservationsPerMetric, and the same ordering the JS
+  // reduction used — observed_at, then id, descending.
+  latestQuotaPerWindowMetric(accountId, provider, { windowed = true } = {}) {
+    uuid(accountId, 'accountId');
+    const id = accountId.toLowerCase();
+    const periodClause = windowed ? 'period_start IS NOT NULL' : 'period_start IS NULL';
+    const keys = this.#database.prepare(`SELECT DISTINCT ${windowed ? 'period_start, reset_at, ' : ''}metric
+      FROM quota_observations WHERE account_id=? AND provider=? AND ${periodClause}`).all(id, provider);
+    const pick = this.#database.prepare(`SELECT id, metric, numeric_value, unit, label, source, quality, freshness_state,
+        fresh_until, reset_at, capacity_class, observed_at, period_start, period_kind
+      FROM quota_observations q
+      WHERE q.account_id=? AND q.provider=? AND q.metric=? AND ${windowed
+        ? 'q.period_start=? AND q.reset_at IS ?'
+        : 'q.period_start IS NULL'}
+        AND q.id NOT IN (SELECT c.correction_of_id FROM quota_observations c WHERE c.correction_of_id IS NOT NULL)
+      ORDER BY q.observed_at DESC, q.id DESC LIMIT 1`);
+    return Object.freeze(keys.map(key => (windowed
+      ? pick.get(id, provider, key.metric, key.period_start, key.reset_at)
+      : pick.get(id, provider, key.metric))).filter(Boolean).map(mapRow));
+  }
+
+  // A constant-rate projection reads four things off a metric's samples inside one
+  // window — how many there are, the first, the last, and whether every one of them
+  // was authoritative — so it asks for those rather than sorting every sample to
+  // look at both ends. allAuthoritative holds for an empty range, as .every() did.
+  quotaSampleBounds(accountId, provider, metric, periodStart) {
+    uuid(accountId, 'accountId');
+    const id = accountId.toLowerCase();
+    const where = `FROM quota_observations q
+      WHERE q.account_id=? AND q.provider=? AND q.metric=? AND q.period_start=? AND q.numeric_value IS NOT NULL
+        AND q.id NOT IN (SELECT c.correction_of_id FROM quota_observations c WHERE c.correction_of_id IS NOT NULL)`;
+    const parameters = [id, provider, metric, periodStart];
+    const columns = 'q.id, q.numeric_value, q.observed_at';
+    const bound = direction => mapRow(this.#database.prepare(`SELECT ${columns} ${where}
+      ORDER BY q.observed_at ${direction}, q.id ${direction} LIMIT 1`).get(...parameters));
+    const totals = this.#database.prepare(`SELECT count(*) AS value,
+      sum(CASE WHEN q.quality<>'authoritative' THEN 1 ELSE 0 END) AS inexact ${where}`).get(...parameters);
+    return Object.freeze({
+      count: totals.value,
+      allAuthoritative: (totals.inexact ?? 0) === 0,
+      first: bound('ASC'),
+      last: bound('DESC'),
+    });
+  }
+
+  // Filters and ordering for the observation list endpoints, pushed down so the
+  // caller stops reading both tables end to end and discarding most of what it
+  // read. Same predicate the JS filter applied, same order its comparator
+  // produced, and corrected rows drop out as they did.
+  #activeObservationsOrdered(table, { accountId = null, conversationId = null, modelId = undefined, observedFrom = null, observedTo = null } = {}) {
+    const clauses = [`o.id NOT IN (SELECT c.correction_of_id FROM ${table} c WHERE c.correction_of_id IS NOT NULL)`];
+    const parameters = [];
+    if (accountId !== null) { uuid(accountId, 'accountId'); clauses.push('o.account_id=?'); parameters.push(accountId.toLowerCase()); }
+    if (conversationId !== null) { uuid(conversationId, 'conversationId'); clauses.push('o.conversation_id=?'); parameters.push(conversationId.toLowerCase()); }
+    if (modelId !== undefined) { clauses.push(modelId === null ? 'o.model_id IS NULL' : 'o.model_id=?'); if (modelId !== null) parameters.push(modelId); }
+    if (observedFrom !== null) { timestamp(observedFrom, 'observedFrom'); clauses.push('o.observed_at>=?'); parameters.push(observedFrom); }
+    if (observedTo !== null) { timestamp(observedTo, 'observedTo'); clauses.push('o.observed_at<?'); parameters.push(observedTo); }
+    return Object.freeze(this.#database.prepare(`SELECT o.* FROM ${table} o WHERE ${clauses.join(' AND ')}
+      ORDER BY o.observed_at DESC, o.id DESC`).all(...parameters).map(mapRow));
+  }
+
+  listActiveUsageObservations(filters = {}) { return this.#activeObservationsOrdered('usage_observations', filters); }
+
+  listActiveQuotaObservations(filters = {}) { return this.#activeObservationsOrdered('quota_observations', filters); }
+
+  // Usage analytics grouped by every dimension the endpoint can ask for, plus the
+  // category/quality/freshness that its per-group reduction needs. The caller
+  // re-aggregates whichever subset it was asked for over a few thousand buckets
+  // rather than over every observation ever recorded.
+  usageAnalyticsBuckets({ accountId = null, conversationId = null, modelId = undefined, observedFrom = null, observedTo = null } = {}) {
+    const clauses = ['u.id NOT IN (SELECT c.correction_of_id FROM usage_observations c WHERE c.correction_of_id IS NOT NULL)'];
+    const parameters = [];
+    if (accountId !== null) { uuid(accountId, 'accountId'); clauses.push('u.account_id=?'); parameters.push(accountId.toLowerCase()); }
+    if (conversationId !== null) { uuid(conversationId, 'conversationId'); clauses.push('u.conversation_id=?'); parameters.push(conversationId.toLowerCase()); }
+    if (modelId !== undefined) { clauses.push(modelId === null ? 'u.model_id IS NULL' : 'u.model_id=?'); if (modelId !== null) parameters.push(modelId); }
+    if (observedFrom !== null) { timestamp(observedFrom, 'observedFrom'); clauses.push('u.observed_at>=?'); parameters.push(observedFrom); }
+    if (observedTo !== null) { timestamp(observedTo, 'observedTo'); clauses.push('u.observed_at<?'); parameters.push(observedTo); }
+    return Object.freeze(this.#database.prepare(`SELECT u.account_id, u.model_id, u.conversation_id, u.category, u.quality,
+        u.freshness_state, count(*) AS observation_count,
+        sum(CASE WHEN u.token_count IS NULL THEN 0 ELSE 1 END) AS known_count,
+        sum(u.token_count) AS token_total
+      FROM usage_observations u WHERE ${clauses.join(' AND ')}
+      GROUP BY u.account_id, u.model_id, u.conversation_id, u.category, u.quality, u.freshness_state`).all(...parameters).map(mapRow));
+  }
+
   listQuotaObservations({ accountId = null, conversationId = null, modelId = undefined, provider = undefined, periodKind = undefined, observedFrom = null, observedTo = null, afterId = '', limit = 1000 } = {}) {
     boundedLimit(limit);
     const clauses = ['id > ?'];
