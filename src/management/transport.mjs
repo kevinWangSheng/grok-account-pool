@@ -114,6 +114,11 @@ export function createManagementHandler({
     const abort = () => requestController.abort(new ManagementError('request-cancelled', 'management client disconnected', { status: 499 }));
     request.once('aborted', abort);
     let admission = null;
+    // Tracked separately from `admission`: the slot is taken before the runtime hands
+    // one out, and runtime.admit() throws when the runtime is not ready — which used to
+    // leave the slot counted and never returned. Eight of those and every management
+    // request 429s for the life of the process, with nothing in flight to explain it.
+    let admitted = false;
     let matchedOperation = null;
     let mutation = false;
     let mutationContext = null;
@@ -134,6 +139,7 @@ export function createManagementHandler({
       rateWindowCount += 1;
       if (active >= config.managementConcurrency) throw new ManagementError('management-overloaded', 'management concurrency limit reached', { details: { limit: config.managementConcurrency } });
       active += 1;
+      admitted = true;
       admission = runtime?.admit?.({ routeClass: 'management', signal: requestController.signal }) ?? { id: requestCorrelationId, signal: requestController.signal, finish() {} };
       const body = await readBody(request, config.managementBodyBytes);
       if (mutation) {
@@ -171,8 +177,9 @@ export function createManagementHandler({
       else response.destroy();
     } finally {
       clearTimeout(timer); request.off('aborted', abort);
+      // Return the slot before finish(): a throw out of finish() must not strand it.
+      if (admitted) { admitted = false; active -= 1; }
       admission?.finish?.();
-      if (admission) active -= 1;
     }
   };
 }

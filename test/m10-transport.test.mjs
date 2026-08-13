@@ -8,6 +8,7 @@ import test from 'node:test';
 import { createEndpointRegistry, loadManagementContract, validateContractFoundation } from '../src/management/contract.mjs';
 import { ManagementCursorCodec, stableFiltersHash } from '../src/management/cursor.mjs';
 import { RequestProtection } from '../src/management/protection.mjs';
+import { createManagementHandler } from '../src/management/transport.mjs';
 import { startPhase2Application } from '../src/runtime/application.mjs';
 import { InMemoryMasterKeyProvider } from '../src/security/key-provider.mjs';
 
@@ -183,4 +184,40 @@ test('management concurrency is independently bounded and startup collision clea
   }), error => error.code === 'EADDRINUSE');
   await assert.rejects(fs.stat(path.join(root, 'data', '.writer.lock')), error => error.code === 'ENOENT');
   await close(occupied); await close(upstream); await fs.rm(root, { recursive: true, force: true });
+});
+
+// A runtime that is not ready throws out of admit(). The concurrency slot is taken
+// before that call, so the failed admission has to give it back — otherwise the
+// limit is consumed by requests that never ran, and management 429s permanently
+// with nothing in flight.
+test('a management slot survives a runtime that refuses admission', async t => {
+  const refusing = { admit() { const error = new Error('runtime is not accepting work'); error.code = 'admission-closed'; throw error; } };
+  const handler = createManagementHandler({
+    origin: 'http://127.0.0.1:4790', runtime: refusing,
+    config: { requestTimeoutMs: 1_000, managementConcurrency: 2, managementBodyBytes: 1_048_576, managementRateLimit: 600, managementRateWindowMs: 60_000 },
+    protectionKey: 'm10-protection-key-32-bytes-long',
+  });
+  const server = http.createServer(handler);
+  const port = await listen(server);
+  t.after(() => close(server));
+  const url = `http://127.0.0.1:${port}/api/management/v1/compatibility`;
+
+  // Twice the limit: with the slot leaking, request 3 onward answers 429 instead.
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const response = await fetch(url);
+    assert.equal((await json(response)).code, 'admission-closed', `attempt ${attempt + 1} was not the admission failure`);
+  }
+
+  // And the counter is genuinely back at zero: a runtime that admits now serves.
+  const working = createManagementHandler({
+    origin: 'http://127.0.0.1:4790', runtime: null,
+    config: { requestTimeoutMs: 1_000, managementConcurrency: 1, managementBodyBytes: 1_048_576, managementRateLimit: 600, managementRateWindowMs: 60_000 },
+    protectionKey: 'm10-protection-key-32-bytes-long',
+  });
+  const second = http.createServer(working);
+  const secondPort = await listen(second);
+  t.after(() => close(second));
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    assert.equal((await fetch(`http://127.0.0.1:${secondPort}/api/management/v1/compatibility`)).status, 200);
+  }
 });
