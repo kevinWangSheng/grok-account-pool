@@ -6,6 +6,8 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { AccountingReconciler } from '../src/accounting/reconciliation.mjs';
+import { startPhase2Application } from '../src/runtime/application.mjs';
+import { InMemoryMasterKeyProvider } from '../src/security/key-provider.mjs';
 import { Phase2Store } from '../src/storage/store.mjs';
 
 /* Quota retention.
@@ -160,6 +162,49 @@ test('retention: corrections and the observations they withdraw are never compac
   fx.compact();
   const surviving = fx.store.rawForVerification('SELECT id FROM quota_observations WHERE id=? OR correction_of_id=?', target, target);
   assert.equal(surviving.length, 2, 'the withdrawn row and its correction both remain');
+});
+
+// The previous retention path was never wrong, only unreachable: runEventRetention has one
+// caller, a management handler that nothing invokes on a timer, and retention_runs held zero
+// rows after 20 days of production. A pass that only a test can reach prunes nothing.
+test('retention: the running application compacts on its own timer', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grok-pool-retention-runtime-'));
+  const dataDir = path.join(root, 'state');
+  const passes = [];
+  const application = await startPhase2Application({
+    config: {
+      dataDir, host: '127.0.0.1', modelPort: 0, managementPort: 0, schemaMinVersion: 6, schemaMaxVersion: 6,
+      requestTimeoutMs: 2000, idleStreamTimeoutMs: 1000, shutdownGraceMs: 1000, modelConcurrency: 4,
+      managementConcurrency: 2, modelBodyBytes: 1024, managementBodyBytes: 1024, headerBytes: 8192,
+      // Collection parked, compaction on a 25 ms clock: this test is about whether the runtime
+      // reaches the pass at all, not about how often it should.
+      quotaObservationIntervalMs: 3_600_000, quotaRetentionIntervalMs: 25,
+      quotaRetentionHorizonMs: 604_800_000, quotaRetentionBatchLimit: 2_000,
+    },
+    upstreamBaseUrl: 'http://127.0.0.1:1', keyProvider: new InMemoryMasterKeyProvider(),
+    pseudonymKey: 'retention-runtime-pseudonym-key-32', now: () => new Date(AT),
+    retentionLogger: summary => passes.push(summary),
+  });
+  t.after(async () => {
+    if (application.runtime.state !== 'stopped') await application.shutdown();
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
+  const accountId = application.store.createAccount({ upstreamIdentityHash: crypto.createHash('sha256').update('retention-runtime').digest('hex'), at: AT }).id;
+  application.store.transaction(() => { for (let tick = 0; tick < 20; tick += 1) collect(application.store, accountId, tick); });
+  const seeded = application.store.rawForVerification('SELECT count(*) c FROM quota_observations')[0].c;
+
+  const deadline = Date.now() + 5_000;
+  while (passes.length === 0 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
+  assert.ok(passes.length > 0, 'the application ran a compaction pass without being asked');
+  assert.ok(passes[0].deleted > 0, `the pass removed observations, got ${JSON.stringify(passes[0])}`);
+  assert.ok(application.store.rawForVerification('SELECT count(*) c FROM quota_observations')[0].c < seeded, 'the table shrank');
+
+  // And it stops when the application does, rather than outliving it against a closed store.
+  await application.shutdown();
+  const settled = passes.length;
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(passes.length, settled, 'the timer does not survive shutdown');
 });
 
 test('retention: repeated collection then compaction holds the table flat', async t => {
