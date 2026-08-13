@@ -374,6 +374,10 @@ export async function startProductionServer({ argv = process.argv.slice(2), env 
     accessLogger: accessLogPath
       ? ({ method, path: requestPath, status, durationMs }) => { accessLogStream.write(`${new Date().toISOString()} ${method} ${requestPath} ${status} ${durationMs}ms\n`); }
       : null,
+    // Quota compaction is a destructive pass over the owner's real observations, so every run
+    // that removes anything says so and how much. Silence means it found nothing to do.
+    retentionLogger: ({ deleted, windowsCompacted, unwindowedDeleted, remaining, cutoffAt }) =>
+      logInfo(`quota retention: removed ${deleted} observations (${windowsCompacted} closed windows, ${unwindowedDeleted} unwindowed) before ${cutoffAt}; ${remaining} retained`),
     managementSecretWriter: async ({ name, value }) => { if (name === 'oauth.clientSecret') await secretStore.write(value); },
     managementSecretConfigured: () => secretStore.configured(),
   });

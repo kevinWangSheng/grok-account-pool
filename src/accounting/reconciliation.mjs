@@ -37,10 +37,26 @@ function aggregateKey(row, dimensions) {
   return dimensions.map(dimension => row[dimension] ?? null).join('\u001f');
 }
 
+const WINDOW_CACHE_MAX_ENTRIES = 16;
+
+// Same validation rule the operational analytics cache uses (M08-T03), kept local rather
+// than imported so accounting does not take a dependency on observability for one comparison.
+function sameWatermarks(left, right) {
+  return left && right && Object.keys(right).every(key => left[key] === right[key]);
+}
+
 export class AccountingReconciler {
   constructor({ store, now = () => new Date() }) {
     this.store = store;
     this.now = now;
+    // Composing one dashboard asks for an account's windows twice: once for the quota
+    // section and once inside projectSubscriptionCredit, which needs the current window
+    // before it can project. `at` is part of the key, so an entry can only ever be returned
+    // for the instant it was computed at — the freshness and reset-elapsed judgements that
+    // quotaWindows makes against the clock are never replayed at a different one. The
+    // storage watermark covers the rest. LRU-bounded by account count, no TTL: a key that
+    // pins both the instant and the stored rows cannot go stale, it can only be evicted.
+    this.windowCache = new Map();
   }
 
   activeLedger() {
@@ -142,6 +158,22 @@ export class AccountingReconciler {
   // period_start/reset_at; response-scoped rate-limit rows stay unwindowed. A reset
   // rollover only ever appends a new window; prior periods are immutable history.
   quotaWindows({ accountId, provider = 'grok-cli-oauth', at = this.now().toISOString() } = {}) {
+    const key = `${accountId.toLowerCase()}${provider}${at}`;
+    const watermarks = this.store.quotaWatermarks?.() ?? null;
+    const cached = this.windowCache.get(key);
+    if (cached && watermarks && sameWatermarks(cached.watermarks, watermarks)) {
+      this.windowCache.delete(key); this.windowCache.set(key, cached); // LRU refresh
+      return cached.result;
+    }
+    const result = this.#computeQuotaWindows({ accountId, provider, at });
+    if (watermarks) {
+      this.windowCache.set(key, { watermarks, result });
+      while (this.windowCache.size > WINDOW_CACHE_MAX_ENTRIES) this.windowCache.delete(this.windowCache.keys().next().value);
+    }
+    return result;
+  }
+
+  #computeQuotaWindows({ accountId, provider, at }) {
     const account = accountId.toLowerCase();
     const nowMs = Date.parse(at);
     const metricView = row => ({

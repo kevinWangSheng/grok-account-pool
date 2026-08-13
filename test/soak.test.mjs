@@ -7,6 +7,8 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { AccountingLedger } from '../src/accounting/ledger.mjs';
+import { AccountingQueryService } from '../src/accounting/query-service.mjs';
+import { OperationalAnalyticsQuery } from '../src/observability/operational-analytics.mjs';
 import { AssembledRequestGateway } from '../src/runtime/gateway.mjs';
 import { CredentialVault } from '../src/security/credential-vault.mjs';
 import { InMemoryMasterKeyProvider } from '../src/security/key-provider.mjs';
@@ -118,7 +120,37 @@ async function soakFixture(t, { accountCount = 2 } = {}) {
     await fs.rm(root, { recursive: true, force: true });
   });
   const count = table => store.rawForVerification(`SELECT count(*) c FROM ${table}`)[0].c;
-  return { store, runtime, proxyUrl, upstreamCalls, count };
+  return { store, runtime, proxyUrl, upstreamCalls, count, accounts };
+}
+
+// The quota history a collector accumulates: every poll restates every billing cycle the
+// provider still remembers, closed ones included. Two weeks of it at the real 15-minute
+// interval is 25,200 rows — about half what the owner's pool was carrying when the CLI
+// stopped starting, and enough that a read which walks the table cannot hide.
+function seedQuotaHistory(store, accounts, { ticks = 1400 } = {}) {
+  const windows = [
+    { periodStart: '2026-05-01T00:00:00.000Z', resetAt: null },
+    { periodStart: '2026-06-01T00:00:00.000Z', resetAt: null },
+    { periodStart: '2026-07-01T00:00:00.000Z', resetAt: '2026-08-01T00:00:00.000Z' },
+  ];
+  store.transaction(() => {
+    for (let tick = 0; tick < ticks; tick += 1) {
+      const observedAt = new Date(Date.parse('2026-07-01T00:00:00.000Z') + tick * 900_000).toISOString();
+      for (const account of accounts) {
+        for (const window of windows) {
+          for (const [metric, value] of [['limit', 500], ['used', tick], ['used-percent', tick * 0.25]]) {
+            store.recordQuotaObservation({
+              id: crypto.randomUUID(), sourceObservationId: `${account.id}-${tick}-${metric}-${window.periodStart}`,
+              accountId: account.id, metric: `subscription-credit.monthly.${metric}`, numericValue: value,
+              unit: 'credits', source: 'provider-billing', quality: 'authoritative', freshnessState: 'fresh',
+              capacityClass: 'available', observedAt, provider: 'grok-cli-oauth', periodKind: 'billing-cycle',
+              periodStart: window.periodStart, resetAt: window.resetAt,
+            });
+          }
+        }
+      }
+    }
+  });
 }
 
 test('soak: a realistic CLI traffic mix records no failure it did not actually suffer', async t => {
@@ -235,6 +267,80 @@ test('soak: a client that adds new headers keeps working, and the new names are 
   });
   assert.equal(credential.status, 400);
   assert.match((await credential.json()).error.code, /protocol-incompatible/);
+});
+
+// The pool runs its control plane and its data plane on one thread, and node:sqlite is
+// synchronous, so any management read that scales with stored rows is a stall the proxy serves
+// nothing through. A dashboard tab left open in a browser is what found this: each snapshot
+// paged all 47,169 quota observations into JS, the CLI's two serial startup prefetches took
+// 16,740 ms and 16,513 ms against this proxy, and its 33 s bootstrap budget expired with a
+// black screen. Every other suite was green — none of them read the control plane while the
+// data plane was serving.
+test('soak: a dashboard left polling cannot stall the proxy past the CLI startup budget', async t => {
+  const fx = await soakFixture(t);
+  seedQuotaHistory(fx.store, fx.accounts);
+  const rows = fx.count('quota_observations');
+  assert.ok(rows > 5_000, `the history is worth reading, got ${rows} rows`);
+
+  const pseudonymizer = new AccountPseudonymizer('soak-pseudonym-key-32-bytes-long');
+  const operationalQuery = new OperationalAnalyticsQuery({ store: fx.store, now: () => new Date('2026-07-04T00:00:00.000Z') });
+  const accountingQuery = new AccountingQueryService({ store: fx.store, pseudonymizer, now: () => new Date('2026-07-04T00:00:00.000Z') });
+  const handles = fx.accounts.map(account => pseudonymizer.forAccount(account.id));
+  // What GET /api/management/v1/dashboard does with storage, in the same read snapshot it uses.
+  const dashboardRead = () => fx.store.readSnapshot(() => {
+    operationalQuery.summary({ timeframe: '7d' });
+    for (const handle of handles) {
+      accountingQuery.quotaWindows({ account: handle });
+      accountingQuery.quotaProjection({ account: handle });
+    }
+  });
+
+  let polling = true;
+  let polls = 0;
+  let slowestPollMs = 0;
+  const poller = (async () => {
+    while (polling) {
+      const started = process.hrtime.bigint();
+      dashboardRead();
+      slowestPollMs = Math.max(slowestPollMs, Number(process.hrtime.bigint() - started) / 1e6);
+      polls += 1;
+      await new Promise(resolve => setImmediate(resolve));
+    }
+  })();
+
+  // The traffic the CLI generates at startup: the auxiliary prefetches, then real turns.
+  const latencies = [];
+  const timed = async (label, run) => {
+    const started = process.hrtime.bigint();
+    const response = await run();
+    await response.arrayBuffer();
+    latencies.push({ label, ms: Number(process.hrtime.bigint() - started) / 1e6, status: response.status });
+    return response;
+  };
+  for (let round = 0; round < 6; round += 1) {
+    const conversationId = crypto.randomUUID();
+    for (const route of ['/v1/settings', '/v1/models', '/v1/user']) {
+      const response = await timed(route, () => fetch(`${fx.proxyUrl}${route}`, { headers: nativeHeaders({ conversationId }) }));
+      assert.equal(response.status, 200, route);
+    }
+    const turn = await timed('/responses', () => fetch(`${fx.proxyUrl}/responses`, { method: 'POST', headers: nativeHeaders({ conversationId, turnIdx: 1 }), body: '{}' }));
+    assert.equal(turn.status, 200);
+  }
+  polling = false;
+  await poller;
+
+  assert.ok(polls >= 6, `the dashboard was actually being read throughout, got ${polls} polls`);
+
+  // The bound is the client's, not ours. grok CLI 1.0.3 spends two serial early-settings
+  // prefetches inside a 33 s bootstrap budget, so ~16.5 s is the point at which the pool has
+  // consumed the client's entire startup allowance and the TUI stays black. One second is 16x
+  // clear of that, and it is not a number this passes for free: driving these same reads the
+  // way they worked before 6443126/8f9bca5 — paging the table into JS and reducing it — puts
+  // the slowest proxy call at 3,202 ms on this fixture, against 53-87 ms as it stands.
+  const slowest = latencies.reduce((worst, entry) => (entry.ms > worst.ms ? entry : worst));
+  assert.ok(slowest.ms < 1_000,
+    `slowest proxy call under dashboard load was ${slowest.label} at ${slowest.ms.toFixed(0)}ms `
+    + `(${polls} dashboard reads, slowest ${slowestPollMs.toFixed(0)}ms, ${rows} quota rows)`);
 });
 
 test('soak: polling never depends on a turn being open, in flight, or finished', async t => {

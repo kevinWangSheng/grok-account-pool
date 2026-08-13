@@ -553,6 +553,17 @@ export class Phase2Store {
     });
   }
 
+  // Quota-scoped consistency watermark. Deliberately not operationalWatermarks(): that one
+  // carries the store-wide mutation counter, which every proxied request bumps, so a quota
+  // cache validated against it would miss on every read taken while the pool is busy — the
+  // one moment the cache exists for. Quota state changes only when an observation is written
+  // or retention removes one, and max(rowid)+count sees both.
+  quotaWatermarks() {
+    const observations = this.#database.prepare('SELECT coalesce(max(rowid),0) AS latest, count(*) AS count FROM quota_observations').get();
+    const rollups = this.#database.prepare('SELECT coalesce(sum(compacted_count),0) AS compacted FROM quota_window_rollups').get();
+    return Object.freeze({ latest: observations.latest, count: observations.count, compacted: rollups.compacted });
+  }
+
   // Fixed M08-T03 active-session definition: active/draining binding or admitted/running turn,
   // with latest activity (conversation, binding, or turn update) inside [activityFrom,activityTo).
   operationalSessionCounts({ activityFrom, activityTo }) {
@@ -1434,14 +1445,21 @@ export class Phase2Store {
   // window are not (993–5010 and climbing). The window itself only needs its row
   // count and period kind, which one GROUP BY answers; period_kind never varies
   // within a window, so max() returns what the JS "first non-null" scan returned.
+  // observation_count adds back what retention compacted away (quota_window_rollups): the
+  // window's sample count is an operator-facing number about how often the cycle was
+  // observed, not about how many rows survive. The join is one row per window at most, so
+  // it cannot fan the GROUP BY out; max() reads it because it is constant within the group.
   quotaWindowSummaries(accountId, provider) {
     uuid(accountId, 'accountId');
-    return Object.freeze(this.#database.prepare(`SELECT period_start, reset_at, count(*) AS observation_count,
-        max(period_kind) AS period_kind
-      FROM quota_observations
-      WHERE account_id=? AND provider=? AND period_start IS NOT NULL
-        AND id NOT IN (SELECT correction_of_id FROM quota_observations WHERE correction_of_id IS NOT NULL)
-      GROUP BY period_start, reset_at`).all(accountId.toLowerCase(), provider).map(mapRow));
+    return Object.freeze(this.#database.prepare(`SELECT q.period_start, q.reset_at,
+        count(*) + coalesce(max(r.compacted_count),0) AS observation_count,
+        max(q.period_kind) AS period_kind
+      FROM quota_observations q
+      LEFT JOIN quota_window_rollups r ON r.account_id=q.account_id AND r.provider=q.provider
+        AND r.period_start=q.period_start AND r.reset_key=coalesce(q.reset_at,'')
+      WHERE q.account_id=? AND q.provider=? AND q.period_start IS NOT NULL
+        AND q.id NOT IN (SELECT correction_of_id FROM quota_observations WHERE correction_of_id IS NOT NULL)
+      GROUP BY q.period_start, q.reset_at`).all(accountId.toLowerCase(), provider).map(mapRow));
   }
 
   // Newest surviving observation per (window, metric), and per metric alone for the
@@ -1893,6 +1911,91 @@ export class Phase2Store {
       this.#database.prepare('INSERT INTO retention_runs(run_id,cutoff_at,considered_count,deleted_count,protected_count,executed_at) VALUES (?,?,?,?,?,?)')
         .run(runId.toLowerCase(), cutoffAt, considered, candidates.length, protectedCount, executedAt);
       return Object.freeze({ runId: runId.toLowerCase(), considered, deleted: candidates.length, protected: protectedCount, activeSnapshotHighWater: activeMax });
+    });
+  }
+
+  // Quota observations are collected on a timer, and the provider re-reports every billing
+  // cycle it still remembers on every poll — so a cycle that closed months ago still gains
+  // ~300 byte-identical rows a day per account, forever. That is the whole of the growth:
+  // 47k rows in 20 days, of which the closed cycles held 1 distinct value per 1,671 rows.
+  //
+  // Compaction keeps, inside a closed window, exactly the rows the read paths select: the
+  // newest per observation key (latestQuotaPerWindowMetric, latestQuotaObservationsPerMetric),
+  // the newest labelled row per metric (latestQuotaLabel), and the newest per quality
+  // (capacitySnapshot ranks by quality before recency). Everything else in that window is an
+  // interior duplicate no read can distinguish, and it goes.
+  //
+  // The newest window per (account, provider) is never compacted, and neither is the newest
+  // window that carries a reset — that pair is what quotaWindows calls `currentWindow`, and
+  // projectSubscriptionCredit reads its individual samples through quotaSampleBounds. Window
+  // age, not row age, decides: a closed cycle's rows are redundant no matter how recently the
+  // provider re-sent them, which is exactly the growth that a row-age cutoff would miss.
+  runQuotaRetention({ cutoffAt, executedAt, batchLimit = 5000, dryRun = false }) {
+    timestamp(cutoffAt, 'cutoffAt'); timestamp(executedAt, 'executedAt');
+    if (!Number.isSafeInteger(batchLimit) || batchLimit < 1 || batchLimit > 50_000) {
+      throw new StorageError('invalid-limit', 'quota retention batch limit must be between 1 and 50000');
+    }
+    const windowKey = alias => `${alias}account_id||char(31)||coalesce(${alias}provider,'')||char(31)||${alias}period_start||char(31)||coalesce(${alias}reset_at,'')`;
+    const newest = clause => `SELECT account_id||char(31)||coalesce(provider,'')||char(31)||max(period_start||char(31)||coalesce(reset_at,'')) AS window_key
+      FROM quota_observations WHERE period_start IS NOT NULL${clause} GROUP BY account_id, coalesce(provider,'')`;
+    const protectedWindows = this.#database.prepare(`${newest('')} UNION ${newest(' AND reset_at IS NOT NULL')}`).all().map(row => row.window_key);
+    // Corrections and their targets are never candidates: the correction chain is the record
+    // of what was withdrawn, and correction_of_id is a foreign key onto the row it replaces.
+    const keep = `SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY account_id, coalesce(provider,''), coalesce(period_start,''),
+          coalesce(reset_at,''), scope, coalesce(model_id,''), metric ORDER BY observed_at DESC, id DESC) AS pick_rank
+        FROM quota_observations WHERE correction_of_id IS NULL) WHERE pick_rank=1
+      UNION SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY account_id, metric ORDER BY observed_at DESC, id DESC) AS pick_rank
+        FROM quota_observations WHERE correction_of_id IS NULL AND label IS NOT NULL) WHERE pick_rank=1
+      UNION SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY account_id, metric, quality ORDER BY observed_at DESC, id DESC) AS pick_rank
+        FROM quota_observations WHERE correction_of_id IS NULL) WHERE pick_rank=1`;
+    const candidates = this.#database.prepare(`SELECT q.id, q.account_id, coalesce(q.provider,'') AS provider_key,
+        q.period_start, coalesce(q.reset_at,'') AS reset_key, q.observed_at
+      FROM quota_observations q
+      WHERE q.correction_of_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM quota_observations c WHERE c.correction_of_id=q.id)
+        AND ((q.period_start IS NOT NULL AND q.period_start < ?) OR (q.period_start IS NULL AND q.observed_at < ?))
+        AND (q.period_start IS NULL OR (${windowKey('q.')}) NOT IN (${protectedWindows.map(() => '?').join(',') || "''"}))
+        AND q.id NOT IN (${keep})
+      ORDER BY q.observed_at, q.id LIMIT ?`).all(cutoffAt, cutoffAt, ...protectedWindows, batchLimit);
+    const windows = new Map();
+    for (const row of candidates) {
+      if (row.period_start === null) continue;
+      const key = `${row.account_id}${row.provider_key}${row.period_start}${row.reset_key}`;
+      const window = windows.get(key) ?? { ...row, count: 0, through: '' };
+      window.count += 1;
+      if (row.observed_at > window.through) window.through = row.observed_at;
+      windows.set(key, window);
+    }
+    const summary = Object.freeze({
+      cutoffAt, executedAt, dryRun, deleted: candidates.length, windowsCompacted: windows.size,
+      unwindowedDeleted: candidates.filter(row => row.period_start === null).length,
+      remaining: this.#database.prepare('SELECT count(*) AS count FROM quota_observations').get().count - (dryRun ? 0 : candidates.length),
+    });
+    if (dryRun || !candidates.length) return summary;
+    return this.transaction(() => {
+      const rollup = this.#database.prepare(`INSERT INTO quota_window_rollups(account_id,provider,period_start,reset_key,compacted_count,compacted_through,updated_at)
+        VALUES (?,?,?,?,?,?,?) ON CONFLICT(account_id,provider,period_start,reset_key) DO UPDATE SET
+          compacted_count=compacted_count+excluded.compacted_count,
+          compacted_through=max(compacted_through,excluded.compacted_through),
+          updated_at=excluded.updated_at`);
+      for (const window of windows.values()) {
+        rollup.run(window.account_id, window.provider_key, window.period_start, window.reset_key, window.count, window.through, executedAt);
+      }
+      // Chunked so the statement stays inside SQLite's bound-parameter limit.
+      for (let index = 0; index < candidates.length; index += 500) {
+        const chunk = candidates.slice(index, index + 500);
+        this.#database.prepare(`DELETE FROM quota_observations WHERE id IN (${chunk.map(() => '?').join(',')})`).run(...chunk.map(row => row.id));
+      }
+      return summary;
+    });
+  }
+
+  quotaRetentionDiagnostics() {
+    const observations = this.#database.prepare('SELECT count(*) AS count,min(observed_at) AS oldest,max(observed_at) AS newest FROM quota_observations').get();
+    const rollups = this.#database.prepare('SELECT count(*) AS windows,coalesce(sum(compacted_count),0) AS compacted,max(updated_at) AS last_run FROM quota_window_rollups').get();
+    return Object.freeze({
+      observationCount: observations.count, oldestObservedAt: observations.oldest, newestObservedAt: observations.newest,
+      compactedWindows: rollups.windows, compactedObservations: rollups.compacted, lastCompactionAt: rollups.last_run,
     });
   }
 

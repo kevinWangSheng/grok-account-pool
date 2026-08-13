@@ -21,6 +21,15 @@ const defaults = Object.freeze({
   managementBodyBytes: 1024 * 1024,
   headerBytes: 64 * 1024,
   quotaObservationIntervalMs: 900_000,
+  // Quota compaction runs hourly and deletes at most 2,000 rows per pass, which measured
+  // 250-350 ms of synchronous SQLite work against the owner's 47k-row table and far less once
+  // the backlog is gone. The batch bound exists because this runs on the request thread: a
+  // pass that freed the whole backlog at once would block the proxy for ~4 s, which is the
+  // failure this work is removing, not repeating. The horizon keeps a week of samples in any
+  // window that closed recently; the current cycle is protected outright, whatever it says.
+  quotaRetentionIntervalMs: 3_600_000,
+  quotaRetentionHorizonMs: 604_800_000,
+  quotaRetentionBatchLimit: 2_000,
 });
 
 const integerKeys = new Set([
@@ -28,6 +37,7 @@ const integerKeys = new Set([
   'idleStreamTimeoutMs', 'shutdownGraceMs', 'modelConcurrency', 'managementConcurrency',
   'managementRateLimit', 'managementRateWindowMs',
   'modelBodyBytes', 'managementBodyBytes', 'headerBytes', 'quotaObservationIntervalMs',
+  'quotaRetentionIntervalMs', 'quotaRetentionHorizonMs', 'quotaRetentionBatchLimit',
 ]);
 const keys = new Set(Object.keys(defaults));
 const envKeys = Object.freeze({
@@ -39,6 +49,9 @@ const envKeys = Object.freeze({
   GROK_POOL_MANAGEMENT_RATE_LIMIT: 'managementRateLimit', GROK_POOL_MANAGEMENT_RATE_WINDOW_MS: 'managementRateWindowMs',
   GROK_POOL_MODEL_BODY_BYTES: 'modelBodyBytes', GROK_POOL_MANAGEMENT_BODY_BYTES: 'managementBodyBytes',
   GROK_POOL_HEADER_BYTES: 'headerBytes', GROK_POOL_QUOTA_OBSERVATION_INTERVAL_MS: 'quotaObservationIntervalMs',
+  GROK_POOL_QUOTA_RETENTION_INTERVAL_MS: 'quotaRetentionIntervalMs',
+  GROK_POOL_QUOTA_RETENTION_HORIZON_MS: 'quotaRetentionHorizonMs',
+  GROK_POOL_QUOTA_RETENTION_BATCH_LIMIT: 'quotaRetentionBatchLimit',
 });
 
 function apply(target, sources, values, source) {

@@ -62,12 +62,13 @@ export async function startPhase2Application({
   managementWebRoot = path.resolve('dist/web'),
   quotaCollector = null,
   accessLogger = null,
+  retentionLogger = null,
 } = {}) {
   if (!config || typeof upstreamBaseUrl !== 'string' || !upstreamBaseUrl || (typeof pseudonymKey !== 'string' && !Buffer.isBuffer(pseudonymKey)) || pseudonymKey.length < 16) {
     throw new TypeError('phase2 application configuration is incomplete');
   }
   let store = null; let vault = null; let server = null; let managementServer = null; let gateway = null; let sessions = null; let poolPolicyService = null; let schedulerService = null; let management = null;
-  let quotaTimer = null; let activeQuotaCollector = quotaCollector;
+  let quotaTimer = null; let retentionTimer = null; let activeQuotaCollector = quotaCollector;
   const module = {
     name: 'phase2-request-gateway',
     async start() {
@@ -125,6 +126,24 @@ export async function startPhase2Application({
         const quotaIntervalMs = Number.isSafeInteger(config.quotaObservationIntervalMs) && config.quotaObservationIntervalMs > 0 ? config.quotaObservationIntervalMs : 900_000;
         quotaTimer = setInterval(() => { void collectAll(); }, quotaIntervalMs);
         quotaTimer.unref();
+        // The collector above is the only unbounded writer in the pool: the provider re-reports
+        // every billing cycle it remembers on every poll, so quota_observations grew to 47k rows
+        // in 20 days and nothing ever pruned it. Every O(n) read of that table — the dashboard's
+        // among them — is a slower repeat of the same incident, so the pruning runs here, on the
+        // same clock the collection does.
+        const retentionIntervalMs = Number.isSafeInteger(config.quotaRetentionIntervalMs) && config.quotaRetentionIntervalMs > 0 ? config.quotaRetentionIntervalMs : 3_600_000;
+        const retentionHorizonMs = Number.isSafeInteger(config.quotaRetentionHorizonMs) && config.quotaRetentionHorizonMs > 0 ? config.quotaRetentionHorizonMs : 604_800_000;
+        const retentionBatchLimit = Number.isSafeInteger(config.quotaRetentionBatchLimit) && config.quotaRetentionBatchLimit > 0 ? config.quotaRetentionBatchLimit : 2_000;
+        const compactQuota = () => {
+          const executedAt = now();
+          const summary = store.runQuotaRetention({
+            cutoffAt: new Date(executedAt.getTime() - retentionHorizonMs).toISOString(),
+            executedAt: executedAt.toISOString(), batchLimit: retentionBatchLimit,
+          });
+          if (summary.deleted > 0) retentionLogger?.(summary);
+        };
+        retentionTimer = setInterval(() => { try { compactQuota(); } catch { /* a failed pass retries on the next tick */ } }, retentionIntervalMs);
+        retentionTimer.unref();
         // Lazily resolved so it reflects the actually-bound model port even when
         // config.modelPort is 0; the model server binds below before any request lands.
         const modelOrigin = () => {
@@ -177,6 +196,7 @@ export async function startPhase2Application({
         });
       } catch (error) {
         if (quotaTimer) { clearInterval(quotaTimer); quotaTimer = null; }
+        if (retentionTimer) { clearInterval(retentionTimer); retentionTimer = null; }
         await close(managementServer); managementServer = null;
         await close(server); server = null;
         vault?.close(); vault = null;
@@ -189,6 +209,7 @@ export async function startPhase2Application({
     async check() { return { ready: Boolean(store && vault && server?.listening && managementServer?.listening) }; },
     async stop() {
       if (quotaTimer) { clearInterval(quotaTimer); quotaTimer = null; }
+      if (retentionTimer) { clearInterval(retentionTimer); retentionTimer = null; }
       await close(managementServer); managementServer = null;
       await close(server); server = null;
       vault?.close(); vault = null;

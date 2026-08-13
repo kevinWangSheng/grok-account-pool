@@ -481,7 +481,25 @@ CREATE TABLE IF NOT EXISTS quota_collection_runs (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS quota_collection_runs_account_idx ON quota_collection_runs(account_id, observed_at, id);
 CREATE INDEX IF NOT EXISTS quota_collection_runs_run_idx ON quota_collection_runs(run_id, route, attempt);
-CREATE INDEX IF NOT EXISTS quota_window_observations_idx ON quota_observations(account_id, provider, period_kind, period_start, metric, observed_at, id);`;
+CREATE INDEX IF NOT EXISTS quota_window_observations_idx ON quota_observations(account_id, provider, period_kind, period_start, metric, observed_at, id);
+
+-- Retention rollup. Compaction drops a closed window's redundant interior samples but the
+-- window's observation count is reported to operators, so the dropped rows are counted here
+-- before they are deleted and quotaWindowSummaries adds the tally back. Without this the
+-- count would silently fall from "how often we sampled this cycle" to "how many rows we
+-- still hold", which is a different number with the same name.
+-- reset_key is coalesce(reset_at,''): a window is identified by the (period_start, reset_at)
+-- pair the rows carry, and NULLs do not compare equal inside a primary key.
+CREATE TABLE IF NOT EXISTS quota_window_rollups (
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  provider TEXT NOT NULL,
+  period_start TEXT NOT NULL,
+  reset_key TEXT NOT NULL,
+  compacted_count INTEGER NOT NULL CHECK (compacted_count >= 0),
+  compacted_through TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (account_id, provider, period_start, reset_key)
+) STRICT;`;
 
 // Column additions applied to pre-v6 stores by migrateStore; fresh stores receive the
 // same columns inline from the quota_observations CREATE TABLE above.
