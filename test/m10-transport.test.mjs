@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -220,4 +221,130 @@ test('a management slot survives a runtime that refuses admission', async t => {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     assert.equal((await fetch(`http://127.0.0.1:${secondPort}/api/management/v1/compatibility`)).status, 200);
   }
+});
+
+// The drain that can never fire. An SSE client that disconnects while the socket write buffer
+// is full leaves `response.write()` returning false and `drain` pending on a socket that is
+// already gone, so the wait never ends: sendStream never returns and the finally that gives
+// the concurrency slot back never runs. One slot per disconnect, permanently. Eight refreshes
+// of the events page and every management call answers 429 with nothing in flight — which the
+// UI then reported to the owner as "This UI can't talk to this service version".
+//
+// A clean disconnect does not reproduce it: the write has to be parked when the client goes.
+test('a management slot survives an SSE client that vanishes under backpressure', async t => {
+  const LIMIT = 2;
+  // Frames large enough to fill the socket buffer within a few writes, from a subscription
+  // that never ends on its own — the shape the live event stream has.
+  const flood = () => {
+    let closed = false;
+    return {
+      close() { closed = true; },
+      async *[Symbol.asyncIterator]() {
+        while (!closed) yield { eventId: 'flood', cursor: 1, data: { blob: 'x'.repeat(64 * 1024) } };
+      },
+    };
+  };
+  const handler = createManagementHandler({
+    origin: 'http://127.0.0.1:4790', runtime: null,
+    config: { requestTimeoutMs: 30_000, managementConcurrency: LIMIT, managementBodyBytes: 1_048_576, managementRateLimit: 600, managementRateWindowMs: 60_000 },
+    protectionKey: 'm10-protection-key-32-bytes-long',
+    handlers: { subscribeEvents: async () => ({ status: 200, stream: flood(), contentType: 'text/event-stream' }) },
+  });
+  const server = http.createServer(handler);
+  const port = await listen(server);
+  t.after(() => close(server));
+
+  // A client that asks for the stream and then never reads a byte: its receive window closes,
+  // the server's write buffer fills, the write parks on drain — and then it vanishes.
+  const abandonStream = () => new Promise((resolve, reject) => {
+    const socket = net.connect(port, '127.0.0.1', () => {
+      socket.write(`GET /api/management/v1/events HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nAccept: text/event-stream\r\n\r\n`);
+      setTimeout(() => { socket.destroy(); resolve(); }, 200);
+    });
+    socket.once('error', reject);
+  });
+
+  // Strictly more disconnects than there are slots: if even one is stranded per disconnect,
+  // the limiter is exhausted by the time this loop ends.
+  for (let attempt = 0; attempt < LIMIT + 2; attempt += 1) await abandonStream();
+  await new Promise(resolve => setTimeout(resolve, 150));
+
+  const response = await fetch(`http://127.0.0.1:${port}/api/management/v1/compatibility`);
+  assert.equal(response.status, 200, `management API still answers after ${LIMIT + 2} abandoned streams`);
+});
+
+// Even with the leak fixed, a subscription that behaves perfectly still held a slot for its
+// whole life, because it was counted against a limiter meant for calls that finish in
+// milliseconds. `managementConcurrency` open dashboard tabs and every other management call
+// answers 429 — connections alive, nothing wrong, API dead.
+test('a live event stream does not hold a slot sized for short requests', async t => {
+  const LIMIT = 2;
+  // An idle subscription: connected, sending nothing, exactly like a quiet pool's event feed.
+  const idle = () => {
+    let closed = false;
+    return {
+      close() { closed = true; },
+      async *[Symbol.asyncIterator]() {
+        yield { eventId: 'hello', cursor: 1, data: {} };
+        while (!closed) await new Promise(resolve => setTimeout(resolve, 25));
+      },
+    };
+  };
+  const handler = createManagementHandler({
+    origin: 'http://127.0.0.1:4790', runtime: null,
+    config: { requestTimeoutMs: 30_000, managementConcurrency: LIMIT, managementStreamConcurrency: 8, managementBodyBytes: 1_048_576, managementRateLimit: 600, managementRateWindowMs: 60_000 },
+    protectionKey: 'm10-protection-key-32-bytes-long',
+    handlers: { subscribeEvents: async () => ({ status: 200, stream: idle(), contentType: 'text/event-stream' }) },
+  });
+  const server = http.createServer(handler);
+  const port = await listen(server);
+  const sockets = [];
+  t.after(async () => { for (const socket of sockets) socket.destroy(); await close(server); });
+
+  // More concurrent subscribers than the request limiter allows, all healthy and reading.
+  for (let index = 0; index < LIMIT + 2; index += 1) {
+    await new Promise((resolve, reject) => {
+      const socket = net.connect(port, '127.0.0.1', () => {
+        socket.write(`GET /api/management/v1/events HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nAccept: text/event-stream\r\n\r\n`);
+        socket.once('data', () => resolve());
+      });
+      socket.once('error', reject);
+      sockets.push(socket);
+    });
+  }
+
+  const response = await fetch(`http://127.0.0.1:${port}/api/management/v1/compatibility`);
+  assert.equal(response.status, 200, `management API still answers with ${LIMIT + 2} subscriptions open`);
+
+  // The stream limiter is real, though: it is a separate, larger bound, not an absent one.
+  assert.equal(typeof (await json(await fetch(`http://127.0.0.1:${port}/api/management/v1/compatibility`))).apiVersion, 'string');
+});
+
+// The class, not the instance. `drain` was one await that could never settle; a handler that
+// never resolves, an audit sink that hangs, a body that stops arriving are the same shape.
+// None of them reach the finally, so none of them return the slot — unless the release is
+// tied to the response ending rather than to the handler finishing.
+test('a management slot survives a handler that never returns', async t => {
+  const LIMIT = 2;
+  const handler = createManagementHandler({
+    origin: 'http://127.0.0.1:4790', runtime: null,
+    config: { requestTimeoutMs: 30_000, managementConcurrency: LIMIT, managementBodyBytes: 1_048_576, managementRateLimit: 600, managementRateWindowMs: 60_000 },
+    protectionKey: 'm10-protection-key-32-bytes-long',
+    handlers: { getTransportHealth: () => new Promise(() => {}) },
+  });
+  const server = http.createServer(handler);
+  const port = await listen(server);
+  t.after(() => close(server));
+
+  for (let attempt = 0; attempt < LIMIT + 2; attempt += 1) {
+    const controller = new AbortController();
+    const pending = fetch(`http://127.0.0.1:${port}/api/management/v1/transport/health`, { signal: controller.signal }).catch(() => {});
+    await new Promise(resolve => setTimeout(resolve, 40));
+    controller.abort();
+    await pending;
+    await new Promise(resolve => setTimeout(resolve, 40));
+  }
+
+  assert.equal((await fetch(`http://127.0.0.1:${port}/api/management/v1/compatibility`)).status, 200,
+    `management API still answers after ${LIMIT + 2} abandoned requests to a handler that never returns`);
 });

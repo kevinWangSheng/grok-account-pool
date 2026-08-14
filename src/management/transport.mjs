@@ -28,6 +28,22 @@ function send(response, status, body, correlation, { contentType = 'application/
   response.end(bytes);
 }
 
+// A full socket buffer parks the next write until it drains. If the client disconnects while
+// it is parked, `drain` can never fire — the socket is gone — so waiting on it alone never
+// returns, and every caller above it is stranded with it. The wait ends on whichever comes
+// first: the buffer draining (true, keep writing) or the response going away (false, stop).
+function drained(response) {
+  return new Promise(resolve => {
+    const settle = outcome => {
+      response.off('drain', onDrain); response.off('close', onGone); response.off('error', onGone);
+      resolve(outcome);
+    };
+    function onDrain() { settle(true); }
+    function onGone() { settle(false); }
+    response.once('drain', onDrain); response.once('close', onGone); response.once('error', onGone);
+  });
+}
+
 async function sendStream(response, status, stream, correlation, { contentType = 'text/event-stream', headers = {}, afterResponse = null } = {}) {
   response.writeHead(status, {
     ...securityHeaders(correlation), 'content-type': `${contentType}; charset=utf-8`,
@@ -50,7 +66,7 @@ async function sendStream(response, status, stream, correlation, { contentType =
           : { kind: 'event', eventId: item?.eventId, correlation: item?.correlation, accountPseudonym: item?.accountPseudonym, data: item?.data ?? {} },
       });
       const frame = `${cursor == null ? '' : `id: ${cursor}\n`}data: ${payload}\n\n`;
-      if (!response.write(frame)) await new Promise(resolve => response.once('drain', resolve));
+      if (!response.write(frame) && !await drained(response)) break;
     }
     if (!response.destroyed) response.end();
   } finally { response.off('close', closeStream); stream?.close?.(); }
@@ -104,6 +120,7 @@ export function createManagementHandler({
   const protection = new RequestProtection({ key: protectionKey, origin, now });
   const allHandlers = { ...defaultHandlers({ contract, protection, runtime, productVersion }), ...handlers };
   let active = 0;
+  let activeStreams = 0;
   let rateWindowStarted = now().getTime();
   let rateWindowCount = 0;
 
@@ -119,6 +136,18 @@ export function createManagementHandler({
     // leave the slot counted and never returned. Eight of those and every management
     // request 429s for the life of the process, with nothing in flight to explain it.
     let admitted = false;
+    let streaming = false;
+    // The same 429 arrived a second way, and the finally block could not prevent it: an await
+    // inside the try that never settles never reaches the finally at all. A `drain` on a
+    // socket the client had already dropped did exactly that, one slot per disconnect,
+    // permanently. So the release is also tied to the response ending — the slot comes back
+    // when the client does, whatever the handler is still waiting on. Idempotent, so the
+    // normal path through the finally and this backstop cannot double-count.
+    const releaseSlots = () => {
+      if (admitted) { admitted = false; active -= 1; }
+      if (streaming) { streaming = false; activeStreams -= 1; }
+    };
+    response.once('close', releaseSlots);
     let matchedOperation = null;
     let mutation = false;
     let mutationContext = null;
@@ -158,8 +187,21 @@ export function createManagementHandler({
       const fields = schema && !result?.stream ? validateSchema(contract, schema, responseBody, 'response') : [];
       if (fields.length) throw new ManagementError('response-schema-violation', 'management handler response violates the canonical contract', { status: 500, fields });
       if (mutationContext) await auditSink?.(Object.freeze({ operationId: match.operation.operationId, outcome: 'committed', ...mutationContext }));
-      if (result?.stream) await sendStream(response, status, result.stream, requestCorrelationId, result);
-      else {
+      if (result?.stream) {
+        // A stream is not a request. It lives as long as the operator leaves the page open,
+        // so holding a slot from a limiter sized for calls that finish in milliseconds means
+        // `managementConcurrency` open tabs lock out every other management call — the same
+        // 429, just with the connections still alive to explain it. Streams are counted
+        // separately and far more generously, and the request deadline stops applying: a
+        // subscription that outlives requestTimeoutMs is doing its job, not hanging.
+        const streamLimit = config.managementStreamConcurrency ?? 32;
+        if (activeStreams >= streamLimit) throw new ManagementError('management-overloaded', 'management stream concurrency limit reached', { details: { limit: streamLimit } });
+        activeStreams += 1;
+        streaming = true;
+        clearTimeout(timer);
+        if (admitted) { admitted = false; active -= 1; }
+        await sendStream(response, status, result.stream, requestCorrelationId, result);
+      } else {
         if (result?.afterResponse) response.once('finish', result.afterResponse);
         send(response, status, responseBody, requestCorrelationId, result);
       }
@@ -176,9 +218,9 @@ export function createManagementHandler({
       if (!response.headersSent) send(response, error.status, problemDocument(error, requestCorrelationId), requestCorrelationId, { contentType: 'application/problem+json', headers: error.status === 405 && error.details.allowed ? { allow: error.details.allowed.join(', ') } : {} });
       else response.destroy();
     } finally {
-      clearTimeout(timer); request.off('aborted', abort);
-      // Return the slot before finish(): a throw out of finish() must not strand it.
-      if (admitted) { admitted = false; active -= 1; }
+      clearTimeout(timer); request.off('aborted', abort); response.off('close', releaseSlots);
+      // Return the slots before finish(): a throw out of finish() must not strand them.
+      releaseSlots();
       admission?.finish?.();
     }
   };

@@ -16,6 +16,10 @@ const defaults = Object.freeze({
   modelConcurrency: 32,
   managementConcurrency: 8,
   managementRateLimit: 600,
+  // Sized for open pages, not for calls: an SSE subscription is held for as long as an
+  // operator leaves a tab open, so it is counted here instead of against
+  // managementConcurrency, which exists to bound work that finishes in milliseconds.
+  managementStreamConcurrency: 32,
   managementRateWindowMs: 60_000,
   modelBodyBytes: 8 * 1024 * 1024,
   managementBodyBytes: 1024 * 1024,
@@ -35,7 +39,7 @@ const defaults = Object.freeze({
 const integerKeys = new Set([
   'modelPort', 'managementPort', 'schemaMinVersion', 'schemaMaxVersion', 'requestTimeoutMs',
   'idleStreamTimeoutMs', 'shutdownGraceMs', 'modelConcurrency', 'managementConcurrency',
-  'managementRateLimit', 'managementRateWindowMs',
+  'managementRateLimit', 'managementRateWindowMs', 'managementStreamConcurrency',
   'modelBodyBytes', 'managementBodyBytes', 'headerBytes', 'quotaObservationIntervalMs',
   'quotaRetentionIntervalMs', 'quotaRetentionHorizonMs', 'quotaRetentionBatchLimit',
 ]);
@@ -47,6 +51,7 @@ const envKeys = Object.freeze({
   GROK_POOL_IDLE_STREAM_TIMEOUT_MS: 'idleStreamTimeoutMs', GROK_POOL_SHUTDOWN_GRACE_MS: 'shutdownGraceMs',
   GROK_POOL_MODEL_CONCURRENCY: 'modelConcurrency', GROK_POOL_MANAGEMENT_CONCURRENCY: 'managementConcurrency',
   GROK_POOL_MANAGEMENT_RATE_LIMIT: 'managementRateLimit', GROK_POOL_MANAGEMENT_RATE_WINDOW_MS: 'managementRateWindowMs',
+  GROK_POOL_MANAGEMENT_STREAM_CONCURRENCY: 'managementStreamConcurrency',
   GROK_POOL_MODEL_BODY_BYTES: 'modelBodyBytes', GROK_POOL_MANAGEMENT_BODY_BYTES: 'managementBodyBytes',
   GROK_POOL_HEADER_BYTES: 'headerBytes', GROK_POOL_QUOTA_OBSERVATION_INTERVAL_MS: 'quotaObservationIntervalMs',
   GROK_POOL_QUOTA_RETENTION_INTERVAL_MS: 'quotaRetentionIntervalMs',

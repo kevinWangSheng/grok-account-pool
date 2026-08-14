@@ -278,7 +278,8 @@ function ControlRoom() {
   const [productVersion, setProductVersion] = useState<string | null>(null);
   const [poolSummary, setPoolSummary] = useState<string | null>(null);
   const [lastObserved, setLastObserved] = useState<string | null>(null);
-  const [gate, setGate] = useState<{ state: 'ok' } | { state: 'terminal' | 'permission-denied'; message: string }>({ state: 'ok' });
+  const [gate, setGate] = useState<{ state: 'ok' } | { state: 'terminal' | 'permission-denied' | 'retrying'; message: string }>({ state: 'ok' });
+  const [gateAttempt, setGateAttempt] = useState(0);
   const [live, setLive] = useState<LiveSnapshot>({ state: 'connecting', detail: '', cursor: null, events: [], eventCount: 0, auditNew: 0, accountsTick: 0, reconcileTick: 0 });
   const [oauth, setOauth] = useState<OAuthWorkflow | null>(() => readStoredWorkflow());
   const [attention, setAttention] = useState<{ count: number; loadedNote: boolean }>({ count: 0, loadedNote: false });
@@ -289,17 +290,26 @@ function ControlRoom() {
   // While the preference is auto, the resolved theme follows the OS live.
   useEffect(() => watchSystemTheme(), []);
 
-  // boot gate: contract/protection incompatibility is a terminal surface
+  // boot gate: only a real contract/version incompatibility is terminal. Every other failure
+  // used to land here too, so a service that was merely out of concurrency slots — answering
+  // 429 management-overloaded, retryable, self-clearing — told the owner their software
+  // versions did not match and to go upgrade something. A retryable failure gets a transient
+  // surface that retries itself instead.
   useEffect(() => {
     let cancelled = false;
+    let retry: number | null = null;
     loadMetadata().then(meta => { if (!cancelled) { setGate({ state: 'ok' }); setContractVersion(meta.registry.contractVersion); setProductVersion(meta.compatibility.productVersion); } }).catch(cause => {
       if (cancelled) return;
       const mapped = stateForError(cause);
       if (mapped.state === 'permission-denied') setGate({ state: 'permission-denied', message: mapped.message });
-      else setGate({ state: 'terminal', message: mapped.message });
+      else if (mapped.state === 'terminal') setGate({ state: 'terminal', message: mapped.message });
+      else {
+        setGate({ state: 'retrying', message: mapped.message });
+        retry = window.setTimeout(() => setGateAttempt(attempt => attempt + 1), 3_000);
+      }
     });
-    return () => { cancelled = true; };
-  }, []);
+    return () => { cancelled = true; if (retry !== null) window.clearTimeout(retry); };
+  }, [gateAttempt]);
 
   // Old-route deep links (301 semantics): resolve to the new home, keep the query string.
   useEffect(() => {
@@ -445,10 +455,15 @@ function ControlRoom() {
       <div className="app">
         <main>
           <div className="panel" data-surface="foundation" data-surface-state={gate.state} style={{ maxWidth: 560, margin: '48px auto' }}>
-            <StateBlock kind={gate.state} tone="bad" glyph="⛔"
-              title={gate.state === 'terminal' ? "This UI can't talk to this service version" : "This action isn't allowed right now"}
-              body={`${gate.message}${gate.state === 'terminal' ? ' This is final — upgrade the UI or the service so their versions match.' : ' Refresh to get a new request-protection token.'}`}
-              actions={gate.state === 'permission-denied' ? [{ label: 'Refresh', primary: true, onClick: () => location.reload() }] : undefined}
+            <StateBlock kind={gate.state} tone={gate.state === 'retrying' ? 'warn' : 'bad'} glyph={gate.state === 'retrying' ? '⏳' : '⛔'}
+              title={gate.state === 'terminal' ? "This UI can't talk to this service version"
+                : gate.state === 'retrying' ? 'The service is busy right now'
+                  : "This action isn't allowed right now"}
+              body={`${gate.message}${gate.state === 'terminal' ? ' This is final — upgrade the UI or the service so their versions match.'
+                : gate.state === 'retrying' ? ' Nothing is wrong with this page — retrying on its own.'
+                  : ' Refresh to get a new request-protection token.'}`}
+              actions={gate.state === 'permission-denied' ? [{ label: 'Refresh', primary: true, onClick: () => location.reload() }]
+                : gate.state === 'retrying' ? [{ label: 'Retry now', primary: true, onClick: () => setGateAttempt(attempt => attempt + 1) }] : undefined}
               provenance="getCompatibility · getProtection · getOpenApi" />
           </div>
         </main>
