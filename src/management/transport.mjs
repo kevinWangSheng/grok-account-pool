@@ -50,6 +50,12 @@ async function sendStream(response, status, stream, correlation, { contentType =
     'cache-control': 'no-store, no-transform', connection: 'keep-alive', ...headers,
   });
   response.flushHeaders?.();
+  // Open the body before the first event. A subscription resumed at the newest
+  // cursor sends nothing until the pool does something, and an EventSource that
+  // waits for body bytes before reporting `open` (Safari) would show that quiet
+  // stream as permanently connecting. Comment frames are ignored by every SSE
+  // client, so this costs the event contract nothing.
+  if (contentType === 'text/event-stream') response.write(': open\n\n');
   if (afterResponse) response.once('finish', afterResponse);
   const closeStream = () => stream?.close?.();
   response.once('close', closeStream);

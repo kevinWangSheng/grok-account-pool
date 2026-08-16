@@ -260,6 +260,10 @@ test('V3-01 preserves keyboard focus, reduced motion, deep links, and 200 percen
 test('V3-01 assembled cached navigation and initial live delivery remain inside Phase 3 thresholds', async ({ page }, testInfo) => {
   const started = Date.now();
   await page.goto('/');
+  // The stream tails live traffic rather than replaying the retained window, so
+  // an established subscription — not a delivered event — is what "live" means
+  // on a freshly loaded page.
+  await expect(page.locator('[data-surface="statusbar"] [data-live-state]')).toHaveAttribute('data-live-state', 'connected');
   await expect(page.locator('[data-surface="statusbar"] [data-live-state]')).toContainText(/evt \d+/);
   const initialLiveMs = Date.now() - started;
   expect(initialLiveMs).toBeLessThanOrEqual(500);

@@ -122,8 +122,11 @@ test('M10-V01 exercises assembled protected mutations, backup preflight and trut
 test('M10-V01 observes ordered durable SSE replay without privacy canaries', async t => {
   const { application, base } = await fixture(t); seed(application);
   const controller = new AbortController(); const response = await fetch(`${base}/events?cursor=0`, { signal: controller.signal });
-  assert.equal(response.status, 200); const reader = response.body.getReader(); const { value } = await reader.read(); controller.abort();
-  const frame = Buffer.from(value).toString('utf8'); assert.match(frame, /"type":"runtime\.request\.completed"/); assert.match(frame, /"version":"v1"/);
+  assert.equal(response.status, 200); const reader = response.body.getReader();
+  // The stream opens with a comment frame before any event; read past it.
+  let frame = ''; while (!frame.includes('data: ')) frame += Buffer.from((await reader.read()).value).toString('utf8');
+  controller.abort();
+  assert.match(frame, /"type":"runtime\.request\.completed"/); assert.match(frame, /"version":"v1"/);
   assert.equal(/credential|oauth[_-]state|access[_-]token|\/Users\//i.test(frame), false);
 });
 

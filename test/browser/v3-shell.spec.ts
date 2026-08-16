@@ -95,6 +95,24 @@ test('StatusBar shows live state, contract version, and last-sync fed by SSE', a
   await expect(page).toHaveURL(/\/audit$/);
 });
 
+test('holes in the live cursor sequence are ordering, not loss', async ({ page }) => {
+  await page.goto('/?fixture=sparse-cursors');
+  const liveState = page.locator('[data-surface="statusbar"] [data-live-state]');
+  await expect(liveState).toHaveAttribute('data-live-state', 'connected');
+  await expect(page.locator('[data-last-sync]')).not.toHaveAttribute('data-last-sync', '');
+  // The stream ticks every 400ms with a fresh hole in the sequence. Retention
+  // makes those holes permanent, so none of them may raise a reconciliation
+  // banner or drop the connection.
+  await page.waitForTimeout(1_500);
+  await expect(page.locator('.live-banner')).toHaveCount(0);
+  await expect(liveState).toHaveAttribute('data-live-state', 'connected');
+});
+
+test('a service-announced stream gap still raises the reconciliation banner', async ({ page }) => {
+  await page.goto('/?fixture=live-gap');
+  await expect(page.locator('.live-banner')).toContainText('Live updates gap');
+});
+
 for (const theme of ['light', 'dark'] as const) {
   test(`axe: shell has no serious/critical violations (${theme})`, async ({ page }) => {
     await page.addInitScript(t => localStorage.setItem('grok-pool.theme', t), theme);

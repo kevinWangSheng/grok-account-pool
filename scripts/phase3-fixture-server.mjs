@@ -797,6 +797,19 @@ async function api(request, response, url) {
     if (state === 'live-gap') { response.write(frame(0, 'runtime.request.completed')); response.write(frame(2, 'stream.gap')); }
     else if (state === 'live-duplicate') { response.write(frame(0, 'runtime.request.completed')); response.write(frame(0, 'runtime.request.completed')); response.write(frame(1, 'account.authorization.changed', { accountPseudonym: 'acct-8b16f0a9c2d3e415', data: { previousState: 'refreshing', newState: 'authorized' } })); }
     else if (state === 'live-overflow') { response.write(frame(0, 'runtime.request.completed')); response.write(frame(1, 'stream.overflow')); }
+    else if (state === 'sparse-cursors') {
+      // Real cursors are event row identities, not a dense counter: retention
+      // deletes events and leaves permanent holes behind. Reproduce that shape
+      // so the client is held to "ordered", not "contiguous".
+      const opening = [0, 3, 9, 40];
+      opening.forEach((sequence, index) => response.write(frame(sequence, index === 0 ? 'runtime.request.completed' : 'audit.mutation', { data: { action: 'settings.update', actorType: 'operator' } })));
+      let sequence = opening.at(-1);
+      const interval = setInterval(() => {
+        sequence += 7;
+        response.write(frame(sequence, 'audit.mutation', { data: { action: 'settings.update', actorType: 'operator' } }));
+      }, 400);
+      response.on('close', () => clearInterval(interval));
+    }
     else {
       const base = cursor ? Number(cursor.split('-').at(-1) ?? 0) + 1 : 0;
       const events = [

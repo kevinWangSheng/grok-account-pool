@@ -45,7 +45,9 @@ import type {
 const base = '/api/management/v1';
 const CACHE_LIMIT = 4;
 const CACHE_TTL_MS = 30_000;
-const LIVE_BACKLOG_LIMIT = 32;
+const LIVE_BURST_LIMIT = 256;
+const LIVE_BURST_WINDOW_MS = 1_000;
+const LIVE_RECONNECT_MAX_MS = 5_000;
 
 export function fixtureName(): string | null {
   return new URLSearchParams(location.search).get('fixture');
@@ -847,10 +849,12 @@ function liveEvent(event: ManagementEvent): LiveEvent {
 export class LiveCoordinator {
   private stream: EventSource | null = null;
   private reconnectTimer: number | null = null;
-  private queue: ManagementEvent[] = [];
+  private burstStartedAt = 0;
+  private burstCount = 0;
+  private attempt = 0;
   private lastSequence = -1;
   private cursor: string | null = null;
-  private resumeAtLatest = false;
+  private everOpened = false;
   private stopped = false;
   constructor(private readonly handlers: {
     state: (state: LiveConnectionState, detail?: string) => void;
@@ -862,32 +866,66 @@ export class LiveCoordinator {
     if (this.stopped) return;
     this.handlers.state(this.cursor ? 'retrying' : 'connecting');
     const query = new URLSearchParams();
-    // Replay from the beginning of the retained window on first connection so
-    // a freshly loaded UI reaches an observed live state instead of waiting
-    // indefinitely for the next publication.
-    if (!this.resumeAtLatest) query.set('cursor', this.cursor ?? '0');
+    // No cursor means "start at the newest event", which is what a freshly
+    // loaded UI wants: tail live traffic instead of replaying — and re-rendering
+    // — the whole retained window before the first new publication.
+    if (this.cursor) query.set('cursor', this.cursor);
     const fixture = fixtureName(); if (fixture) query.set('fixture', fixture);
     this.stream = new EventSource(`${base}/events?${query}`);
-    this.stream.onopen = () => { this.resumeAtLatest = false; this.handlers.state('live'); };
+    this.stream.onopen = () => {
+      this.handlers.state('live');
+      // A cursorless subscription tails the newest event, so re-establishing one
+      // after a drop skips whatever the pool published during the outage — the
+      // server replays a gap only when asked with a cursor. Refresh the
+      // snapshots; the first-ever subscription just fetched them and needs no
+      // second pass.
+      if (this.everOpened && this.cursor === null) this.handlers.reconcile('gap');
+      this.everOpened = true;
+    };
     this.stream.onmessage = message => {
       let event: ManagementEvent;
       try { event = JSON.parse(message.data) as ManagementEvent; } catch { this.reconcile('gap'); return; }
       if (!Number.isSafeInteger(event.sequence) || typeof event.cursor !== 'string') { this.reconcile('gap'); return; }
       if (event.type === 'stream.gap') { this.cursor = event.cursor; this.reconcile('gap'); return; }
       if (event.type === 'stream.overflow') { this.cursor = event.cursor; this.reconcile('overflow'); return; }
+      // Sequences identify event rows, so they are ordered but not dense —
+      // retention leaves permanent holes. A forward jump is normal; only the
+      // service knows when events were actually lost, and it says so with
+      // stream.gap/stream.overflow. Row ids are global, not per-connection, so
+      // the high-water mark survives reconnects and silently drops the overlap
+      // a resumed stream may legally resend.
       if (event.sequence <= this.lastSequence) return;
-      if (this.lastSequence >= 0 && event.sequence !== this.lastSequence + 1) { this.reconcile('gap'); return; }
-      if (this.queue.length >= LIVE_BACKLOG_LIMIT) { this.resumeAtLatest = true; this.reconcile('overflow'); return; }
-      this.queue.push(event); this.lastSequence = event.sequence; this.cursor = event.cursor;
+      // Dropping the cursor makes "resume at the latest event" survive however
+      // many reconnect attempts it takes to get there; a flag cleared on open
+      // would forget that intent if the tail connection died before delivering.
+      if (this.bursting()) { this.cursor = null; this.reconcile('overflow'); return; }
+      this.lastSequence = event.sequence; this.cursor = event.cursor; this.attempt = 0;
       this.handlers.event(liveEvent(event)); this.handlers.state('live');
-      window.requestAnimationFrame(() => { this.queue = []; });
     };
-    this.stream.onerror = () => { this.stream?.close(); if (!this.stopped) { this.handlers.state('disconnected'); this.reconnectTimer = window.setTimeout(() => this.connect(), this.reconnectMs); } };
+    this.stream.onerror = () => { this.stream?.close(); if (!this.stopped) { this.handlers.state('disconnected'); this.reconnect(); } };
+  }
+  // More than LIVE_BURST_LIMIT events inside one window means the UI cannot keep
+  // up and is better off reconciling from a snapshot. Measured on the clock, not
+  // per animation frame: frames stop being served in a hidden tab, where the
+  // frame-based count could only ever grow.
+  private bursting(): boolean {
+    const now = Date.now();
+    if (now - this.burstStartedAt >= LIVE_BURST_WINDOW_MS) { this.burstStartedAt = now; this.burstCount = 0; }
+    this.burstCount += 1;
+    return this.burstCount > LIVE_BURST_LIMIT;
+  }
+  // Backoff until a connection actually delivers something. A stream that opens
+  // and immediately fails is otherwise retried four times a second, which is
+  // enough on its own to exhaust the management rate limit.
+  private reconnect(): void {
+    const delay = Math.min(this.reconnectMs * 2 ** this.attempt, LIVE_RECONNECT_MAX_MS);
+    this.attempt = Math.min(this.attempt + 1, 8);
+    this.reconnectTimer = window.setTimeout(() => this.connect(), delay);
   }
   private reconcile(reason: 'gap' | 'overflow'): void {
     this.handlers.state(reason, reason === 'gap' ? 'Live cursor gap detected; snapshot reconciliation required.' : 'Live backlog overflowed; snapshot reconciliation required.');
-    this.handlers.reconcile(reason); this.queue = []; this.stream?.close();
-    if (!this.stopped) this.reconnectTimer = window.setTimeout(() => this.connect(), this.reconnectMs);
+    this.handlers.reconcile(reason); this.burstCount = 0; this.stream?.close();
+    if (!this.stopped) this.reconnect();
   }
-  stop(): void { this.stopped = true; this.stream?.close(); if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer); this.queue = []; }
+  stop(): void { this.stopped = true; this.stream?.close(); if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer); }
 }
