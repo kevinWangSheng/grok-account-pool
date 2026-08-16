@@ -14,7 +14,7 @@ The Grok CLI talks to a chat proxy via two headers (`Authorization: Bearer <toke
 
 ## Requirements
 
-- Node.js 20+
+- Node.js 22.16+ (the storage layer uses the built-in `node:sqlite`)
 - One or more Grok accounts
 
 ## Quick start
@@ -41,7 +41,9 @@ Then:
    To keep the pool running across reboots, install the launchd agent:
 
    ```sh
-   cp scripts/com.grok-account-pool.server.plist ~/Library/LaunchAgents/
+   # The tracked plist is a template; fill in your node binary and repo path:
+   sed -e "s|__NODE_BIN__|$(command -v node)|" -e "s|__POOL_HOME__|$PWD|" \
+     scripts/com.grok-account-pool.server.plist > ~/Library/LaunchAgents/com.grok-account-pool.server.plist
    launchctl bootstrap gui/$UID ~/Library/LaunchAgents/com.grok-account-pool.server.plist
    ```
 

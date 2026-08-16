@@ -1,10 +1,16 @@
 {
   "name": "grok-account-pool",
   "version": "0.1.0",
+  "description": "Local account pool and reverse proxy that load-balances the Grok CLI across your own Grok accounts",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kevinWangSheng/grok-account-pool.git"
+  },
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.16"
   },
   "scripts": {
     "start": "node scripts/production-server.mjs",

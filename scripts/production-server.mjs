@@ -235,10 +235,10 @@ function createRealOAuthServiceFactory({ endpoints, clientId, redirectUri, scope
   });
 }
 
-// The provider validates redirect_uri against the client registration. The only
-// redirect shape known from the reverse-engineered CLI client is
-// http://127.0.0.1:8787/callback, so we default to exactly that and run a tiny
-// loopback forwarder on it that 302s into the SPA's /oauth/callback route.
+// The provider validates redirect_uri against the client registration. The
+// /callback path shape is what the reverse-engineered CLI client registers, so
+// we default to http://127.0.0.1:8788/callback (see the default below) and run a
+// tiny loopback forwarder on it that 302s into the SPA's /oauth/callback route.
 // Returns null when the redirect already lives on the management origin.
 async function startCallbackForwarder({ redirectUri, managementOrigin }) {
   const target = new URL(redirectUri);
