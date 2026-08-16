@@ -1,12 +1,34 @@
 # grok-account-pool
 
+![One gateway, a pool of rotating accounts](docs/banner.png)
+
+[![CI](https://github.com/kevinWangSheng/grok-account-pool/actions/workflows/ci.yml/badge.svg)](https://github.com/kevinWangSheng/grok-account-pool/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Node >= 22.16](https://img.shields.io/badge/node-%3E%3D22.16-brightgreen)
+
 A local account pool and reverse proxy that load-balances the [Grok CLI](https://github.com/xai-org/grok-cli) across several of your own Grok accounts. Runs entirely on `127.0.0.1`, stores only encrypted refresh tokens, and rotates accounts automatically when one hits its usage limit.
 
 **For personal use with your own accounts.**
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dashboard-dark.png">
+  <img alt="Dashboard: pool health, capacity, live request feed" src="docs/screenshots/dashboard-light.png" width="100%">
+</picture>
+
 ## How it works
 
 The Grok CLI talks to a chat proxy via two headers (`Authorization: Bearer <token>` and `X-XAI-Token-Auth`). This tool stands in front of that proxy:
+
+```mermaid
+flowchart LR
+    CLI["Grok CLI"] -->|"GROK_CLI_CHAT_PROXY_BASE_URL"| GW
+    subgraph pool["grok-account-pool · 127.0.0.1 only"]
+        GW["Proxy gateway<br/>:4789"] --- STORE[("SQLite state +<br/>encrypted refresh tokens")]
+        MGMT["Management UI + API<br/>:4790"] --- STORE
+    end
+    GW -->|"healthy account's<br/>credentials swapped in"| UP["cli-chat-proxy.grok.com"]
+    BROWSER["Your browser"] <-->|"snapshots + SSE live events"| MGMT
+```
 
 - You authorize each account once through the real x.ai OAuth flow (PKCE); only the refresh token is stored, encrypted at rest.
 - Every request is assigned a healthy account, its headers are swapped in, and the request is forwarded upstream with the SSE stream passed through untouched.
@@ -49,9 +71,19 @@ Then:
 
    (`scripts/grok-pool-wrapper.mjs` still works and takes precedence when its `x-grok-pool-*` headers are present; it remains useful for scripted flows that need explicit resume/fork lineage.)
 
-The management UI has five pages: **Dashboard** (pool health at a glance), **Accounts** (per-account
-status, capacity, and what to do when one needs attention), **Activity** (requests, sessions,
-migrations), **Usage**, and **System** (settings, backups, diagnostics).
+## The management UI
+
+Five pages: **Dashboard** (pool health at a glance), **Accounts** (per-account status, capacity,
+and what to do when one needs attention), **Activity** (requests, sessions, migrations),
+**Usage**, and **System** (settings, backups, diagnostics).
+
+| Accounts | Activity |
+|---|---|
+| ![Accounts: per-account status and capacity](docs/screenshots/accounts-dark.png) | ![Activity: requests, sessions, migrations](docs/screenshots/activity-dark.png) |
+| **Usage report** | **System** |
+| ![Usage report: historical ranges with comparisons and CSV export](docs/screenshots/usage-report-dark.png) | ![System: settings, backups, diagnostics](docs/screenshots/system-dark.png) |
+
+*All screenshots show the deterministic demo fixture (`npm run web:fixture`), not real accounts.*
 
 Usage has two views. **Analytics** is the live token breakdown by model, account, and session.
 **Report** (`/usage/report`) is the historical view: a preset (1 d / 7 d / 30 d) or a custom UTC
